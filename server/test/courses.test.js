@@ -69,7 +69,7 @@ describe('migrations 007 + 008 on a database of the shape before them (Sam none,
     const TABLES = ['user_stats', 'lesson_progress', 'lesson_completions', 'attempts', 'item_strength', 'user_badges', 'daily_goal_days'];
     const before = snapshot(TABLES);
 
-    expect(runMigrations(db)).toEqual(['007_courses.sql', '008_drop_user_track.sql', '009_attempt_run.sql', '010_autoplay.sql', '011_problem_acks.sql', '012_completion_run.sql', '013_family_board.sql', '014_audio_lab.sql', '015_lab_both_bad.sql', '016_listen_checks.sql', '017_clip_rerecords.sql', '018_drop_lab_votes.sql', '019_listen_compare.sql', '020_drop_listen_compare.sql', '021_theme.sql', '022_audio_sample_votes.sql']);
+    expect(runMigrations(db)).toEqual(['007_courses.sql', '008_drop_user_track.sql', '009_attempt_run.sql', '010_autoplay.sql', '011_problem_acks.sql', '012_completion_run.sql', '013_family_board.sql', '014_audio_lab.sql', '015_lab_both_bad.sql', '016_listen_checks.sql', '017_clip_rerecords.sql', '018_drop_lab_votes.sql', '019_listen_compare.sql', '020_drop_listen_compare.sql', '021_theme.sql', '022_audio_sample_votes.sql', '023_spelling.sql']);
     // 009 only adds attempts.run (NULL for every earlier attempt).
     const after = snapshot(TABLES);
     expect(after.attempts.every((a) => a.run === null)).toBe(true);

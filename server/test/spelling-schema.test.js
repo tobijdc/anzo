@@ -1,0 +1,161 @@
+// Migration 023: the spelling mode's own tables, card revisions, per-user progress, runs and idempotent first attempts.
+import { describe, expect, it } from 'vitest';
+import { openMemoryDb, runMigrations } from '../src/db/index.js';
+import { deleteUser, seedUsers, USER_TABLES } from '../src/lib/users.js';
+import { spellingCardId } from '../src/spelling/cards.js';
+
+const TABLES = ['spelling_attempts', 'spelling_cards', 'spelling_progress', 'spelling_runs'];
+const idOf = (db, username) => db.prepare('SELECT id FROM users WHERE username = ?').pluck().get(username);
+const count = (db, table, where = '1 = 1', ...args) => db.prepare(`SELECT COUNT(*) FROM ${table} WHERE ${where}`).pluck().get(...args);
+
+function insertCard(db, { locale = 'en', word = 'cat', exampleSentence = 'The cat sleeps.', category = 'animal', archived = false } = {}) {
+  const cardId = spellingCardId({ locale, word });
+  const row = db.prepare(`INSERT INTO spelling_cards (card_id, locale, word, example_sentence, category, archived, created_at, archived_at)
+    VALUES (?, ?, ?, ?, ?, ?, '2026-09-01T08:00:00.000Z', ?)`)
+    .run(cardId, locale, word, exampleSentence, category, archived ? 1 : 0, archived ? '2026-09-02T08:00:00.000Z' : null);
+  return { cardId, rowId: row.lastInsertRowid };
+}
+
+function insertProgress(db, userId, cardId, { strength = 0, dueDay = '2026-09-01' } = {}) {
+  return db.prepare(`INSERT INTO spelling_progress (user_id, card_id, strength, due_day, created_at, updated_at)
+    VALUES (?, ?, ?, ?, '2026-09-01T08:00:00.000Z', '2026-09-01T08:00:00.000Z')`).run(userId, cardId, strength, dueDay);
+}
+
+function insertRun(db, userId, { bankRevision = 'bank-2026-09-01', startedAt = '2026-09-01T08:00:00.000Z', finishedAt = null, outcome = null } = {}) {
+  return db.prepare(`INSERT INTO spelling_runs (user_id, bank_revision, started_at, finished_at, outcome)
+    VALUES (?, ?, ?, ?, ?)`).run(userId, bankRevision, startedAt, finishedAt, outcome).lastInsertRowid;
+}
+
+function insertAttempt(db, runId, userId, cardId, { first = false, submittedText = 'cat', correct = true, submittedAt = '2026-09-01T08:00:00.000Z' } = {}) {
+  return db.prepare(`INSERT INTO spelling_attempts (run_id, user_id, card_id, first_attempt, submitted_text, correct, submitted_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)`).run(runId, userId, cardId, first ? 1 : 0, submittedText, correct ? 1 : 0, submittedAt);
+}
+
+const indexList = (db, table) => Object.fromEntries(db.prepare('SELECT name, "unique" AS uniq, origin, partial FROM pragma_index_list(?)').all(table).map((i) => [i.name, i]));
+const indexColumns = (db, index) => db.prepare('SELECT name FROM pragma_index_info(?) ORDER BY seqno').pluck().all(index);
+const columnNames = (db, table) => db.prepare('SELECT name FROM pragma_table_info(?) ORDER BY cid').pluck().all(table);
+
+describe('migration 023: spelling tables', () => {
+  it('applies from empty with its tables, columns, indexes and constraints', () => {
+    const db = openMemoryDb();
+    expect(runMigrations(db)).toEqual([]); // openMemoryDb already applied every migration, including 023
+    expect(db.prepare('SELECT name FROM sqlite_master WHERE type = ? AND name IN (?, ?, ?, ?) ORDER BY name').pluck().all('table', ...TABLES))
+      .toEqual(TABLES);
+
+    expect(columnNames(db, 'spelling_cards')).toEqual([
+      'id', 'card_id', 'locale', 'word', 'example_sentence', 'category', 'archived', 'created_at', 'archived_at',
+    ]);
+    expect(columnNames(db, 'spelling_progress')).toEqual([
+      'user_id', 'card_id', 'strength', 'due_day', 'created_at', 'updated_at',
+    ]);
+    expect(columnNames(db, 'spelling_runs')).toEqual([
+      'id', 'user_id', 'bank_revision', 'card_ids', 'started_at', 'finished_at', 'outcome',
+    ]);
+    expect(columnNames(db, 'spelling_attempts')).toEqual([
+      'id', 'run_id', 'user_id', 'card_id', 'first_attempt', 'submitted_text', 'correct', 'submitted_at',
+    ]);
+
+    expect(indexList(db, 'spelling_cards')).toMatchObject({
+      spelling_cards_live_card: { uniq: 1, partial: 1 },
+      spelling_cards_card: { uniq: 0, partial: 0 },
+      spelling_cards_locale_word: { uniq: 0, partial: 0 },
+    });
+    expect(indexColumns(db, 'spelling_cards_live_card')).toEqual(['card_id']);
+
+    expect(db.prepare('SELECT name FROM pragma_table_info(?) WHERE pk > 0 ORDER BY pk').pluck().all('spelling_progress'))
+      .toEqual(['user_id', 'card_id']);
+    expect(indexList(db, 'spelling_progress')).toMatchObject({ spelling_progress_due: { uniq: 0, partial: 0 } });
+
+    expect(indexList(db, 'spelling_runs')).toMatchObject({
+      spelling_runs_user_open: { uniq: 0, partial: 1 },
+      spelling_runs_user: { uniq: 0, partial: 0 },
+    });
+    expect(Object.values(indexList(db, 'spelling_runs')).some((i) => i.uniq === 1 && i.origin === 'u')).toBe(true);
+
+    expect(indexList(db, 'spelling_attempts')).toMatchObject({
+      spelling_attempts_first: { uniq: 1, partial: 1 },
+      spelling_attempts_run: { uniq: 0, partial: 0 },
+      spelling_attempts_card: { uniq: 0, partial: 0 },
+    });
+    expect(indexColumns(db, 'spelling_attempts_first')).toEqual(['run_id', 'card_id']);
+  });
+
+  it('enforces one live card id, one progress row per user and card, and one first attempt per run and card', () => {
+    const db = openMemoryDb();
+    seedUsers(db);
+    const kid1 = idOf(db, 'kid1');
+    const { cardId } = insertCard(db);
+
+    // A second live revision with the same id is refused; an archived one is history and stays allowed.
+    expect(() => insertCard(db)).toThrow(/UNIQUE/);
+    db.prepare("UPDATE spelling_cards SET archived = 1, archived_at = '2026-09-02T08:00:00.000Z' WHERE card_id = ?").run(cardId);
+    const revision = insertCard(db);
+    expect(revision.cardId).toBe(cardId);
+    expect(count(db, 'spelling_cards', 'card_id = ?', cardId)).toBe(2);
+
+    insertProgress(db, kid1, cardId);
+    expect(() => insertProgress(db, kid1, cardId, { strength: 2 })).toThrow(/UNIQUE|PRIMARY/);
+
+    const runId = insertRun(db, kid1);
+    insertAttempt(db, runId, kid1, cardId, { first: true });
+    expect(() => insertAttempt(db, runId, kid1, cardId, { first: true, submittedText: 'kat' })).toThrow(/UNIQUE/);
+    // A retry in the same run is stored, and the same card may be the first attempt of another run.
+    insertAttempt(db, runId, kid1, cardId, { submittedText: 'kat' });
+    insertAttempt(db, insertRun(db, kid1, { startedAt: '2026-09-02T08:00:00.000Z' }), kid1, cardId, { first: true });
+    expect(count(db, 'spelling_attempts', 'run_id = ?', runId)).toBe(2);
+  });
+
+  it('keeps progress per user and per card: deleting one row leaves every other user untouched', () => {
+    const db = openMemoryDb();
+    seedUsers(db);
+    const kid1 = idOf(db, 'kid1');
+    const kid2 = idOf(db, 'kid2');
+    const { cardId } = insertCard(db);
+    insertProgress(db, kid1, cardId);
+    insertProgress(db, kid2, cardId);
+    db.prepare('DELETE FROM spelling_progress WHERE user_id = ? AND card_id = ?').run(kid1, cardId);
+    expect(count(db, 'spelling_progress', 'user_id = ? AND card_id = ?', kid1, cardId)).toBe(0);
+    expect(count(db, 'spelling_progress', 'user_id = ? AND card_id = ?', kid2, cardId)).toBe(1);
+  });
+
+  it('finds a user\'s open run and records how a finished run ended', () => {
+    const db = openMemoryDb();
+    seedUsers(db);
+    const kid1 = idOf(db, 'kid1');
+    const open = insertRun(db, kid1);
+    insertRun(db, kid1, { startedAt: '2026-09-02T08:00:00.000Z', finishedAt: '2026-09-02T08:05:00.000Z', outcome: 'completed' });
+    insertRun(db, kid1, { startedAt: '2026-09-03T08:00:00.000Z', finishedAt: '2026-09-03T08:01:00.000Z', outcome: 'ended_early' });
+    expect(db.prepare('SELECT id FROM spelling_runs WHERE user_id = ? AND finished_at IS NULL').pluck().all(kid1)).toEqual([open]);
+    expect(db.prepare('SELECT outcome FROM spelling_runs WHERE finished_at IS NOT NULL ORDER BY id').pluck().all())
+      .toEqual(['completed', 'ended_early']);
+    // finished_at and outcome belong together, and a run must be pinned to a revision or a card set.
+    expect(() => insertRun(db, kid1, { finishedAt: '2026-09-04T08:00:00.000Z' })).toThrow(/CHECK/);
+    expect(() => insertRun(db, kid1, { bankRevision: null })).toThrow(/CHECK/);
+  });
+
+  it('account deletion removes every user-owned spelling row and keeps the shared card bank', () => {
+    const db = openMemoryDb();
+    seedUsers(db);
+    const kid1 = idOf(db, 'kid1');
+    const kid2 = idOf(db, 'kid2');
+    const { cardId } = insertCard(db);
+    insertProgress(db, kid1, cardId);
+    insertProgress(db, kid2, cardId);
+    const runId = insertRun(db, kid1);
+    insertAttempt(db, runId, kid1, cardId, { first: true });
+
+    expect(USER_TABLES.map(([table]) => table)).toEqual(expect.arrayContaining(['spelling_progress', 'spelling_runs', 'spelling_attempts']));
+    expect(USER_TABLES.some(([table]) => table === 'spelling_cards')).toBe(false); // the bank is shared, not user-owned
+
+    deleteUser(db, kid1);
+    for (const table of ['spelling_progress', 'spelling_runs', 'spelling_attempts']) {
+      expect(count(db, table, 'user_id = ?', kid1), table).toBe(0);
+    }
+    expect(count(db, 'spelling_runs')).toBe(0);
+    expect(count(db, 'spelling_attempts')).toBe(0);
+    expect(count(db, 'spelling_cards')).toBe(1);
+    expect(count(db, 'spelling_progress', 'user_id = ?', kid2)).toBe(1);
+    expect(count(db, 'spelling_progress', 'user_id NOT IN (SELECT id FROM users)')).toBe(0);
+    expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
+  });
+});

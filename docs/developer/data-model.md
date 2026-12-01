@@ -47,10 +47,8 @@ levels, the other courses and other users are untouched. Logged as
 `msg: "progress reset"` with `by, user, scope, xpBefore, xpAfter, deleted`.
 
 **Delete user** (`deleteUser`): one transaction over `USER_TABLES` + `sessions` (by `json_extract(sess,'$.userId')`)
-+ `users`. The unit test finds every table with a `user_id` column from the schema, so a new table must be
-added to `USER_TABLES` (today: `user_stats lesson_progress lesson_completions attempts item_strength practice_sessions
-user_badges daily_goal_days content_reports child_messages user_courses listen_checks audio_sample_votes spelling_progress
-spelling_runs spelling_attempts`). The server refuses to delete or demote the last admin and refuses self-deletion.
++ `users`. The unit test finds every table with a `user_id` column from the schema, so a new table must be added to
+`USER_TABLES` (`server/src/lib/users.js`). The server refuses to delete or demote the last admin and refuses self-deletion.
 
 004 (`004_start_pack.sql`) added `users.start_pack` (the start level); since 007 it is per course (`user_courses.start_pack`).
 

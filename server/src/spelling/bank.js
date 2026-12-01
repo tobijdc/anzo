@@ -1,55 +1,19 @@
-// Spelling word bank: pure CSV parsing and validation for the parent's word bank.
-//
-// Contract
-// --------
-// parseSpellingBank(csvText, supportedLocales) -> { ok, rows, errors }
-//
-// csvText is the complete bank as a UTF-8-decoded string. The header must be exactly
-// `language,word,example_sentence,category` in that order; one leading UTF-8 BOM is
-// tolerated. The CSV parser handles quoted fields, `""` for a quote inside a quoted
-// field, LF and CRLF line endings, a trailing final newline, and
-// quoted fields that contain line breaks. It never splits naively on commas.
-//
-// supportedLocales is the caller's set of allowed BCP 47 language tags, for example
-// `['de-AT']`. The module never hardcodes a locale.
-//
-// Rows are trimmed field by field. `word` and `example_sentence` are normalised to
-// Unicode NFC. `example_sentence` may be empty (or whitespace only); the other fields
-// must be non-empty. A word may not contain whitespace inside it. Banks and their fields may grow
-// without arbitrary size caps. A result with any error is not ok and always has empty rows.
-//
-// The same trimmed, NFC `language` + `word` pair may occur only once. The second
-// occurrence is an error whose reason names the first line, so both source lines are
-// reported.
-//
-// The module reports every row error it can (not just the first), so a parent can fix
-// the bank in one revision. The only fail-fast cases are structural: a CSV syntax
-// error or a bad header stops row validation because the columns are not trustworthy.
-// Structural errors use the field names `file`, `header` or `row`.
-//
-// On success, `rows` contains every normalized row in source order, each with its
-// 1-based source `line` (the line where the record starts); `ok` is true and `errors`
-// is empty. On any error, `ok` is false and `rows` is empty. `errors` holds
-// `{ line, field, reason }` with 1-based line numbers, the offending field and a short
-// human-readable reason. Card ids, database writes and audio belong to later import
-// stages, not here.
+// parseSpellingBank(csvText, supportedLocales) -> { ok, rows, errors }, with no I/O.
+// Pass a UTF-8-decoded string and an array of allowed BCP 47 tags. The header columns
+// must be language,word,example_sentence,category in that order. CSV permits one leading
+// BOM, quoted fields (including line breaks and doubled quotes), LF or CRLF (normalised to
+// LF), and an optional final record terminator. Blank records are invalid; there are no size caps.
+// Fields must be well-formed Unicode and are trimmed; word and example_sentence also get NFC.
+// Only example_sentence may be empty. Words cannot contain whitespace. Each language+word
+// pair is unique after normalisation; duplicate reasons name the first occurrence's line.
+// Success returns rows in source order with 1-based starting lines and no errors. Failure
+// returns no rows and { line, field, reason } diagnostics. CSV syntax and header errors
+// prevent row validation; otherwise validation continues across all rows.
 
-export const BANK_COLUMNS = ['language', 'word', 'example_sentence', 'category'];
-function hasOnlyUnicodeScalars(value) {
-  for (let i = 0; i < value.length; i += 1) {
-    const code = value.charCodeAt(i);
-    if (code >= 0xd800 && code <= 0xdbff) {
-      const next = value.charCodeAt(i + 1);
-      if (!(next >= 0xdc00 && next <= 0xdfff)) return false;
-      i += 1;
-    } else if (code >= 0xdc00 && code <= 0xdfff) {
-      return false;
-    }
-  }
-  return true;
-}
-
+const BANK_COLUMNS = ['language', 'word', 'example_sentence', 'category'];
+const HEADER = BANK_COLUMNS.join(',');
 const describe = (value) => (value === '' ? '(empty)' : `"${value}"`);
+const failed = (errors) => ({ ok: false, rows: [], errors });
 
 function parseCsv(text) {
   const records = [];
@@ -60,10 +24,8 @@ function parseCsv(text) {
   let fields = [];
   let line = 1;
   let recordLine = 1;
-  let quoteLine = 1;
-  let inQuotes = false;
+  let quoteLine = null;
   let afterQuote = false;
-  let i = 0;
 
   const endField = () => {
     fields.push(field);
@@ -76,109 +38,50 @@ function parseCsv(text) {
     fields = [];
   };
 
-  while (i < src.length) {
-    const ch = src[i];
-
-    if (inQuotes) {
-      if (ch === '"') {
-        if (src[i + 1] === '"') {
-          field += '"';
-          i += 2;
-          continue;
-        }
-        inQuotes = false;
-        afterQuote = true;
-        i += 1;
-        continue;
-      }
-      if (ch === '\r' || ch === '\n') {
-        if (ch === '\r' && src[i + 1] !== '\n') {
-          errors.push({ line, field: 'row', reason: 'lone carriage return is not a supported line ending' });
-          field += ch;
-          i += 1;
-          continue;
-        }
-        i += ch === '\r' ? 2 : 1;
-        field += '\n';
-        line += 1;
-        continue;
-      }
-      field += ch;
-      i += 1;
-      continue;
-    }
-
-    if (afterQuote) {
-      if (ch === ',') {
-        endField();
-        i += 1;
-        continue;
-      }
-      if (ch === '\r' || ch === '\n') {
-        if (ch === '\r' && src[i + 1] !== '\n') {
-          errors.push({ line, field: 'row', reason: 'lone carriage return is not a supported line ending' });
-          afterQuote = false;
-          field += ch;
-          i += 1;
-          continue;
-        }
-        endRecord();
-        i += ch === '\r' ? 2 : 1;
-        line += 1;
-        recordLine = line;
-        continue;
-      }
-      errors.push({ line, field: 'row', reason: `unexpected character ${describe(ch)} after a closing quote` });
-      afterQuote = false;
-      field += ch;
-      i += 1;
-      continue;
-    }
-
-    if (ch === '"') {
-      if (field !== '') {
-        errors.push({ line, field: 'row', reason: 'unexpected double quote inside an unquoted field' });
-        field += ch;
-        i += 1;
-        continue;
-      }
-      inQuotes = true;
-      quoteLine = line;
-      i += 1;
-      continue;
-    }
-
-    if (ch === ',') {
-      endField();
-      i += 1;
-      continue;
-    }
-
-    if (ch === '\r' || ch === '\n') {
-      if (ch === '\r' && src[i + 1] !== '\n') {
+  for (let i = 0; i < src.length; i += 1) {
+    let ch = src[i];
+    if (ch === '\r') {
+      if (src[i + 1] !== '\n') {
         errors.push({ line, field: 'row', reason: 'lone carriage return is not a supported line ending' });
         field += ch;
-        i += 1;
+        afterQuote = false;
         continue;
       }
-      const width = ch === '\r' ? 2 : 1;
-      const atEof = i + width === src.length;
-      if (atEof && fields.length === 0 && field === '') {
-        i += width;
-        continue;
-      }
-      endRecord();
-      i += width;
-      line += 1;
-      recordLine = line;
-      continue;
+      ch = '\n';
+      i += 1;
     }
 
-    field += ch;
-    i += 1;
+    if (quoteLine !== null) {
+      if (ch !== '"') {
+        field += ch;
+        if (ch === '\n') line += 1;
+      } else if (src[i + 1] === '"') {
+        field += '"';
+        i += 1;
+      } else {
+        quoteLine = null;
+        afterQuote = true;
+      }
+    } else if (ch === '\n') {
+      endRecord();
+      line += 1;
+      recordLine = line;
+    } else if (ch === ',') {
+      endField();
+    } else if (!afterQuote && ch === '"' && field === '') {
+      quoteLine = line;
+    } else {
+      if (afterQuote) {
+        errors.push({ line, field: 'row', reason: `unexpected character ${describe(ch)} after a closing quote` });
+        afterQuote = false;
+      } else if (ch === '"') {
+        errors.push({ line, field: 'row', reason: 'unexpected double quote inside an unquoted field' });
+      }
+      field += ch;
+    }
   }
 
-  if (inQuotes) {
+  if (quoteLine !== null) {
     errors.push({ line: quoteLine, field: 'row', reason: 'unterminated quoted field' });
   } else if (fields.length > 0 || field !== '' || afterQuote) {
     endRecord();
@@ -192,51 +95,28 @@ function headerError(fields) {
     return {
       line: 1,
       field: 'header',
-      reason: `missing header; expected "${BANK_COLUMNS.join(',')}"`,
+      reason: `missing header; expected "${HEADER}"`,
     };
   }
-  const common = Math.min(fields.length, BANK_COLUMNS.length);
-  for (let i = 0; i < common; i += 1) {
-    if (fields[i] !== BANK_COLUMNS[i]) {
-      return {
-        line: 1,
-        field: BANK_COLUMNS[i],
-        reason: `column ${i + 1} must be ${describe(BANK_COLUMNS[i])}, found ${describe(fields[i])}; header must be exactly "${BANK_COLUMNS.join(',')}"`,
-      };
+  const mismatch = (field, reason) => ({ line: 1, field, reason: `${reason}; header must be exactly "${HEADER}"` });
+  for (const [i, expected] of BANK_COLUMNS.entries()) {
+    const actual = fields[i];
+    if (actual === undefined) return mismatch(expected, `missing column ${describe(expected)}`);
+    if (actual !== expected) {
+      return mismatch(expected, `column ${i + 1} must be ${describe(expected)}, found ${describe(actual)}`);
     }
   }
-  if (fields.length < BANK_COLUMNS.length) {
-    const missing = BANK_COLUMNS[fields.length];
-    return {
-      line: 1,
-      field: missing,
-      reason: `missing column ${describe(missing)}; header must be exactly "${BANK_COLUMNS.join(',')}"`,
-    };
-  }
-  if (fields.length > BANK_COLUMNS.length) {
-    const extra = fields[BANK_COLUMNS.length];
-    return {
-      line: 1,
-      field: extra,
-      reason: `unexpected extra column ${describe(extra)}; header must be exactly "${BANK_COLUMNS.join(',')}"`,
-    };
-  }
-  return null;
+  const extra = fields[BANK_COLUMNS.length];
+  return extra === undefined ? null : mismatch(extra, `unexpected extra column ${describe(extra)}`);
 }
 
-/**
- * Parse and validate the parent's spelling word bank. See the contract at the top of this file.
- */
 export function parseSpellingBank(csvText, supportedLocales) {
   if (typeof csvText !== 'string') throw new TypeError('parseSpellingBank: csvText must be a string');
   if (!Array.isArray(supportedLocales)) throw new TypeError('parseSpellingBank: supportedLocales must be an array');
   const parsed = parseCsv(csvText);
-  if (parsed.errors.length > 0) return { ok: false, rows: [], errors: parsed.errors };
-  if (parsed.records.length === 0) return { ok: false, rows: [], errors: [headerError([])] };
-
-  const header = parsed.records[0];
-  const badHeader = headerError(header.fields);
-  if (badHeader) return { ok: false, rows: [], errors: [badHeader] };
+  if (parsed.errors.length > 0) return failed(parsed.errors);
+  const badHeader = headerError(parsed.records[0]?.fields ?? []);
+  if (badHeader) return failed([badHeader]);
 
   const supported = new Set(supportedLocales);
   const seen = new Map();
@@ -244,33 +124,28 @@ export function parseSpellingBank(csvText, supportedLocales) {
   const errors = [];
 
   for (let r = 1; r < parsed.records.length; r += 1) {
-    const record = parsed.records[r];
-    const line = record.line;
-    const errorsBefore = errors.length;
-
-    if (record.fields.length !== BANK_COLUMNS.length) {
+    const { line, fields } = parsed.records[r];
+    if (fields.length !== BANK_COLUMNS.length) {
       errors.push({
         line,
         field: 'row',
-        reason: `expected ${BANK_COLUMNS.length} fields (${BANK_COLUMNS.join(', ')}), found ${record.fields.length}`,
+        reason: `expected ${BANK_COLUMNS.length} fields (${BANK_COLUMNS.join(', ')}), found ${fields.length}`,
       });
       continue;
     }
 
-    const invalidScalarFields = record.fields
-      .map((value, index) => hasOnlyUnicodeScalars(value) ? null : BANK_COLUMNS[index])
-      .filter(Boolean);
-    if (invalidScalarFields.length > 0) {
-      for (const field of invalidScalarFields) {
+    const errorsBefore = errors.length;
+    for (const [i, field] of BANK_COLUMNS.entries()) {
+      if (!fields[i].isWellFormed()) {
         errors.push({ line, field, reason: `${field} contains an invalid UTF-16 surrogate; expected Unicode scalar values` });
       }
-      continue;
     }
+    if (errors.length > errorsBefore) continue;
 
-    const language = record.fields[0].trim();
-    const word = record.fields[1].trim().normalize('NFC');
-    const exampleSentence = record.fields[2].trim().normalize('NFC');
-    const category = record.fields[3].trim();
+    const language = fields[0].trim();
+    const word = fields[1].trim().normalize('NFC');
+    const exampleSentence = fields[2].trim().normalize('NFC');
+    const category = fields[3].trim();
 
     if (language === '') {
       errors.push({ line, field: 'language', reason: 'language is required' });
@@ -284,8 +159,8 @@ export function parseSpellingBank(csvText, supportedLocales) {
 
     if (word === '') {
       errors.push({ line, field: 'word', reason: 'word is required' });
-    } else {
-      if (/\s/u.test(word)) errors.push({ line, field: 'word', reason: 'word must not contain whitespace' });
+    } else if (/\s/u.test(word)) {
+      errors.push({ line, field: 'word', reason: 'word must not contain whitespace' });
     }
 
     if (category === '') {
@@ -294,8 +169,8 @@ export function parseSpellingBank(csvText, supportedLocales) {
 
     if (language !== '' && word !== '') {
       const key = `${language}\u0000${word}`;
-      if (seen.has(key)) {
-        const firstLine = seen.get(key);
+      const firstLine = seen.get(key);
+      if (firstLine !== undefined) {
         errors.push({
           line,
           field: 'word',
@@ -306,10 +181,10 @@ export function parseSpellingBank(csvText, supportedLocales) {
       }
     }
 
-    if (errors.length === errorsBefore) {
+    if (errors.length === 0) {
       rows.push({ language, word, example_sentence: exampleSentence, category, line });
     }
   }
 
-  return errors.length > 0 ? { ok: false, rows: [], errors } : { ok: true, rows, errors };
+  return errors.length > 0 ? failed(errors) : { ok: true, rows, errors };
 }

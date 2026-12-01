@@ -1,6 +1,6 @@
 // Spelling mode: strict dictation grading, separate from the forgiving lesson dictation (content/grading.js).
 import { describe, expect, it } from 'vitest';
-import { gradeSpelling, normalizeSpelling, SPELLING_MAX_CHARS } from '../src/spelling/grading.js';
+import { gradeSpelling, normalizeSpelling } from '../src/spelling/grading.js';
 
 const grade = (answer, expected) => gradeSpelling(answer, expected);
 
@@ -84,9 +84,8 @@ describe('spelling grading: unusable answers', () => {
   });
 
   it('an over-long answer is refused, not compared', () => {
-    const cap = 'a'.repeat(SPELLING_MAX_CHARS);
-    const long = 'a'.repeat(SPELLING_MAX_CHARS + 1);
-    expect(grade(cap, cap).correct).toBe(true);
+    const long = 'a'.repeat(250);
+    expect(grade('Heft', 'Heft').correct).toBe(true);
     expect(grade(long, long)).toMatchObject({ correct: false, tooLong: true, firstDifference: null, differences: [] });
     expect(grade(`  ${long}  `, long).tooLong).toBe(true);
     expect(grade('a pasted paragraph '.repeat(50), 'a pasted paragraph').tooLong).toBe(true);

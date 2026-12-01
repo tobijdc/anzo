@@ -54,6 +54,25 @@ describe('spelling word bank', () => {
     expect(rows.every((row) => !JSON.stringify(row).includes('\\r'))).toBe(true);
   });
 
+  it('rejects lone CR as a line ending inside quoted and unquoted fields', () => {
+    const inputs = [
+      `${HEADER}de-AT,Apfel,Ein\rSatz,Nomen\n`,
+      `${HEADER}de-AT,Apfel,"Ein\rSatz",Nomen\n`,
+      `${HEADER}de-AT,Apfel,Ein Satz,"Nomen"\r`,
+    ];
+
+    for (const input of inputs) {
+      const result = parseSpellingBank(input, LOCALES);
+      expect(result.ok).toBe(false);
+      expect(result.rows).toEqual([]);
+      expect(result.errors).toContainEqual({
+        line: 2,
+        field: 'row',
+        reason: 'lone carriage return is not a supported line ending',
+      });
+    }
+  });
+
   it('tolerates one UTF-8 BOM before the header', () => {
     const { rows, errors } = parseSpellingBank(read('bom.csv'), LOCALES);
     expect(errors).toEqual([]);

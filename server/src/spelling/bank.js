@@ -7,7 +7,7 @@
 // csvText is the complete bank as a UTF-8-decoded string. The header must be exactly
 // `language,word,example_sentence,category` in that order; one leading UTF-8 BOM is
 // tolerated. The CSV parser handles quoted fields, `""` for a quote inside a quoted
-// field, LF and CRLF line endings (and a lone CR), a trailing final newline, and
+// field, LF and CRLF line endings, a trailing final newline, and
 // quoted fields that contain line breaks. It never splits naively on commas.
 //
 // supportedLocales is the caller's set of allowed BCP 47 language tags, for example
@@ -100,7 +100,13 @@ function parseCsv(text) {
         continue;
       }
       if (ch === '\r' || ch === '\n') {
-        i += ch === '\r' && src[i + 1] === '\n' ? 2 : 1;
+        if (ch === '\r' && src[i + 1] !== '\n') {
+          errors.push({ line, field: 'row', reason: 'lone carriage return is not a supported line ending' });
+          field += ch;
+          i += 1;
+          continue;
+        }
+        i += ch === '\r' ? 2 : 1;
         field += '\n';
         line += 1;
         continue;
@@ -117,9 +123,15 @@ function parseCsv(text) {
         continue;
       }
       if (ch === '\r' || ch === '\n') {
-        const width = ch === '\r' && src[i + 1] === '\n' ? 2 : 1;
+        if (ch === '\r' && src[i + 1] !== '\n') {
+          errors.push({ line, field: 'row', reason: 'lone carriage return is not a supported line ending' });
+          afterQuote = false;
+          field += ch;
+          i += 1;
+          continue;
+        }
         endRecord();
-        i += width;
+        i += ch === '\r' ? 2 : 1;
         line += 1;
         recordLine = line;
         continue;
@@ -151,7 +163,13 @@ function parseCsv(text) {
     }
 
     if (ch === '\r' || ch === '\n') {
-      const width = ch === '\r' && src[i + 1] === '\n' ? 2 : 1;
+      if (ch === '\r' && src[i + 1] !== '\n') {
+        errors.push({ line, field: 'row', reason: 'lone carriage return is not a supported line ending' });
+        field += ch;
+        i += 1;
+        continue;
+      }
+      const width = ch === '\r' ? 2 : 1;
       const atEof = i + width === src.length;
       if (atEof && fields.length === 0 && field === '') {
         i += width;

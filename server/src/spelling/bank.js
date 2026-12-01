@@ -15,9 +15,9 @@
 //
 // Rows are trimmed field by field. `word` and `example_sentence` are normalised to
 // Unicode NFC. `example_sentence` may be empty (or whitespace only); the other fields
-// must be non-empty. A word may not contain whitespace inside it. Limits, in Unicode
-// code points, are MAX_WORD_LENGTH, MAX_EXAMPLE_SENTENCE_LENGTH and MAX_CATEGORY_LENGTH;
-// a bank string longer than MAX_BANK_TEXT_LENGTH is refused before parsing.
+// must be non-empty. A word may not contain whitespace inside it. Maximum lengths are 120 code points
+// for a word, 400 for an example sentence, and 80 for a category. Input over 1,000,000 code units is refused.
+// A result with any error is not ok and always has empty rows.
 //
 // The same trimmed, NFC `language` + `word` pair may occur only once. The second
 // occurrence is an error whose reason names the first line, so both source lines are
@@ -41,6 +41,21 @@ export const MAX_CATEGORY_LENGTH = 80;
 export const MAX_BANK_TEXT_LENGTH = 1_000_000;
 
 const codePointLength = (value) => Array.from(value).length;
+
+function hasOnlyUnicodeScalars(value) {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = value.charCodeAt(i + 1);
+      if (next < 0xdc00 || next > 0xdfff) return false;
+      i += 1;
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      return false;
+    }
+  }
+  return true;
+}
+
 const describe = (value) => (value === '' ? '(empty)' : `"${value}"`);
 
 function parseCsv(text) {
@@ -213,6 +228,7 @@ export function parseSpellingBank(csvText, supportedLocales) {
   if (!Array.isArray(supportedLocales)) throw new TypeError('parseSpellingBank: supportedLocales must be an array');
   if (csvText.length > MAX_BANK_TEXT_LENGTH) {
     return {
+      ok: false,
       rows: [],
       errors: [{
         line: 1,
@@ -223,12 +239,12 @@ export function parseSpellingBank(csvText, supportedLocales) {
   }
 
   const parsed = parseCsv(csvText);
-  if (parsed.errors.length > 0) return { rows: [], errors: parsed.errors };
-  if (parsed.records.length === 0) return { rows: [], errors: [headerError([])] };
+  if (parsed.errors.length > 0) return { ok: false, rows: [], errors: parsed.errors };
+  if (parsed.records.length === 0) return { ok: false, rows: [], errors: [headerError([])] };
 
   const header = parsed.records[0];
   const badHeader = headerError(header.fields);
-  if (badHeader) return { rows: [], errors: [badHeader] };
+  if (badHeader) return { ok: false, rows: [], errors: [badHeader] };
 
   const supported = new Set(supportedLocales);
   const seen = new Map();
@@ -246,6 +262,16 @@ export function parseSpellingBank(csvText, supportedLocales) {
         field: 'row',
         reason: `expected ${BANK_COLUMNS.length} fields (${BANK_COLUMNS.join(', ')}), found ${record.fields.length}`,
       });
+      continue;
+    }
+
+    const invalidScalarFields = record.fields
+      .map((value, index) => hasOnlyUnicodeScalars(value) ? null : BANK_COLUMNS[index])
+      .filter(Boolean);
+    if (invalidScalarFields.length > 0) {
+      for (const field of invalidScalarFields) {
+        errors.push({ line, field, reason: `${field} contains an invalid UTF-16 surrogate; expected Unicode scalar values` });
+      }
       continue;
     }
 
@@ -298,5 +324,5 @@ export function parseSpellingBank(csvText, supportedLocales) {
     }
   }
 
-  return { rows, errors };
+  return errors.length > 0 ? { ok: false, rows: [], errors } : { ok: true, rows, errors };
 }

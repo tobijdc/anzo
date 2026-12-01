@@ -287,7 +287,8 @@ export function collectPackTexts(pack) {
  */
 export const clipPacks = (entries) => entries.map(({ pack, track }) => ({ ...pack, target: track.target ?? track.id }));
 
-export function clipsForPacks(packs, voices, overrides = null, lexicon = null) {
+/** The Map and `add()` body the pack and spelling-card collectors share: one clip per content-addressed file. */
+function clipCollector(voices, overrides, lexicon) {
   const clips = new Map();
   const add = (track, speed, text) => {
     const cfg = voiceFor(voices, track, speed);
@@ -313,6 +314,20 @@ export function clipsForPacks(packs, voices, overrides = null, lexicon = null) {
       });
     }
   };
+  return { clips, add };
+}
+
+const clipList = (clips) => [...clips.values()].sort((a, b) => a.file.localeCompare(b.file));
+
+/** The audio track of a spelling card's locale tag: its two-letter primary language subtag (de-AT → de). */
+function spellingTrack(language) {
+  const track = String(language ?? '').split('-')[0].toLowerCase();
+  if (!/^[a-z]{2}$/.test(track)) throw new Error(`spelling card language "${language}" has no two-letter audio track`);
+  return track;
+}
+
+export function clipsForPacks(packs, voices, overrides = null, lexicon = null) {
+  const { clips, add } = clipCollector(voices, overrides, lexicon);
   for (const pack of packs) {
     const { phrases, words, dialoguePhrases } = collectPackTexts(pack);
     const lang = pack.target ?? pack.track; // the clips of the course's target language (clipPacks)
@@ -330,5 +345,25 @@ export function clipsForPacks(packs, voices, overrides = null, lexicon = null) {
     if (cfg.sample) add(track, 'normal', cfg.sample);
     if (cfg.dialogue?.sample) add(track, 'dialogue-normal', cfg.dialogue.sample); // Admin → Voices plays it
   }
-  return [...clips.values()].sort((a, b) => a.file.localeCompare(b.file));
+  return clipList(clips);
+}
+
+/**
+ * Clip list for spelling cards (content/spelling/*.csv rows: { language, word, example_sentence }). A card's word gets a
+ * normal and a slow clip — short clips are said inside the carrier sentence and cut out, exactly as pack words are — and
+ * an optional example sentence is another text in the same track/speed map (normal and slow). The bank's locale tag names
+ * the language; its audio lives under the two-letter track the server serves (de-AT → de). Deduplicated by file.
+ */
+export function clipsForCards(cards, voices, overrides = null, lexicon = null) {
+  const { clips, add } = clipCollector(voices, overrides, lexicon);
+  for (const card of cards) {
+    const track = spellingTrack(card.language);
+    add(track, 'normal', card.word);
+    add(track, 'slow', card.word);
+    if (normalizeText(card.example_sentence)) {
+      add(track, 'normal', card.example_sentence);
+      add(track, 'slow', card.example_sentence);
+    }
+  }
+  return clipList(clips);
 }

@@ -15,9 +15,8 @@
 //
 // Rows are trimmed field by field. `word` and `example_sentence` are normalised to
 // Unicode NFC. `example_sentence` may be empty (or whitespace only); the other fields
-// must be non-empty. A word may not contain whitespace inside it. Maximum lengths are 120 code points
-// for a word, 400 for an example sentence, and 80 for a category. Input over 1,000,000 code units is refused.
-// A result with any error is not ok and always has empty rows.
+// must be non-empty. A word may not contain whitespace inside it. Banks and their fields may grow
+// without arbitrary size caps. A result with any error is not ok and always has empty rows.
 //
 // The same trimmed, NFC `language` + `word` pair may occur only once. The second
 // occurrence is an error whose reason names the first line, so both source lines are
@@ -36,13 +35,6 @@
 // stages, not here.
 
 export const BANK_COLUMNS = ['language', 'word', 'example_sentence', 'category'];
-export const MAX_WORD_LENGTH = 120;
-export const MAX_EXAMPLE_SENTENCE_LENGTH = 400;
-export const MAX_CATEGORY_LENGTH = 80;
-export const MAX_BANK_TEXT_LENGTH = 1_000_000;
-
-const codePointLength = (value) => Array.from(value).length;
-
 function hasOnlyUnicodeScalars(value) {
   for (let i = 0; i < value.length; i += 1) {
     const code = value.charCodeAt(i);
@@ -232,31 +224,12 @@ function headerError(fields) {
   return null;
 }
 
-function checkLength(errors, line, field, value, maximum) {
-  const length = codePointLength(value);
-  if (length > maximum) {
-    errors.push({ line, field, reason: `${field} is ${length} code points long; the maximum is ${maximum}` });
-  }
-}
-
 /**
  * Parse and validate the parent's spelling word bank. See the contract at the top of this file.
  */
 export function parseSpellingBank(csvText, supportedLocales) {
   if (typeof csvText !== 'string') throw new TypeError('parseSpellingBank: csvText must be a string');
   if (!Array.isArray(supportedLocales)) throw new TypeError('parseSpellingBank: supportedLocales must be an array');
-  if (csvText.length > MAX_BANK_TEXT_LENGTH) {
-    return {
-      ok: false,
-      rows: [],
-      errors: [{
-        line: 1,
-        field: 'file',
-        reason: `bank text is ${csvText.length} code units long; the maximum is ${MAX_BANK_TEXT_LENGTH}`,
-      }],
-    };
-  }
-
   const parsed = parseCsv(csvText);
   if (parsed.errors.length > 0) return { ok: false, rows: [], errors: parsed.errors };
   if (parsed.records.length === 0) return { ok: false, rows: [], errors: [headerError([])] };
@@ -313,15 +286,10 @@ export function parseSpellingBank(csvText, supportedLocales) {
       errors.push({ line, field: 'word', reason: 'word is required' });
     } else {
       if (/\s/u.test(word)) errors.push({ line, field: 'word', reason: 'word must not contain whitespace' });
-      checkLength(errors, line, 'word', word, MAX_WORD_LENGTH);
     }
-
-    checkLength(errors, line, 'example_sentence', exampleSentence, MAX_EXAMPLE_SENTENCE_LENGTH);
 
     if (category === '') {
       errors.push({ line, field: 'category', reason: 'category is required' });
-    } else {
-      checkLength(errors, line, 'category', category, MAX_CATEGORY_LENGTH);
     }
 
     if (language !== '' && word !== '') {

@@ -231,39 +231,26 @@ describe('spelling word bank', () => {
     expect(errors[0].reason).toMatch(/unterminated quoted field/);
   });
 
-  it('rejects whitespace inside a word and an over-long word', () => {
+  it('rejects whitespace inside a word while allowing fields and banks to grow', () => {
     const spaced = parseSpellingBank(`${HEADER}de-AT,zwei Woerter,Ein Satz.,Nomen\n`, LOCALES);
     expect(spaced.errors[0]).toMatchObject({ line: 2, field: 'word' });
     expect(spaced.errors[0].reason).toMatch(/must not contain whitespace/);
 
-    const long = parseSpellingBank(`${HEADER}de-AT,${'a'.repeat(121)},Ein Satz.,Nomen\n`, LOCALES);
-    expect(long.ok).toBe(false);
-    expect(long.rows).toEqual([]);
-    expect(long.errors[0]).toMatchObject({ line: 2, field: 'word' });
-    expect(long.errors[0].reason).toMatch(/maximum is 120/);
-  });
+    const largeFields = parseSpellingBank(
+      `${HEADER}de-AT,${'a'.repeat(121)},${'b'.repeat(401)},${'c'.repeat(81)}\n`,
+      LOCALES,
+    );
+    expect(largeFields.ok).toBe(true);
+    expect(largeFields.errors).toEqual([]);
+    expect(largeFields.rows[0].word).toHaveLength(121);
+    expect(largeFields.rows[0].example_sentence).toHaveLength(401);
+    expect(largeFields.rows[0].category).toHaveLength(81);
 
-  it('enforces sentence, category and whole-input limits independently of exported constants', () => {
-    const ordinary = parseSpellingBank(`${HEADER}de-AT,Apfel,Ein Satz.,Nomen\n`, LOCALES);
-    expect(ordinary.ok).toBe(true);
-    expect(ordinary.rows).toHaveLength(1);
-
-    const longSentence = parseSpellingBank(`${HEADER}de-AT,Apfel,${'a'.repeat(401)},Nomen\n`, LOCALES);
-    expect(longSentence.ok).toBe(false);
-    expect(longSentence.rows).toEqual([]);
-    expect(longSentence.errors[0]).toMatchObject({ line: 2, field: 'example_sentence' });
-    expect(longSentence.errors[0].reason).toMatch(/maximum is 400/);
-
-    const longCategory = parseSpellingBank(`${HEADER}de-AT,Apfel,,${'a'.repeat(81)}\n`, LOCALES);
-    expect(longCategory.ok).toBe(false);
-    expect(longCategory.rows).toEqual([]);
-    expect(longCategory.errors[0]).toMatchObject({ line: 2, field: 'category' });
-    expect(longCategory.errors[0].reason).toMatch(/maximum is 80/);
-
-    const oversized = parseSpellingBank(`${HEADER}${'x'.repeat(1_000_001)}`, LOCALES);
-    expect(oversized.ok).toBe(false);
-    expect(oversized.rows).toEqual([]);
-    expect(oversized.errors[0]).toMatchObject({ line: 1, field: 'file' });
+    const growingBank = parseSpellingBank(`${HEADER}de-AT,Apfel,${'x'.repeat(1_000_001)},Nomen\n`, LOCALES);
+    expect(growingBank.ok).toBe(true);
+    expect(growingBank.errors).toEqual([]);
+    expect(growingBank.rows).toHaveLength(1);
+    expect(growingBank.rows[0].example_sentence).toHaveLength(1_000_001);
   });
 
   it('rejects a lone surrogate rather than normalising it during UTF-8 output', () => {

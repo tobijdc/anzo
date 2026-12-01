@@ -1,0 +1,214 @@
+import { describe, expect, it } from 'vitest';
+import { openMemoryDb } from '../src/db/index.js';
+import { dueDay as ladderDueDay } from '../src/lib/gamification.js';
+import { seedUsers } from '../src/lib/users.js';
+import { spellingCardId } from '../src/spelling/cards.js';
+import {
+  SpellingError, completeRun, currentBankRevision, endRunEarly, roundState, startRun, submitAttempt,
+} from '../src/spelling/runs.js';
+
+const TODAY = '2026-09-29';
+const NOW = new Date('2026-09-29T10:00:00Z');
+const TOMORROW = '2026-09-30';
+const STAMP = '2026-09-01T08:00:00.000Z';
+
+const idOf = (db, username) => db.prepare('SELECT id FROM users WHERE username = ?').pluck().get(username);
+const attemptCount = (db, runId) => db.prepare('SELECT COUNT(*) FROM spelling_attempts WHERE run_id = ?').pluck().get(runId);
+const progressOf = (db, userId, cardId) => db.prepare('SELECT strength, due_day FROM spelling_progress WHERE user_id = ? AND card_id = ?')
+  .get(userId, cardId);
+
+function setup() {
+  const db = openMemoryDb();
+  seedUsers(db);
+  return { db, kid1: idOf(db, 'kid1'), kid2: idOf(db, 'kid2') };
+}
+
+function addCard(db, word, { locale = 'de-AT', exampleSentence = `Satz mit ${word}.`, category = 'Nomen' } = {}) {
+  const cardId = spellingCardId({ locale, word });
+  db.prepare(`INSERT INTO spelling_cards
+              (card_id, locale, word, example_sentence, category, archived, created_at, archived_at)
+              VALUES (?, ?, ?, ?, ?, 0, ?, NULL)`)
+    .run(cardId, locale, word, exampleSentence, category, STAMP);
+  return cardId;
+}
+
+function setProgress(db, userId, cardId, { strength = 1, dueDay = TODAY } = {}) {
+  db.prepare(`INSERT INTO spelling_progress (user_id, card_id, strength, due_day, created_at, updated_at)
+              VALUES (?, ?, ?, ?, ?, ?)
+              ON CONFLICT (user_id, card_id) DO UPDATE
+              SET strength = excluded.strength, due_day = excluded.due_day, updated_at = excluded.updated_at`)
+    .run(userId, cardId, strength, dueDay, STAMP, STAMP);
+  return cardId;
+}
+
+function addDueCard(db, userId, word, options = {}) {
+  return setProgress(db, userId, addCard(db, word, options), options);
+}
+
+function errorCode(fn) {
+  try {
+    fn();
+  } catch (error) {
+    if (error instanceof SpellingError) return error.code;
+    throw error;
+  }
+  return null;
+}
+
+describe('spelling runs and scheduling', () => {
+  it('a correct first attempt advances one rung on the calendar ladder', () => {
+    const { db, kid1 } = setup();
+    const cardId = addDueCard(db, kid1, 'Haus', { strength: 2, dueDay: TODAY });
+    const run = startRun(db, kid1, { now: NOW });
+    const result = submitAttempt(db, kid1, { runId: run.id, cardId, answer: 'Haus', now: NOW });
+    expect(result).toMatchObject({ firstAttempt: true, correct: true, strength: 3, dueDay: ladderDueDay(3, NOW) });
+    expect(progressOf(db, kid1, cardId)).toEqual({ strength: 3, due_day: ladderDueDay(3, NOW) });
+  });
+
+  it('a correct first attempt at strength five keeps strength five', () => {
+    const { db, kid1 } = setup();
+    const cardId = addDueCard(db, kid1, 'Berg', { strength: 5, dueDay: TODAY });
+    const run = startRun(db, kid1, { now: NOW });
+    const result = submitAttempt(db, kid1, { runId: run.id, cardId, answer: 'Berg', now: NOW });
+    expect(result).toMatchObject({ strength: 5, dueDay: ladderDueDay(5, NOW) });
+  });
+
+  it('a miss resets a strength-five word to one and makes it due the next calendar day', () => {
+    const { db, kid1 } = setup();
+    const cardId = addDueCard(db, kid1, 'Schule', { strength: 5, dueDay: TODAY });
+    const run = startRun(db, kid1, { now: NOW });
+    const result = submitAttempt(db, kid1, { runId: run.id, cardId, answer: 'Schuhle', now: NOW });
+    expect(result).toMatchObject({ firstAttempt: true, correct: false, strength: 1, dueDay: TOMORROW });
+    expect(progressOf(db, kid1, cardId)).toEqual({ strength: 1, due_day: TOMORROW });
+  });
+
+  it('a 23:50 Amsterdam answer is due the next Amsterdam day, not today twice', () => {
+    const { db, kid1 } = setup();
+    const late = new Date('2026-07-15T21:50:00Z'); // 23:50 CEST
+    const cardId = addDueCard(db, kid1, 'Nacht', { strength: 3, dueDay: '2026-07-15' });
+    const run = startRun(db, kid1, { now: late });
+    const result = submitAttempt(db, kid1, { runId: run.id, cardId, answer: 'Nachtt', now: late });
+    expect(result).toMatchObject({ strength: 1, dueDay: '2026-07-16' });
+  });
+
+  it('a miss returns after at least five intervening cards', () => {
+    const { db, kid1 } = setup();
+    const cardIds = Array.from({ length: 10 }, (_, i) => addDueCard(db, kid1, `Wort${i}`, { dueDay: TODAY }));
+    const run = startRun(db, kid1, { now: NOW });
+    expect(run.cardIds).toHaveLength(10);
+    const missed = run.cardIds[0];
+    const result = submitAttempt(db, kid1, { runId: run.id, cardId: missed, answer: 'falsch', now: NOW });
+    expect(result.queue).toHaveLength(10);
+    expect(result.queue.indexOf(missed)).toBe(5);
+    expect(cardIds).toContain(missed);
+  });
+
+  it('a retry is unscored: it never changes strength or due day, and there is exactly one', () => {
+    const { db, kid1 } = setup();
+    const cardId = addDueCard(db, kid1, 'Apfel', { strength: 2, dueDay: TODAY });
+    const run = startRun(db, kid1, { now: NOW });
+    const first = submitAttempt(db, kid1, { runId: run.id, cardId, answer: 'Apfell', now: NOW });
+    expect(first).toMatchObject({ firstAttempt: true, correct: false, strength: 1, dueDay: TOMORROW });
+
+    const second = submitAttempt(db, kid1, { runId: run.id, cardId, answer: 'Apfel', now: new Date('2026-09-29T10:01:00Z') });
+    expect(second).toMatchObject({ firstAttempt: false, correct: true, strength: 1, dueDay: TOMORROW });
+    expect(second.attemptId).not.toBe(first.attemptId);
+
+    const third = submitAttempt(db, kid1, { runId: run.id, cardId, answer: 'Apfel', now: new Date('2026-09-29T10:02:00Z') });
+    expect(third).toEqual(second);
+    expect(attemptCount(db, run.id)).toBe(2);
+    expect(progressOf(db, kid1, cardId)).toEqual({ strength: 1, due_day: TOMORROW });
+  });
+
+  it('a replayed submission returns the stored result and schedules nothing twice', () => {
+    const { db, kid1 } = setup();
+    const cardId = addDueCard(db, kid1, 'Birne', { strength: 4, dueDay: TODAY });
+    const run = startRun(db, kid1, { now: NOW });
+    const first = submitAttempt(db, kid1, { runId: run.id, cardId, answer: 'Bierne', now: NOW });
+    const replay = submitAttempt(db, kid1, { runId: run.id, cardId, answer: 'Bierne', now: new Date('2026-09-29T10:01:00Z') });
+    expect(replay).toEqual(first);
+    expect(attemptCount(db, run.id)).toBe(1);
+    expect(progressOf(db, kid1, cardId)).toEqual({ strength: 1, due_day: TOMORROW });
+
+    const retry = submitAttempt(db, kid1, { runId: run.id, cardId, answer: 'Birne', now: new Date('2026-09-29T10:02:00Z') });
+    const retryReplay = submitAttempt(db, kid1, { runId: run.id, cardId, answer: 'Birne', now: new Date('2026-09-29T10:03:00Z') });
+    expect(retryReplay).toEqual(retry);
+    expect(attemptCount(db, run.id)).toBe(2);
+    expect(progressOf(db, kid1, cardId)).toEqual({ strength: 1, due_day: TOMORROW });
+  });
+});
+
+describe('spelling run ownership and lifecycle', () => {
+  it('refuses a foreign run and a foreign card without writing anything', () => {
+    const { db, kid1, kid2 } = setup();
+    const cardId = addDueCard(db, kid1, 'Tisch', { strength: 2, dueDay: TODAY });
+    const run = startRun(db, kid1, { now: NOW });
+    expect(errorCode(() => submitAttempt(db, kid2, { runId: run.id, cardId, answer: 'Tisch', now: NOW })))
+      .toBe('run_not_found');
+    expect(errorCode(() => submitAttempt(db, kid1, { runId: run.id, cardId: 'not-in-this-run', answer: 'x', now: NOW })))
+      .toBe('card_not_in_run');
+    expect(attemptCount(db, run.id)).toBe(0);
+    expect(progressOf(db, kid1, cardId)).toEqual({ strength: 2, due_day: TODAY });
+  });
+
+  it('resumes an open run for the same bank and starts a new one when the bank changed', () => {
+    const { db, kid1 } = setup();
+    addDueCard(db, kid1, 'Stuhl');
+    const first = startRun(db, kid1, { now: NOW });
+    const resumed = startRun(db, kid1, { now: new Date('2026-09-29T11:00:00Z') });
+    expect(resumed.id).toBe(first.id);
+    expect(resumed.cardIds).toEqual(first.cardIds);
+
+    const before = currentBankRevision(db);
+    addCard(db, 'Lampe');
+    expect(currentBankRevision(db)).not.toBe(before);
+    const changed = startRun(db, kid1, { now: new Date('2026-09-29T12:00:00Z') });
+    expect(changed.id).not.toBe(first.id);
+    expect(changed.bankRevision).not.toBe(first.bankRevision);
+  });
+
+  it('records a completed run once, even when finishing is repeated', () => {
+    const { db, kid1 } = setup();
+    addDueCard(db, kid1, 'Fenster');
+    const run = startRun(db, kid1, { now: NOW });
+    const completed = completeRun(db, kid1, run.id, { now: new Date('2026-09-29T11:00:00Z') });
+    const repeated = completeRun(db, kid1, run.id, { now: new Date('2026-09-29T12:00:00Z') });
+    const ended = endRunEarly(db, kid1, run.id, { now: new Date('2026-09-29T13:00:00Z') });
+    expect(completed).toMatchObject({ outcome: 'completed', finishedAt: '2026-09-29T11:00:00.000Z' });
+    expect(repeated).toEqual(completed);
+    expect(ended).toEqual(completed);
+  });
+
+  it('records an early end once and credits nothing further', () => {
+    const { db, kid1 } = setup();
+    const cardId = addDueCard(db, kid1, 'Blume', { strength: 2, dueDay: TODAY });
+    const run = startRun(db, kid1, { now: NOW });
+    const ended = endRunEarly(db, kid1, run.id, { now: new Date('2026-09-29T11:00:00Z') });
+    const repeated = endRunEarly(db, kid1, run.id, { now: new Date('2026-09-29T12:00:00Z') });
+    expect(ended).toMatchObject({ outcome: 'ended_early', finishedAt: '2026-09-29T11:00:00.000Z' });
+    expect(repeated).toEqual(ended);
+    expect(progressOf(db, kid1, cardId)).toEqual({ strength: 2, due_day: TODAY });
+    expect(errorCode(() => submitAttempt(db, kid1, { runId: run.id, cardId, answer: 'Blume', now: NOW })))
+      .toBe('run_finished');
+    expect(attemptCount(db, run.id)).toBe(0);
+  });
+
+  it('refuses a round with zero available cards with a clear reason', () => {
+    const { db, kid1 } = setup();
+    expect(errorCode(() => startRun(db, kid1, { now: NOW }))).toBe('no_cards');
+    const seen = addDueCard(db, kid1, 'Wolke', { dueDay: '2026-10-30' });
+    expect(errorCode(() => startRun(db, kid1, { now: NOW }))).toBe('no_cards');
+    expect(progressOf(db, kid1, seen)).toEqual({ strength: 1, due_day: '2026-10-30' });
+  });
+
+  it('reports the run state from stored attempts, including a pending retry', () => {
+    const { db, kid1 } = setup();
+    const cardId = addDueCard(db, kid1, 'Garten');
+    const run = startRun(db, kid1, { now: NOW });
+    submitAttempt(db, kid1, { runId: run.id, cardId, answer: 'Gartn', now: NOW });
+    const state = roundState(db, kid1, run.id);
+    expect(state.queue).toEqual([cardId]);
+    expect(state.current).toBe(cardId);
+    expect(state.cards[0]).toMatchObject({ cardId, word: 'Garten' });
+  });
+});

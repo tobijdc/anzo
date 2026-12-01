@@ -6,9 +6,9 @@
 //   correct,         // true only when both forms are non-empty and identical after NFC normalisation and trimming
 //   answer,          // the learner's form: NFC-normalised, surrounding whitespace trimmed, otherwise as typed
 //   expected,        // the expected form: the same normalisation
-//   firstDifference, // code-point index of the first difference, or null when identical or not compared
+//   firstDifference, // code-point index of the first difference, or null when the forms are identical
 //   differences,     // every code-point index where the forms differ, ascending; an index past the shorter form's
-//                    // end is a difference too (expected[i] / answer[i] then being undefined); empty when not compared
+//                    // end is a difference too (expected[i] / answer[i] then being undefined)
 // }
 //
 // Rules:

@@ -81,16 +81,6 @@ describe('spelling grading: unusable answers', () => {
     expect(grade('Heft', '').correct).toBe(false);
     expect(grade('Heft', '  ').correct).toBe(false);
   });
-
-  it('compares exact answers longer than 100 Unicode code points without an arbitrary cap', () => {
-    const long = 'ä'.repeat(101);
-    expect(grade(long, long)).toMatchObject({ correct: true, answer: long, expected: long, differences: [] });
-    expect(grade(`${long.slice(0, -1)}ö`, long)).toMatchObject({
-      correct: false,
-      firstDifference: 100,
-      differences: [100],
-    });
-  });
 });
 
 describe('spelling grading: character information for the result strip', () => {

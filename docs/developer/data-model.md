@@ -49,7 +49,8 @@ levels, the other courses and other users are untouched. Logged as
 **Delete user** (`deleteUser`): one transaction over `USER_TABLES` + `sessions` (by `json_extract(sess,'$.userId')`)
 + `users`. The unit test finds every table with a `user_id` column from the schema, so a new table must be
 added to `USER_TABLES` (today: `user_stats lesson_progress lesson_completions attempts item_strength practice_sessions
-user_badges daily_goal_days content_reports child_messages user_courses listen_checks audio_sample_votes`). The server refuses to delete or demote the last admin and refuses self-deletion.
+user_badges daily_goal_days content_reports child_messages user_courses listen_checks audio_sample_votes spelling_progress
+spelling_runs spelling_attempts`). The server refuses to delete or demote the last admin and refuses self-deletion.
 
 004 (`004_start_pack.sql`) added `users.start_pack` (the start level); since 007 it is per course (`user_courses.start_pack`).
 
@@ -162,6 +163,23 @@ before the first frame, and forgets it at logout (the login screen follows the d
 022 (`022_audio_sample_votes.sql`): `audio_sample_votes (id, sample, row_id, user_id, vote new|old|neither, note?,
 voted_at, UNIQUE (sample, row_id, user_id))` — Admin → Listen check → *Before release*: an admin's choice per row of a sample of
 new recordings (the sample itself is the spool file `status/audio-sample.json`; `server/src/routes/sample.js`). In `USER_TABLES`.
+
+023 (`023_spelling.sql`): the spelling mode's own tables, separate from lessons, practice and the content tables:
+
+```
+spelling_cards     id INTEGER PK (the revision row), card_id (spellingCardId(locale, word)), locale, word, example_sentence?,
+                   category, archived 0|1, created_at, archived_at?; live card ids are unique (partial index WHERE archived = 0),
+                   so a corrected spelling gets a new card_id while the old row stays archived for the rows that name it
+spelling_progress  (user_id, card_id) PK, strength 0..5, due_day 'YYYY-MM-DD' (Amsterdam, dueDay()), created_at, updated_at;
+                   index (user_id, due_day)
+spelling_runs      id, user_id, bank_revision? / card_ids? (at least one: the bank revision or JSON card set the run is pinned
+                   to), started_at, finished_at?, outcome completed|ended_early? (NULL while open); open-run index (user_id)
+                   WHERE finished_at IS NULL
+spelling_attempts  id, run_id, user_id, card_id, first_attempt 0|1, submitted_text, correct 0|1, submitted_at; index
+                   (run_id); a partial unique index on (run_id, card_id) WHERE first_attempt = 1
+```
+
+The first attempt is the only attempt that moves a card's schedule: the partial unique index makes a replay or a double submit of the same (run, card) fail instead of counting twice, while later attempts in the run are stored. `spelling_progress`, `spelling_runs` and `spelling_attempts` are in `USER_TABLES`; `spelling_cards` belongs to the shared word bank, so deleting an account leaves it.
 
 019 (`019_listen_compare.sql`) created `listen_compare`, the votes of a former voice compare round; 020
 (`020_drop_listen_compare.sql`) drops it.

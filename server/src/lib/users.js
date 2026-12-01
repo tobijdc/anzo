@@ -321,6 +321,9 @@ export const USER_TABLES = [
   ['user_courses', 'user_id'],
   ['listen_checks', 'user_id'],
   ['audio_sample_votes', 'user_id'],
+  ['spelling_progress', 'user_id'],
+  ['spelling_runs', 'user_id'],
+  ['spelling_attempts', 'user_id'],
 ];
 
 /** Delete a user and all their rows (USER_TABLES and login sessions) in one transaction. */

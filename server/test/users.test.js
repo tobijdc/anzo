@@ -14,6 +14,7 @@ import { AVATAR_BGS, AVATAR_IDS } from '../src/lib/avatars.js';
 import * as serverRules from '../src/lib/users.js';
 import { deleteUser, seedUsers, USER_TABLES, validateUserInput } from '../src/lib/users.js';
 import { completeLesson, recordAttempt, resetProgress } from '../src/lib/progress.js';
+import { spellingCardId } from '../src/spelling/cards.js';
 import * as clientAvatars from '../../client/src/avatars/ids.js';
 import * as clientRules from '../../client/src/lib/userRules.js';
 
@@ -220,6 +221,12 @@ describe('user management API', () => {
     db.prepare("INSERT INTO listen_checks (user_id, file, track, speed, text, kind, verdict, heard_at) VALUES (?, 'en/x.mp3', 'en', 'normal', 'x', 'word', 'ok', 'x')").run(id);
     // a Before-release vote (audio_sample_votes)
     db.prepare("INSERT INTO audio_sample_votes (sample, row_id, user_id, vote, voted_at) VALUES ('s', 'r1', ?, 'new', 'x')").run(id);
+    // The spelling tables: one shared bank card, then this user's progress, run and first attempt.
+    const cardId = spellingCardId({ locale: 'fr', word: 'chat' });
+    db.prepare("INSERT INTO spelling_cards (card_id, locale, word, category, created_at) VALUES (?, 'fr', 'chat', 'animal', 'x')").run(cardId);
+    db.prepare("INSERT INTO spelling_progress (user_id, card_id, strength, due_day, created_at, updated_at) VALUES (?, ?, 0, '2030-01-01', 'x', 'x')").run(id, cardId);
+    const runId = db.prepare("INSERT INTO spelling_runs (user_id, bank_revision, started_at) VALUES (?, 'bank-test', 'x')").run(id).lastInsertRowid;
+    db.prepare("INSERT INTO spelling_attempts (run_id, user_id, card_id, first_attempt, submitted_text, correct, submitted_at) VALUES (?, ?, ?, 1, 'chat', 1, 'x')").run(runId, id, cardId);
 
     // Every table with a user_id column, found from the schema (so a future table can't be forgotten).
     const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").pluck().all()
@@ -431,7 +438,7 @@ describe('migration 003 on a database of the shape before it', () => {
     db.prepare('INSERT INTO user_stats (user_id, xp, streak_current, streak_best) VALUES (1, 50, 2, 3), (2, 0, 0, 0), (3, 0, 0, 0)').run();
 
     expect(runMigrations(db)).toEqual(['003_users_settings.sql', '004_start_pack.sql', '005_practice_gamification.sql', '006_corrections_reports.sql',
-      '007_courses.sql', '008_drop_user_track.sql', '009_attempt_run.sql', '010_autoplay.sql', '011_problem_acks.sql', '012_completion_run.sql', '013_family_board.sql', '014_audio_lab.sql', '015_lab_both_bad.sql', '016_listen_checks.sql', '017_clip_rerecords.sql', '018_drop_lab_votes.sql', '019_listen_compare.sql', '020_drop_listen_compare.sql', '021_theme.sql', '022_audio_sample_votes.sql']);
+      '007_courses.sql', '008_drop_user_track.sql', '009_attempt_run.sql', '010_autoplay.sql', '011_problem_acks.sql', '012_completion_run.sql', '013_family_board.sql', '014_audio_lab.sql', '015_lab_both_bad.sql', '016_listen_checks.sql', '017_clip_rerecords.sql', '018_drop_lab_votes.sql', '019_listen_compare.sql', '020_drop_listen_compare.sql', '021_theme.sql', '022_audio_sample_votes.sql', '023_spelling.sql']);
     expect(runMigrations(db)).toEqual([]); // recorded: never applied twice
     expect(db.prepare('SELECT username, ui_lang, native_lang, avatar, avatar_bg, show_on_login, can_self_reset FROM users ORDER BY id').all()).toEqual([
       { username: 'kid1', ui_lang: 'nl', native_lang: 'nl', avatar: 'cat', avatar_bg: 'sky', show_on_login: 1, can_self_reset: 0 },

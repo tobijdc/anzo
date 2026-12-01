@@ -1,0 +1,4 @@
+# This fork has no GitHub Actions workflows: the workers run the test suites
+# themselves through the local gate, so there is no hosted check that could ever
+# register and a CI wait can never resolve. Declare that explicitly.
+no_ci: true

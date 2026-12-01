@@ -91,9 +91,9 @@ describe('spelling bank import', () => {
 
     const live = readLiveCards(db);
     expect(live.map((c) => c.word).sort()).toEqual(['Apfel', 'Birne', 'Straße']);
-    for (const word of ['Apfel', 'Birne', 'Straße']) {
-      expect(live.find((c) => c.word === word).card_id).toBe(spellingCardId({ locale: 'de-AT', word }));
-    }
+    expect(live.find((c) => c.word === 'Apfel').card_id).toBe('d8b6bb1a672170ab');
+    expect(live.find((c) => c.word === 'Birne').card_id).toBe('d4f166c86a432cf4');
+    expect(live.find((c) => c.word === 'Straße').card_id).toBe('280a88529e237dfd');
     expect(readBankRevision(db)).toBe(outcome.result.revision);
 
     const man = manifest(audioDir);
@@ -292,6 +292,8 @@ describe('spelling bank import', () => {
     const beforeCards = readLiveCards(db);
     const beforeRevision = readBankRevision(db);
     const oldManifest = manifest(audioDir);
+    const oldManifestBytes = fs.readFileSync(path.join(audioDir, 'manifest.json'));
+    const oldAudioFiles = audioFiles(audioDir);
 
     const changed = csv(
       ['de-AT', 'Apfelx', 'Der grüne Apfel.', 'Nomen'],
@@ -309,12 +311,14 @@ describe('spelling bank import', () => {
     expect(count(db, 'spelling_cards')).toBe(3);
     expect(progressRows(db, cardId)).toEqual([progress]);
     expect(count(db, 'spelling_attempts')).toBe(0);
-    // The transition render kept every previous clip in the manifest, so the old bank still plays.
-    const kept = manifest(audioDir);
-    expect(kept.clips.de.normal.Apfel).toBe(oldManifest.clips.de.normal.Apfel);
-    expect(kept.clips.de.normal.Birne).toBe(oldManifest.clips.de.normal.Birne);
-    expect(fs.existsSync(path.join(audioDir, kept.clips.de.normal.Birne))).toBe(true);
-    // The new words are rendered but no card points at them.
+    // The manifest is the served-audio contract: before commit its bytes and all old references are unchanged.
+    expect(fs.readFileSync(path.join(audioDir, 'manifest.json'))).toEqual(oldManifestBytes);
+    expect(manifest(audioDir)).toEqual(oldManifest);
+    for (const relativePath of Object.values(oldManifest.files)) {
+      expect(fs.existsSync(path.join(audioDir, relativePath))).toBe(true);
+    }
+    // New clips may have been copied additively, but the prior bank cannot reference them.
+    expect(audioFiles(audioDir).length).toBeGreaterThan(oldAudioFiles.length);
     expect(readLiveCards(db).some((c) => c.word === 'Apfelx' || c.word === 'Haus')).toBe(false);
 
     const retried = await importBank(changed, { db, audioDir });

@@ -7,8 +7,9 @@ No TTS runs at request time. Piper (GPL-3.0, Python) and lame are **authoring to
 files.
 
 ```
-content/packs/*.json + content/voices.json
-   │  scripts/render-audio/collect.js      clip list: vocab + sentence targets (normal + slow), visible words (normal)
+content/packs/*.json + content/spelling/*.csv + content/voices.json
+   │  scripts/render-audio/collect.js      clip list: vocab + sentence targets (normal + slow), visible words (normal),
+   │                                      spelling words and example sentences (normal + slow; a card's language tag → two-letter track)
    ▼
 scripts/render-audio/lexicon.js      content/src/<track>/pronunciations.yaml → content/pronunciations.json (phoneme blocks)
 scripts/render-audio/index.js ──stdin/stdout JSON lines──> synth.py (tools/piper-venv, PiperVoice.load once per voice, ≤ 4 threads)
@@ -24,6 +25,8 @@ publicPack(): audio/audioSlow/wordAudio URLs   ·   /audio static (immutable, ra
 
 - File names are content hashes: unchanged content re-renders nothing; a voice/speed change makes new
   names, and the old files become orphans that the next render deletes (`--keep-orphans` keeps them, for a rollback).
+  `audio/manifest.json` and `audio/render-measures.json` are each written to a temporary file and renamed, so a crash mid-write
+  leaves the previous file rather than truncated JSON.
   `--workers N` runs up to 4 `synth.py` processes (jobs sorted by voice and sliced), each on **one** ONNX thread (a seeded clip
   renders to the same samples only on the same number of threads) and without onnxruntime's memory arena (with it, one
   process keeps the peak of the longest slow sentence, about 1.3 GB; four of them can exhaust a 4 GB machine). Use at most

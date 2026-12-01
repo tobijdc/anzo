@@ -153,7 +153,11 @@ export async function runRender({ clips, voices, audioDir, synthesizer, encode, 
   const manifest = buildManifest(ok, voices, stats);
   const text = `${JSON.stringify(manifest, null, 1)}\n`;
   const manifestFile = path.join(audioDir, MANIFEST);
-  if (!fs.existsSync(manifestFile) || fs.readFileSync(manifestFile, 'utf8') !== text) fs.writeFileSync(manifestFile, text);
+  if (!fs.existsSync(manifestFile) || fs.readFileSync(manifestFile, 'utf8') !== text) {
+    // same temporary file + rename as the measures: a crash mid-write leaves the previous manifest, never truncated JSON
+    fs.writeFileSync(`${manifestFile}.tmp`, text);
+    fs.renameSync(`${manifestFile}.tmp`, manifestFile);
+  }
 
   const totalBytes = ok.reduce((sum, c) => sum + (stats[c.file]?.bytes ?? 0), 0);
   return {

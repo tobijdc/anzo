@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NEW_MAX, RETRY_GAP, ROUND_MAX, ROUND_MIN, ROUND_SIZE, roundQueue, selectRound } from '../src/spelling/queue.js';
+import { NEW_MAX, NEW_MAX_NO_REVIEWS, RETRY_GAP, ROUND_MAX, ROUND_MIN, ROUND_SIZE, roundQueue, selectRound } from '../src/spelling/queue.js';
 
 const due = (cardId, dueDay) => ({ cardId, dueDay });
 const fresh = (cardId) => ({ cardId });
@@ -14,11 +14,20 @@ describe('spelling round selection', () => {
     expect(ids(picked.cards)).toEqual(reviews.slice(0, ROUND_MAX).map((card) => card.cardId));
   });
 
-  it('a new-only queue takes at most three new words and no due words', () => {
-    const picked = selectRound({ due: [], fresh: [fresh('n4'), fresh('n2'), fresh('n1'), fresh('n3'), fresh('n0')] });
+  it('a new-only queue takes up to six new words and no due words', () => {
+    const picked = selectRound({
+      due: [],
+      fresh: ['n7', 'n4', 'n2', 'n1', 'n3', 'n0', 'n6', 'n5'].map(fresh),
+    });
     expect(picked.reviewCount).toBe(0);
-    expect(picked.newCount).toBe(NEW_MAX);
-    expect(ids(picked.cards)).toEqual(['n0', 'n1', 'n2']);
+    expect(picked.newCount).toBe(NEW_MAX_NO_REVIEWS);
+    expect(ids(picked.cards)).toEqual(['n0', 'n1', 'n2', 'n3', 'n4', 'n5']);
+  });
+
+  it('a new-only queue smaller than six takes every available card', () => {
+    const picked = selectRound({ due: [], fresh: ['n3', 'n1', 'n2', 'n0'].map(fresh) });
+    expect(picked.newCount).toBe(4);
+    expect(ids(picked.cards)).toEqual(['n0', 'n1', 'n2', 'n3']);
   });
 
   it('puts every due review before the new words in a mixed queue', () => {
@@ -72,7 +81,7 @@ describe('spelling round selection', () => {
 
   it('stops when nothing is due and the new quota is used, without padding with future reviews', () => {
     const picked = selectRound({ due: [], fresh: Array.from({ length: 10 }, (_, i) => fresh(`n${i}`)) });
-    expect(picked.cards).toHaveLength(NEW_MAX);
+    expect(picked.cards).toHaveLength(NEW_MAX_NO_REVIEWS);
     expect(selectRound({ due: [], fresh: [] }).cards).toEqual([]);
   });
 });
@@ -95,5 +104,11 @@ describe('spelling retry placement', () => {
   it('a stored retry leaves the round and is not put back again', () => {
     const attempts = [first('c0', false), ...base.slice(1, 6).map((id) => first(id, true)), retry('c0')];
     expect(roundQueue(base, attempts)).toEqual(base.slice(6));
+  });
+
+  it('drops a retry that cannot keep the five-card gap, such as a miss on the final card', () => {
+    const six = base.slice(0, 6);
+    const attempts = [...base.slice(0, 5).map((id) => first(id, true)), first('c5', false)];
+    expect(roundQueue(six, attempts)).toEqual([]);
   });
 });

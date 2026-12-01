@@ -103,37 +103,78 @@ describe('spelling runs and scheduling', () => {
     expect(cardIds).toContain(missed);
   });
 
+  it('drops the retry of a miss on the final card and leaves the word due tomorrow', () => {
+    const { db, kid1 } = setup();
+    const words = ['Anker', 'Balken', 'Computer', 'Dach', 'Esel', 'Fahrrad'];
+    for (const word of words) addDueCard(db, kid1, word, { dueDay: TODAY });
+    const run = startRun(db, kid1, { now: NOW });
+    expect(run.cardIds).toHaveLength(6);
+    for (let i = 0; i < 5; i += 1) {
+      const card = run.cards.find((entry) => entry.cardId === run.cardIds[i]);
+      submitAttempt(db, kid1, { runId: run.id, cardId: run.cardIds[i], answer: card.word, now: NOW });
+    }
+    const last = run.cards.find((entry) => entry.cardId === run.cardIds[5]);
+    const result = submitAttempt(db, kid1, {
+      runId: run.id, cardId: last.cardId, answer: `${last.word}x`, now: new Date('2026-09-29T10:05:00Z'),
+    });
+    expect(result).toMatchObject({ firstAttempt: true, correct: false, strength: 1, dueDay: TOMORROW, queue: [] });
+    expect(roundState(db, kid1, run.id).current).toBeNull();
+    expect(progressOf(db, kid1, last.cardId)).toEqual({ strength: 1, due_day: TOMORROW });
+    expect(attemptCount(db, run.id)).toBe(6);
+    expect(completeRun(db, kid1, run.id, { now: new Date('2026-09-29T10:06:00Z') })).toMatchObject({ outcome: 'completed' });
+  });
+
   it('a retry is unscored: it never changes strength or due day, and there is exactly one', () => {
     const { db, kid1 } = setup();
-    const cardId = addDueCard(db, kid1, 'Apfel', { strength: 2, dueDay: TODAY });
+    const words = ['Apfel', 'Birne', 'Ceder', 'Dattel', 'Eiche', 'Fichte'];
+    for (const word of words) addDueCard(db, kid1, word, { strength: 2, dueDay: TODAY });
     const run = startRun(db, kid1, { now: NOW });
-    const first = submitAttempt(db, kid1, { runId: run.id, cardId, answer: 'Apfell', now: NOW });
+    const cardId = run.cardIds[0];
+    const targetWord = run.cards.find((card) => card.cardId === cardId).word;
+    const first = submitAttempt(db, kid1, { runId: run.id, cardId, answer: `${targetWord}x`, now: NOW });
     expect(first).toMatchObject({ firstAttempt: true, correct: false, strength: 1, dueDay: TOMORROW });
 
-    const second = submitAttempt(db, kid1, { runId: run.id, cardId, answer: 'Apfel', now: new Date('2026-09-29T10:01:00Z') });
+    for (let i = 1; i < 6; i += 1) {
+      const state = roundState(db, kid1, run.id);
+      const card = run.cards.find((entry) => entry.cardId === state.current);
+      submitAttempt(db, kid1, { runId: run.id, cardId: state.current, answer: card.word, now: NOW });
+    }
+    expect(roundState(db, kid1, run.id).current).toBe(cardId);
+
+    const second = submitAttempt(db, kid1, { runId: run.id, cardId, answer: targetWord, now: new Date('2026-09-29T10:01:00Z') });
     expect(second).toMatchObject({ firstAttempt: false, correct: true, strength: 1, dueDay: TOMORROW });
     expect(second.attemptId).not.toBe(first.attemptId);
 
-    const third = submitAttempt(db, kid1, { runId: run.id, cardId, answer: 'Apfel', now: new Date('2026-09-29T10:02:00Z') });
+    const third = submitAttempt(db, kid1, { runId: run.id, cardId, answer: targetWord, now: new Date('2026-09-29T10:02:00Z') });
     expect(third).toEqual(second);
-    expect(attemptCount(db, run.id)).toBe(2);
+    expect(attemptCount(db, run.id)).toBe(7);
     expect(progressOf(db, kid1, cardId)).toEqual({ strength: 1, due_day: TOMORROW });
   });
 
   it('a replayed submission returns the stored result and schedules nothing twice', () => {
     const { db, kid1 } = setup();
-    const cardId = addDueCard(db, kid1, 'Birne', { strength: 4, dueDay: TODAY });
+    const words = ['Birne', 'Ceder', 'Dattel', 'Eiche', 'Fichte', 'Ginster'];
+    for (const word of words) addDueCard(db, kid1, word, { strength: 4, dueDay: TODAY });
     const run = startRun(db, kid1, { now: NOW });
-    const first = submitAttempt(db, kid1, { runId: run.id, cardId, answer: 'Bierne', now: NOW });
-    const replay = submitAttempt(db, kid1, { runId: run.id, cardId, answer: 'Bierne', now: new Date('2026-09-29T10:01:00Z') });
+    const cardId = run.cardIds[0];
+    const targetWord = run.cards.find((card) => card.cardId === cardId).word;
+    const first = submitAttempt(db, kid1, { runId: run.id, cardId, answer: `${targetWord}x`, now: NOW });
+    const replay = submitAttempt(db, kid1, { runId: run.id, cardId, answer: `${targetWord}x`, now: new Date('2026-09-29T10:01:00Z') });
     expect(replay).toEqual(first);
     expect(attemptCount(db, run.id)).toBe(1);
     expect(progressOf(db, kid1, cardId)).toEqual({ strength: 1, due_day: TOMORROW });
 
-    const retry = submitAttempt(db, kid1, { runId: run.id, cardId, answer: 'Birne', now: new Date('2026-09-29T10:02:00Z') });
-    const retryReplay = submitAttempt(db, kid1, { runId: run.id, cardId, answer: 'Birne', now: new Date('2026-09-29T10:03:00Z') });
+    for (let i = 1; i < 6; i += 1) {
+      const state = roundState(db, kid1, run.id);
+      const card = run.cards.find((entry) => entry.cardId === state.current);
+      submitAttempt(db, kid1, { runId: run.id, cardId: state.current, answer: card.word, now: NOW });
+    }
+    expect(roundState(db, kid1, run.id).current).toBe(cardId);
+
+    const retry = submitAttempt(db, kid1, { runId: run.id, cardId, answer: targetWord, now: new Date('2026-09-29T10:02:00Z') });
+    const retryReplay = submitAttempt(db, kid1, { runId: run.id, cardId, answer: targetWord, now: new Date('2026-09-29T10:03:00Z') });
     expect(retryReplay).toEqual(retry);
-    expect(attemptCount(db, run.id)).toBe(2);
+    expect(attemptCount(db, run.id)).toBe(7);
     expect(progressOf(db, kid1, cardId)).toEqual({ strength: 1, due_day: TOMORROW });
   });
 });
@@ -149,6 +190,19 @@ describe('spelling run ownership and lifecycle', () => {
       .toBe('card_not_in_run');
     expect(attemptCount(db, run.id)).toBe(0);
     expect(progressOf(db, kid1, cardId)).toEqual({ strength: 2, due_day: TODAY });
+  });
+
+  it('starts a legal six-card round on a brand-new profile with a ten-word bank', () => {
+    const { db, kid1 } = setup();
+    for (let i = 0; i < 10; i += 1) addCard(db, `Frisch${i}`);
+    const run = startRun(db, kid1, { now: NOW });
+    expect(run.cardIds).toHaveLength(6);
+    expect(new Set(run.cardIds).size).toBe(6);
+    expect(run.cardIds.every((cardId) => run.cards.some((card) => card.cardId === cardId))).toBe(true);
+    expect(db.prepare('SELECT COUNT(*) FROM spelling_progress WHERE user_id = ?').pluck().get(kid1)).toBe(0);
+    const state = roundState(db, kid1, run.id);
+    expect(state.queue).toEqual(run.cardIds);
+    expect(state.current).toBe(run.cardIds[0]);
   });
 
   it('resumes an open run for the same bank and starts a new one when the bank changed', () => {
@@ -203,12 +257,15 @@ describe('spelling run ownership and lifecycle', () => {
 
   it('reports the run state from stored attempts, including a pending retry', () => {
     const { db, kid1 } = setup();
-    const cardId = addDueCard(db, kid1, 'Garten');
+    const words = ['Garten', 'Haus', 'Insel', 'Jacke', 'Keller', 'Lampe'];
+    for (const word of words) addDueCard(db, kid1, word);
     const run = startRun(db, kid1, { now: NOW });
+    const cardId = run.cardIds[0];
     submitAttempt(db, kid1, { runId: run.id, cardId, answer: 'Gartn', now: NOW });
     const state = roundState(db, kid1, run.id);
-    expect(state.queue).toEqual([cardId]);
-    expect(state.current).toBe(cardId);
-    expect(state.cards[0]).toMatchObject({ cardId, word: 'Garten' });
+    expect(state.queue.indexOf(cardId)).toBe(5);
+    expect(state.current).toBe(state.queue[0]);
+    expect(state.current).not.toBe(cardId);
+    expect(state.cards.find((card) => card.cardId === cardId)).toMatchObject({ cardId, word: run.cards.find((card) => card.cardId === cardId).word });
   });
 });

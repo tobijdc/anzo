@@ -127,3 +127,21 @@ export function nextStrength(strength, correct) {
 export function nextReviewAt(strength, now = new Date()) {
   return new Date(now.getTime() + REVIEW_INTERVAL_DAYS[strength] * 86_400_000).toISOString();
 }
+
+// Spelling schedules work in calendar days: a successful review at `strength` makes the word due on `dueDay`. A missed
+// word is due on the next Amsterdam calendar day, `nextDate(amsterdamDate(now))`, never at an instant.
+export function dueDay(strength, now = new Date()) {
+  let day = amsterdamDate(now);
+  for (let i = 0; i < REVIEW_INTERVAL_DAYS[strength]; i += 1) day = nextDate(day);
+  return day;
+}
+
+const offsetFormatter = new Intl.DateTimeFormat('en-US', { timeZone: TIME_ZONE, timeZoneName: 'longOffset' });
+
+/** The instant (ISO) at which `day` starts in Europe/Amsterdam: from then on, that due day counts. */
+export function dayDueInstant(day) {
+  const [y, m, d] = day.split('-').map(Number);
+  const offset = offsetFormatter.formatToParts(new Date(Date.UTC(y, m - 1, d)))
+    .find((part) => part.type === 'timeZoneName').value.slice(3);
+  return new Date(Date.parse(`${day}T00:00:00${offset}`)).toISOString();
+}

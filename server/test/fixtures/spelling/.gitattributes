@@ -1,0 +1,2 @@
+# This fixture must keep literal CRLF line endings, so Git must not normalise them.
+crlf.csv binary

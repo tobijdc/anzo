@@ -3,10 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import {
-  BANK_COLUMNS,
-  parseSpellingBank,
-} from '../src/spelling/bank.js';
+import { parseSpellingBank } from '../src/spelling/bank.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fixtures = path.join(here, 'fixtures/spelling');
@@ -201,7 +198,7 @@ describe('spelling word bank', () => {
 
   it('rejects a missing or empty header', () => {
     const missing = parseSpellingBank('', LOCALES);
-    expect(missing.errors).toEqual([{ line: 1, field: 'header', reason: `missing header; expected "${BANK_COLUMNS.join(',')}"` }]);
+    expect(missing.errors).toEqual([{ line: 1, field: 'header', reason: 'missing header; expected "language,word,example_sentence,category"' }]);
 
     const empty = parseSpellingBank('\n', LOCALES);
     expect(empty.errors[0]).toMatchObject({ line: 1, field: 'header' });

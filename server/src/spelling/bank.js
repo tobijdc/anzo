@@ -2,7 +2,7 @@
 //
 // Contract
 // --------
-// parseSpellingBank(csvText, supportedLocales) -> { rows, errors }
+// parseSpellingBank(csvText, supportedLocales) -> { ok, rows, errors }
 //
 // csvText is the complete bank as a UTF-8-decoded string. The header must be exactly
 // `language,word,example_sentence,category` in that order; one leading UTF-8 BOM is
@@ -28,11 +28,12 @@
 // error or a bad header stops row validation because the columns are not trustworthy.
 // Structural errors use the field names `file`, `header` or `row`.
 //
-// Returned `rows` are the accepted rows only, in source order, each with the normalised
-// values plus its 1-based source `line` (the line where the record starts). `errors`
-// holds `{ line, field, reason }` with 1-based line numbers, the offending field and a
-// short human-readable reason. Card ids, database writes and audio belong to later
-// import stages, not here.
+// On success, `rows` contains every normalized row in source order, each with its
+// 1-based source `line` (the line where the record starts); `ok` is true and `errors`
+// is empty. On any error, `ok` is false and `rows` is empty. `errors` holds
+// `{ line, field, reason }` with 1-based line numbers, the offending field and a short
+// human-readable reason. Card ids, database writes and audio belong to later import
+// stages, not here.
 
 export const BANK_COLUMNS = ['language', 'word', 'example_sentence', 'category'];
 export const MAX_WORD_LENGTH = 120;

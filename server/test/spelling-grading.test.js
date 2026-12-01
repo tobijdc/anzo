@@ -10,7 +10,6 @@ describe('spelling grading: exact word only', () => {
       correct: true,
       answer: 'Heft',
       expected: 'Heft',
-      tooLong: false,
       firstDifference: null,
       differences: [],
     });
@@ -83,12 +82,14 @@ describe('spelling grading: unusable answers', () => {
     expect(grade('Heft', '  ').correct).toBe(false);
   });
 
-  it('an over-long answer is refused, not compared', () => {
-    const long = 'a'.repeat(250);
-    expect(grade('Heft', 'Heft').correct).toBe(true);
-    expect(grade(long, long)).toMatchObject({ correct: false, tooLong: true, firstDifference: null, differences: [] });
-    expect(grade(`  ${long}  `, long).tooLong).toBe(true);
-    expect(grade('a pasted paragraph '.repeat(50), 'a pasted paragraph').tooLong).toBe(true);
+  it('compares exact answers longer than 100 Unicode code points without an arbitrary cap', () => {
+    const long = 'ä'.repeat(101);
+    expect(grade(long, long)).toMatchObject({ correct: true, answer: long, expected: long, differences: [] });
+    expect(grade(`${long.slice(0, -1)}ö`, long)).toMatchObject({
+      correct: false,
+      firstDifference: 100,
+      differences: [100],
+    });
   });
 });
 

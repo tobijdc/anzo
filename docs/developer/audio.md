@@ -7,7 +7,7 @@ No TTS runs at request time. Piper (GPL-3.0, Python) and lame are **authoring to
 files.
 
 ```
-content/packs/*.json + content/spelling/*.csv + content/voices.json
+content/packs/*.json + optional content/spelling/*.csv + content/voices.json
    │  scripts/render-audio/collect.js      clip list: vocab + sentence targets (normal + slow), visible words (normal),
    │                                      spelling words and example sentences (normal + slow; a card's language tag → two-letter track)
    ▼
@@ -25,13 +25,18 @@ publicPack(): audio/audioSlow/wordAudio URLs   ·   /audio static (immutable, ra
 
 - File names are content hashes: unchanged content re-renders nothing; a voice/speed change makes new
   names, and the old files become orphans that the next render deletes (`--keep-orphans` keeps them, for a rollback).
-  `audio/manifest.json` and `audio/render-measures.json` are each written to a temporary file and renamed, so a crash mid-write
-  leaves the previous file rather than truncated JSON.
+  The renderer atomically replaces `audio/manifest.json` and `audio/render-measures.json` via temporary files, so an interrupted
+  write does not leave either JSON file truncated; this does not make clip cleanup part of the atomic replacement.
   `--workers N` runs up to 4 `synth.py` processes (jobs sorted by voice and sliced), each on **one** ONNX thread (a seeded clip
   renders to the same samples only on the same number of threads) and without onnxruntime's memory arena (with it, one
   process keeps the peak of the longest slow sentence, about 1.3 GB; four of them can exhaust a 4 GB machine). Use at most
   2–3 workers beside anything else; a sentence takes ≈ 2–3 s per process, a short clip ≈ 0.3 s. `--force` re-renders all but
   pinned clips (needed only after changing `synth.py` itself: volume −1 dBFS, 5 ms fades, 30/60 ms padding).
+- **Spelling banks**: place CSV files in optional `content/spelling/`. Each must have the exact header
+  `language,word,example_sentence,category`; only `example_sentence` may be empty, and each language/word pair must be unique.
+  The renderer currently accepts the `de-AT` locale and stores its clips under track `de`; a matching voice entry in
+  `content/voices.json` is required. Word and example-sentence clips are rendered at normal and slow speeds. See
+  `server/src/spelling/bank.js` for the CSV parser's precise validation rules.
 - **Workflow: content change ⇒ `npm run audio:render` ⇒ `sudo systemctl restart anzo`.**
   `npm run content:validate -- --audio` reports clips missing from the manifest.
 - Voice choice: `content/voices.json` (`voice`, `speaker` for multi-speaker voices, `lengthScale` 1.1,

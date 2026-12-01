@@ -1,0 +1,341 @@
+// The operator import: validate a CSV bank, render its clips, publish cards / archives / the bank revision in one
+// transaction, and keep progress, runs and attempts untouched. The audio is rendered by the real renderer with a fake
+// synthesizer and encoder into a temporary directory and a synthetic German voice, so no assets are needed.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+import { openMemoryDb } from '../src/db/index.js';
+import { seedUsers } from '../src/lib/users.js';
+import { spellingCardId } from '../src/spelling/cards.js';
+import { readBankRevision, readLiveCards } from '../../scripts/spelling/publish.js';
+import { runImport } from '../../scripts/spelling/import.js';
+
+const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'anzo-render-spelling-import-'));
+afterAll(() => fs.rmSync(tmpRoot, { recursive: true, force: true }));
+
+const HEADER = 'language,word,example_sentence,category\n';
+const LOCALES = ['de-AT'];
+const VOICES = {
+  de: {
+    voice: 'de_DE-test-medium', speaker: null, lengthScale: 1.1, slowLengthScale: 1.6,
+    carrier: { text: 'Das Wort:', kinds: ['word', 'short'] },
+  },
+};
+const csv = (...rows) => HEADER + rows.map((r) => r.join(',')).join('\n') + (rows.length ? '\n' : '');
+
+/** A real runRender with a fake synthesizer that writes a little file per clip; the encoder copies it. */
+function fakeTools() {
+  const calls = [];
+  return {
+    calls,
+    synthesizer: {
+      async synthesize(jobs) {
+        calls.push(jobs.length);
+        return jobs.map((job) => {
+          fs.writeFileSync(job.out, `wav:${job.text}`);
+          return { out: job.out, ok: true, durationMs: 10 * job.text.length };
+        });
+      },
+    },
+    encode: async (wav, mp3) => fs.copyFileSync(wav, mp3),
+    modelPath: (voice) => `/models/${voice}.onnx`,
+  };
+}
+
+function setup(name) {
+  const db = openMemoryDb();
+  seedUsers(db);
+  const audioDir = path.join(tmpRoot, name);
+  return { db, audioDir, tools: fakeTools() };
+}
+
+function importBank(bank, { db, audioDir, tools = fakeTools(), ...options }) {
+  return runImport({
+    csvText: bank, db, audioDir, voices: VOICES, baseClips: [], supportedLocales: LOCALES,
+    synthesizer: tools.synthesizer, encode: tools.encode, modelPath: tools.modelPath,
+    log: () => {}, error: () => {}, ...options,
+  });
+}
+
+const userId = (db, name = 'kid1') => db.prepare('SELECT id FROM users WHERE username = ?').pluck().get(name);
+const count = (db, table, where = '1 = 1', ...args) => db.prepare(`SELECT COUNT(*) FROM ${table} WHERE ${where}`).pluck().get(...args);
+
+function addProgress(db, cardId, { strength = 3, dueDay = '2030-01-01', user = userId(db) } = {}) {
+  db.prepare(`INSERT INTO spelling_progress (user_id, card_id, strength, due_day, created_at, updated_at)
+    VALUES (?, ?, ?, ?, '2026-09-01T08:00:00.000Z', '2026-09-01T08:00:00.000Z')`).run(user, cardId, strength, dueDay);
+  return db.prepare('SELECT * FROM spelling_progress WHERE user_id = ? AND card_id = ?').get(user, cardId);
+}
+
+const progressRows = (db, cardId) => db.prepare('SELECT * FROM spelling_progress WHERE card_id = ? ORDER BY user_id').all(cardId);
+const cardRows = (db, cardId) => db.prepare('SELECT * FROM spelling_cards WHERE card_id = ? ORDER BY id').all(cardId);
+const manifest = (audioDir) => JSON.parse(fs.readFileSync(path.join(audioDir, 'manifest.json'), 'utf8'));
+const audioFiles = (audioDir) => {
+  const dir = path.join(audioDir, 'de');
+  return fs.existsSync(dir) ? fs.readdirSync(dir).sort() : [];
+};
+
+const BANK = csv(
+  ['de-AT', 'Apfel', 'Der Apfel ist rot.', 'Nomen'],
+  ['de-AT', 'Birne', 'Die Birne ist süß.', 'Nomen'],
+  ['de-AT', 'Straße', 'Die Straße ist lang.', 'Nomen'],
+);
+
+describe('spelling bank import', () => {
+  it('publishes a first bank with stable ids, a revision and rendered word and example clips', async () => {
+    const { db, audioDir } = setup('first');
+    const outcome = await importBank(BANK, { db, audioDir });
+    expect(outcome.code).toBe(0);
+    expect(outcome.result.summary).toMatchObject({ total: 3, added: 3, updated: 0, archived: 0, unchanged: 0 });
+    expect(outcome.result.revision).toMatch(/^spelling-[0-9a-f]{16}$/);
+
+    const live = readLiveCards(db);
+    expect(live.map((c) => c.word).sort()).toEqual(['Apfel', 'Birne', 'Straße']);
+    for (const word of ['Apfel', 'Birne', 'Straße']) {
+      expect(live.find((c) => c.word === word).card_id).toBe(spellingCardId({ locale: 'de-AT', word }));
+    }
+    expect(readBankRevision(db)).toBe(outcome.result.revision);
+
+    const man = manifest(audioDir);
+    for (const [word, sentence] of [['Apfel', 'Der Apfel ist rot.'], ['Birne', 'Die Birne ist süß.'], ['Straße', 'Die Straße ist lang.']]) {
+      expect(man.clips.de.normal[word]).toMatch(/^de\/[0-9a-f]{16}\.mp3$/);
+      expect(man.clips.de.slow[word]).toMatch(/^de\/[0-9a-f]{16}\.mp3$/);
+      expect(man.clips.de.normal[sentence]).toMatch(/^de\/[0-9a-f]{16}\.mp3$/);
+      expect(man.clips.de.slow[sentence]).toMatch(/^de\/[0-9a-f]{16}\.mp3$/);
+      for (const file of [man.clips.de.normal[word], man.clips.de.slow[word], man.clips.de.normal[sentence], man.clips.de.slow[sentence]]) {
+        expect(fs.existsSync(path.join(audioDir, file))).toBe(true);
+      }
+    }
+    expect(man.clips.de.normal).not.toHaveProperty('Haus');
+  });
+
+  it('is idempotent: the same file changes no card, no progress and renders nothing again', async () => {
+    const { db, audioDir, tools } = setup('again');
+    const first = await importBank(BANK, { db, audioDir, tools });
+    const cardId = spellingCardId({ locale: 'de-AT', word: 'Apfel' });
+    addProgress(db, cardId);
+    const beforeCards = readLiveCards(db);
+    const beforeSettings = db.prepare('SELECT value, updated_at, updated_by FROM app_settings WHERE key = ?').get('spellingBankRevision');
+    const beforeFiles = audioFiles(audioDir);
+    const beforeCalls = tools.calls.length;
+
+    const again = await importBank(BANK, { db, audioDir, tools });
+    expect(again.code).toBe(0);
+    expect(again.result.summary).toMatchObject({ added: 0, updated: 0, archived: 0, unchanged: 3 });
+    expect(again.result.revision).toBe(first.result.revision);
+    expect(again.result.rendered).toBe(0);
+    expect(tools.calls).toHaveLength(beforeCalls); // the synthesizer never saw a job
+    expect(readLiveCards(db)).toEqual(beforeCards);
+    expect(count(db, 'spelling_cards')).toBe(3);
+    expect(progressRows(db, cardId)).toEqual([expect.objectContaining({ strength: 3, due_day: '2030-01-01' })]);
+    expect(db.prepare('SELECT value, updated_at, updated_by FROM app_settings WHERE key = ?').get('spellingBankRevision')).toEqual(beforeSettings);
+    expect(audioFiles(audioDir)).toEqual(beforeFiles);
+  });
+
+  it('keeps ids, progress, runs and attempts when rows are only reordered', async () => {
+    const { db, audioDir, tools } = setup('reorder');
+    const first = await importBank(BANK, { db, audioDir, tools });
+    const cardId = spellingCardId({ locale: 'de-AT', word: 'Birne' });
+    const progress = addProgress(db, cardId);
+    const runId = db.prepare(`INSERT INTO spelling_runs (user_id, bank_revision, started_at) VALUES (?, ?, ?)`)
+      .run(userId(db), first.result.revision, '2026-09-01T08:00:00.000Z').lastInsertRowid;
+    db.prepare(`INSERT INTO spelling_attempts (run_id, user_id, card_id, first_attempt, submitted_text, correct, submitted_at)
+      VALUES (?, ?, ?, 1, 'Birne', 1, '2026-09-01T08:01:00.000Z')`).run(runId, userId(db), cardId);
+    const beforeIds = readLiveCards(db).map((c) => c.card_id).sort();
+    const beforeRun = db.prepare('SELECT * FROM spelling_runs WHERE id = ?').get(runId);
+    const beforeAttempt = db.prepare('SELECT * FROM spelling_attempts WHERE run_id = ?').get(runId);
+    const beforeCalls = tools.calls.length;
+
+    const reordered = csv(
+      ['de-AT', 'Straße', 'Die Straße ist lang.', 'Nomen'],
+      ['de-AT', 'Apfel', 'Der Apfel ist rot.', 'Nomen'],
+      ['de-AT', 'Birne', 'Die Birne ist süß.', 'Nomen'],
+    );
+    const outcome = await importBank(reordered, { db, audioDir, tools });
+    expect(outcome.code).toBe(0);
+    expect(outcome.result.summary).toMatchObject({ added: 0, updated: 0, archived: 0, unchanged: 3 });
+    expect(outcome.result.revision).toBe(first.result.revision);
+    expect(tools.calls).toHaveLength(beforeCalls);
+    expect(readLiveCards(db).map((c) => c.card_id).sort()).toEqual(beforeIds);
+    expect(progressRows(db, cardId)).toEqual([progress]);
+    expect(db.prepare('SELECT * FROM spelling_runs WHERE id = ?').get(runId)).toEqual(beforeRun);
+    expect(db.prepare('SELECT * FROM spelling_attempts WHERE run_id = ?').get(runId)).toEqual(beforeAttempt);
+  });
+
+  it('a corrected spelling gets a new card id, archives the old row and keeps its progress', async () => {
+    const { db, audioDir } = setup('fix');
+    const first = await importBank(BANK, { db, audioDir });
+    const oldId = spellingCardId({ locale: 'de-AT', word: 'Apfel' });
+    const progress = addProgress(db, oldId);
+    const oldFiles = audioFiles(audioDir);
+    const oldManifest = manifest(audioDir);
+
+    const fixed = csv(
+      ['de-AT', 'Apfelx', 'Der Apfel ist rot.', 'Nomen'],
+      ['de-AT', 'Birne', 'Die Birne ist süß.', 'Nomen'],
+      ['de-AT', 'Straße', 'Die Straße ist lang.', 'Nomen'],
+    );
+    const outcome = await importBank(fixed, { db, audioDir });
+    expect(outcome.code).toBe(0);
+    expect(outcome.result.summary).toMatchObject({ added: 1, archived: 1, unchanged: 2 });
+    expect(outcome.result.revision).not.toBe(first.result.revision);
+
+    const newId = spellingCardId({ locale: 'de-AT', word: 'Apfelx' });
+    expect(newId).not.toBe(oldId);
+    const oldRows = cardRows(db, oldId);
+    expect(oldRows).toHaveLength(1);
+    expect(oldRows[0]).toMatchObject({ card_id: oldId, word: 'Apfel', archived: 1 });
+    expect(oldRows[0].archived_at).toEqual(expect.any(String));
+    expect(cardRows(db, newId)).toEqual([expect.objectContaining({ card_id: newId, word: 'Apfelx', archived: 0, archived_at: null })]);
+    expect(readLiveCards(db).map((c) => c.word).sort()).toEqual(['Apfelx', 'Birne', 'Straße']);
+    expect(progressRows(db, oldId)).toEqual([progress]);
+    expect(progressRows(db, newId)).toEqual([]);
+    expect(readBankRevision(db)).toBe(outcome.result.revision);
+
+    const man = manifest(audioDir);
+    expect(man.clips.de.normal.Apfel).toBeUndefined();
+    expect(man.clips.de.normal.Apfelx).toBeDefined();
+    expect(audioFiles(audioDir)).not.toEqual(oldFiles);
+    expect(fs.existsSync(path.join(audioDir, oldManifest.clips.de.normal.Apfel))).toBe(false);
+  });
+
+  it('archives a dropped word instead of deleting it, keeps its progress, and finds the same id on re-add', async () => {
+    const { db, audioDir } = setup('drop');
+    const first = await importBank(BANK, { db, audioDir });
+    const birneId = spellingCardId({ locale: 'de-AT', word: 'Birne' });
+    const progress = addProgress(db, birneId);
+
+    const dropped = csv(
+      ['de-AT', 'Apfel', 'Der Apfel ist rot.', 'Nomen'],
+      ['de-AT', 'Straße', 'Die Straße ist lang.', 'Nomen'],
+    );
+    const outcome = await importBank(dropped, { db, audioDir });
+    expect(outcome.code).toBe(0);
+    expect(outcome.result.summary).toMatchObject({ added: 0, archived: 1, unchanged: 2 });
+    expect(cardRows(db, birneId)).toEqual([expect.objectContaining({ card_id: birneId, word: 'Birne', archived: 1 })]);
+    expect(count(db, 'spelling_cards', 'card_id = ?', birneId)).toBe(1);
+    expect(progressRows(db, birneId)).toEqual([progress]);
+    expect(readLiveCards(db).map((c) => c.word).sort()).toEqual(['Apfel', 'Straße']);
+
+    const readded = await importBank(BANK, { db, audioDir });
+    expect(readded.code).toBe(0);
+    expect(readded.result.summary).toMatchObject({ added: 1, archived: 0, unchanged: 2 });
+    expect(cardRows(db, birneId)).toHaveLength(2);
+    expect(cardRows(db, birneId).filter((r) => r.archived === 0)).toEqual([expect.objectContaining({ word: 'Birne' })]);
+    expect(progressRows(db, birneId)).toEqual([progress]);
+    expect(readded.result.revision).toBe(first.result.revision); // the same bank as before the drop
+    expect(readLiveCards(db).map((c) => c.word).sort()).toEqual(['Apfel', 'Birne', 'Straße']);
+  });
+
+  it('an invalid bank prints line-numbered errors and changes nothing', async () => {
+    const { db, audioDir, tools } = setup('invalid');
+    const first = await importBank(BANK, { db, audioDir, tools });
+    const beforeCards = readLiveCards(db);
+    const beforeFiles = audioFiles(audioDir);
+    const beforeCalls = tools.calls.length;
+    const invalid = csv(
+      ['de-AT', 'Apfel', 'Der Apfel ist rot.', 'Nomen'],
+      ['de-AT', 'Apfel', 'Ein zweiter Apfel.', 'Nomen'],
+      ['de-AT', 'Birne', 'Die Birne ist süß.', 'Nomen'],
+    );
+    const errors = [];
+    const outcome = await importBank(invalid, { db, audioDir, tools, error: (line) => errors.push(line) });
+    expect(errors).toContain('  line 3: word: duplicate word "Apfel" for language "de-AT" (first seen on line 2)');
+    expect(outcome.code).toBe(1);
+    expect(outcome.result).toBeUndefined();
+    expect(outcome.error.name).toBe('SpellingBankError');
+    expect(outcome.error.errors).toEqual([
+      { line: 3, field: 'word', reason: 'duplicate word "Apfel" for language "de-AT" (first seen on line 2)' },
+    ]);
+    expect(readLiveCards(db)).toEqual(beforeCards);
+    expect(readBankRevision(db)).toBe(first.result.revision);
+    expect(audioFiles(audioDir)).toEqual(beforeFiles);
+    expect(tools.calls).toHaveLength(beforeCalls);
+    expect(count(db, 'spelling_cards')).toBe(3);
+  });
+
+  it('--dry-run reports added, updated, archived, unchanged and the clips to render without writing anything', async () => {
+    const { db, audioDir, tools } = setup('dry');
+    await importBank(BANK, { db, audioDir, tools });
+    const beforeCards = readLiveCards(db);
+    const beforeRevision = readBankRevision(db);
+    const beforeFiles = audioFiles(audioDir);
+    const beforeCalls = tools.calls.length;
+
+    const changed = csv(
+      ['de-AT', 'Apfel', 'Ein grüner Apfel.', 'Nomen'], // updated example sentence
+      ['de-AT', 'Straße', 'Die Straße ist lang.', 'Nomen'],
+      ['de-AT', 'Haus', '', 'Nomen'], // added, no example
+    );
+    const outcome = await importBank(changed, { db, audioDir, tools, dryRun: true });
+    expect(outcome.code).toBe(0);
+    expect(outcome.result).toMatchObject({
+      dryRun: true,
+      summary: { total: 3, added: 1, updated: 1, archived: 1, unchanged: 1, addedWords: ['Haus'], updatedWords: ['Apfel'], archivedWords: ['Birne'] },
+    });
+    expect(outcome.result.clipsToRender).toHaveLength(4); // Haus normal + slow, new Apfel sentence normal + slow
+    expect(outcome.result.clipsToDelete.length).toBeGreaterThanOrEqual(3); // Birne word + sentence clips, old Apfel sentence
+    expect(outcome.result.revision).not.toBe(beforeRevision);
+
+    expect(readLiveCards(db)).toEqual(beforeCards);
+    expect(readBankRevision(db)).toBe(beforeRevision);
+    expect(audioFiles(audioDir)).toEqual(beforeFiles);
+    expect(tools.calls).toHaveLength(beforeCalls);
+    expect(count(db, 'spelling_cards')).toBe(3);
+  });
+
+  it('an interrupted publish after rendering but before the commit leaves the previous bank live', async () => {
+    const { db, audioDir, tools } = setup('interrupted');
+    const first = await importBank(BANK, { db, audioDir, tools });
+    const cardId = spellingCardId({ locale: 'de-AT', word: 'Apfel' });
+    const progress = addProgress(db, cardId);
+    const beforeCards = readLiveCards(db);
+    const beforeRevision = readBankRevision(db);
+    const oldManifest = manifest(audioDir);
+
+    const changed = csv(
+      ['de-AT', 'Apfelx', 'Der grüne Apfel.', 'Nomen'],
+      ['de-AT', 'Straße', 'Die Straße ist lang.', 'Nomen'],
+      ['de-AT', 'Haus', '', 'Nomen'],
+    );
+    const interrupted = await importBank(changed, {
+      db, audioDir, tools,
+      hooks: { beforeCommit() { throw new Error('simulated crash between render and commit'); } },
+    });
+    expect(interrupted.code).toBe(1);
+    expect(interrupted.error.message).toMatch(/simulated crash/);
+    expect(readLiveCards(db)).toEqual(beforeCards);
+    expect(readBankRevision(db)).toBe(beforeRevision);
+    expect(count(db, 'spelling_cards')).toBe(3);
+    expect(progressRows(db, cardId)).toEqual([progress]);
+    expect(count(db, 'spelling_attempts')).toBe(0);
+    // The transition render kept every previous clip in the manifest, so the old bank still plays.
+    const kept = manifest(audioDir);
+    expect(kept.clips.de.normal.Apfel).toBe(oldManifest.clips.de.normal.Apfel);
+    expect(kept.clips.de.normal.Birne).toBe(oldManifest.clips.de.normal.Birne);
+    expect(fs.existsSync(path.join(audioDir, kept.clips.de.normal.Birne))).toBe(true);
+    // The new words are rendered but no card points at them.
+    expect(readLiveCards(db).some((c) => c.word === 'Apfelx' || c.word === 'Haus')).toBe(false);
+
+    const retried = await importBank(changed, { db, audioDir });
+    expect(retried.code).toBe(0);
+    expect(retried.error).toBeUndefined();
+    expect(retried.result.revision).not.toBe(first.result.revision);
+    expect(readLiveCards(db).map((c) => c.word).sort()).toEqual(['Apfelx', 'Haus', 'Straße']);
+  });
+
+  it('fails loudly, before any write, when the bank track has no configured voice', async () => {
+    const { db, audioDir, tools } = setup('no-voice');
+    const outcome = await runImport({
+      csvText: BANK, db, audioDir, voices: {}, baseClips: [], supportedLocales: LOCALES,
+      synthesizer: tools.synthesizer, encode: tools.encode, modelPath: tools.modelPath,
+      log: () => {}, error: () => {},
+    });
+    expect(outcome.code).toBe(1);
+    expect(outcome.error.message).toMatch(/no voice for track "de"/);
+    expect(readLiveCards(db)).toEqual([]);
+    expect(count(db, 'spelling_cards')).toBe(0);
+    expect(readBankRevision(db)).toBeNull();
+    expect(fs.existsSync(path.join(audioDir, 'manifest.json'))).toBe(false);
+  });
+});

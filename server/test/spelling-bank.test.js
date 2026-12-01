@@ -1,13 +1,8 @@
-// The spelling bank parser and validator: real CSV quoting, trimming/NFC, locale and duplicate rules.
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseSpellingBank } from '../src/spelling/bank.js';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const fixtures = path.join(here, 'fixtures/spelling');
-const read = (name) => fs.readFileSync(path.join(fixtures, name), 'utf8');
+const read = (name) => readFileSync(new URL(`fixtures/spelling/${name}`, import.meta.url), 'utf8');
 const HEADER = 'language,word,example_sentence,category\n';
 const LOCALES = ['de-AT'];
 
@@ -51,26 +46,18 @@ describe('spelling word bank', () => {
       { language: 'de-AT', word: 'Apfel', example_sentence: 'Der Apfel ist rot.', category: 'Nomen', line: 2 },
       { language: 'de-AT', word: 'Straße', example_sentence: 'Die Straße ist lang, breit und laut.', category: 'Nomen', line: 3 },
     ]);
-    expect(rows.every((row) => !JSON.stringify(row).includes('\\r'))).toBe(true);
   });
 
-  it('rejects lone CR as a line ending inside quoted and unquoted fields', () => {
-    const inputs = [
-      `${HEADER}de-AT,Apfel,Ein\rSatz,Nomen\n`,
-      `${HEADER}de-AT,Apfel,"Ein\rSatz",Nomen\n`,
-      `${HEADER}de-AT,Apfel,Ein Satz,"Nomen"\r`,
-    ];
-
-    for (const input of inputs) {
-      const result = parseSpellingBank(input, LOCALES);
-      expect(result.ok).toBe(false);
-      expect(result.rows).toEqual([]);
-      expect(result.errors).toContainEqual({
-        line: 2,
-        field: 'row',
-        reason: 'lone carriage return is not a supported line ending',
-      });
-    }
+  it.each([
+    ['inside an unquoted field', 'de-AT,Apfel,Ein\rSatz,Nomen\n'],
+    ['inside a quoted field', 'de-AT,Apfel,"Ein\rSatz",Nomen\n'],
+    ['after a closing quote', 'de-AT,Apfel,Ein Satz,"Nomen"\r'],
+  ])('rejects a lone CR %s', (_, row) => {
+    expect(parseSpellingBank(HEADER + row, LOCALES)).toEqual({
+      ok: false,
+      rows: [],
+      errors: [{ line: 2, field: 'row', reason: 'lone carriage return is not a supported line ending' }],
+    });
   });
 
   it('tolerates one UTF-8 BOM before the header', () => {
@@ -81,17 +68,14 @@ describe('spelling word bank', () => {
     ]);
   });
 
-  it('keeps a line break inside a quoted field and counts later source lines from it', () => {
-    const { rows, errors } = parseSpellingBank(read('multiline-quoted.csv'), LOCALES);
+  it.each(['\n', '\r\n'])('keeps a quoted %j line break and counts later source lines', (ending) => {
+    const csv = `${read('multiline-quoted.csv')}de-AT,Birne,Die Birne ist süß.,Nomen\n`.replaceAll('\n', ending);
+    const { rows, errors } = parseSpellingBank(csv, LOCALES);
     expect(errors).toEqual([]);
     expect(rows).toEqual([
       { language: 'de-AT', word: 'Apfel', example_sentence: 'Der Apfel ist rot.\nEr schmeckt gut.', category: 'Nomen', line: 2 },
+      { language: 'de-AT', word: 'Birne', example_sentence: 'Die Birne ist süß.', category: 'Nomen', line: 4 },
     ]);
-
-    const csv = `${HEADER}de-AT,Apfel,"Der Apfel ist rot.\nEr schmeckt gut.",Nomen\nde-AT,Birne,Die Birne ist süß.,Nomen\n`;
-    const withNextRow = parseSpellingBank(csv, LOCALES);
-    expect(withNextRow.errors).toEqual([]);
-    expect(withNextRow.rows[1].line).toBe(4);
   });
 
   it('tolerates a missing trailing final newline', () => {
@@ -100,6 +84,15 @@ describe('spelling word bank', () => {
     expect(errors).toEqual([]);
     expect(rows).toHaveLength(1);
     expect(rows[0].word).toBe('Apfel');
+  });
+
+  it.each(['\n', '\r\n'])('rejects a final blank record with %j endings', (ending) => {
+    const csv = `${HEADER}de-AT,Apfel,,Nomen\n\n`.replaceAll('\n', ending);
+    expect(parseSpellingBank(csv, LOCALES)).toEqual({
+      ok: false,
+      rows: [],
+      errors: [{ line: 3, field: 'row', reason: expect.stringMatching(/expected 4 fields.*found 1/) }],
+    });
   });
 
   it('trims every field', () => {
@@ -124,53 +117,29 @@ describe('spelling word bank', () => {
     });
   });
 
+  it.each([
+    ['duplicate-word.csv', 4, 'word', /duplicate word "Apfel".*line 2/],
+    ['blank-word.csv', 3, 'word', /word is required/],
+    ['blank-category.csv', 3, 'category', /category is required/],
+    ['unsupported-locale.csv', 3, 'language', /unsupported language "de-DE".*supported: de-AT/],
+    ['ragged-row.csv', 3, 'row', /expected 4 fields.*found 3/],
+    ['wrong-header.csv', 1, 'word', /column 2 must be "word", found "wort"/],
+    ['unterminated-quote.csv', 2, 'row', /unterminated quoted field/],
+  ])('rejects %s with a source diagnostic', (name, line, field, reason) => {
+    expect(parseSpellingBank(read(name), LOCALES)).toEqual({
+      ok: false,
+      rows: [],
+      errors: [{ line, field, reason: expect.stringMatching(reason) }],
+    });
+  });
+
   it('treats two NFC-equivalent spellings as the same word and reports both lines', () => {
     const csv = `${HEADER}de-AT,Cafe\u0301,Ein Kaffee.,Nomen\nde-AT,Café,Noch ein Kaffee.,Nomen\n`;
-    const { ok, rows, errors } = parseSpellingBank(csv, LOCALES);
-    expect(ok).toBe(false);
-    expect(rows).toEqual([]);
-    expect(errors).toHaveLength(1);
-    expect(errors[0]).toMatchObject({ line: 3, field: 'word' });
-    expect(errors[0].reason).toMatch(/duplicate word "Café"/);
-    expect(errors[0].reason).toMatch(/line 2/);
-  });
-
-  it('rejects a duplicate language + word with both line numbers', () => {
-    const { ok, rows, errors } = parseSpellingBank(read('duplicate-word.csv'), LOCALES);
-    expect(ok).toBe(false);
-    expect(rows).toEqual([]);
-    expect(errors).toHaveLength(1);
-    expect(errors[0]).toMatchObject({ line: 4, field: 'word' });
-    expect(errors[0].reason).toMatch(/duplicate word "Apfel"/);
-    expect(errors[0].reason).toMatch(/line 2/);
-  });
-
-  it('rejects a blank word', () => {
-    const { ok, rows, errors } = parseSpellingBank(read('blank-word.csv'), LOCALES);
-    expect(ok).toBe(false);
-    expect(rows).toEqual([]);
-    expect(errors).toHaveLength(1);
-    expect(errors[0]).toMatchObject({ line: 3, field: 'word' });
-    expect(errors[0].reason).toMatch(/word is required/);
-  });
-
-  it('rejects a blank category', () => {
-    const { ok, rows, errors } = parseSpellingBank(read('blank-category.csv'), LOCALES);
-    expect(ok).toBe(false);
-    expect(rows).toEqual([]);
-    expect(errors).toHaveLength(1);
-    expect(errors[0]).toMatchObject({ line: 3, field: 'category' });
-    expect(errors[0].reason).toMatch(/category is required/);
-  });
-
-  it('reports an unsupported locale against the caller-supplied set', () => {
-    const { ok, rows, errors } = parseSpellingBank(read('unsupported-locale.csv'), LOCALES);
-    expect(ok).toBe(false);
-    expect(rows).toEqual([]);
-    expect(errors).toHaveLength(1);
-    expect(errors[0]).toMatchObject({ line: 3, field: 'language' });
-    expect(errors[0].reason).toMatch(/unsupported language "de-DE"/);
-    expect(errors[0].reason).toMatch(/supported: de-AT/);
+    expect(parseSpellingBank(csv, LOCALES)).toEqual({
+      ok: false,
+      rows: [],
+      errors: [{ line: 3, field: 'word', reason: expect.stringMatching(/duplicate word "Café".*line 2/) }],
+    });
   });
 
   it('takes the supported-locale set from the caller, so a de-DE set rejects a de-AT bank', () => {
@@ -183,74 +152,34 @@ describe('spelling word bank', () => {
     expect(errors[0].reason).toMatch(/unsupported language "de-AT"/);
   });
 
-  it('rejects a ragged row with the wrong number of fields', () => {
-    const { ok, rows, errors } = parseSpellingBank(read('ragged-row.csv'), LOCALES);
-    expect(ok).toBe(false);
-    expect(rows).toEqual([]);
-    expect(errors).toHaveLength(1);
-    expect(errors[0]).toMatchObject({ line: 3, field: 'row' });
-    expect(errors[0].reason).toMatch(/expected 4 fields/);
-    expect(errors[0].reason).toMatch(/found 3/);
+  it.each([
+    ['word,language,example_sentence,category\n', 'language', /column 1 must be "language", found "word"/],
+    ['language,word,example_sentence\n', 'category', /missing column "category"/],
+    [`${HEADER.trimEnd()},notes\n`, 'notes', /extra column "notes"/],
+    ['', 'header', /missing header; expected "language,word,example_sentence,category"/],
+    ['\n', 'header', /missing header/],
+  ])('rejects invalid header %j', (csv, field, reason) => {
+    expect(parseSpellingBank(csv, LOCALES)).toEqual({
+      ok: false,
+      rows: [],
+      errors: [{ line: 1, field, reason: expect.stringMatching(reason) }],
+    });
   });
 
-  it('rejects a renamed header column, naming the problem', () => {
-    const { rows, errors } = parseSpellingBank(read('wrong-header.csv'), LOCALES);
-    expect(rows).toEqual([]);
-    expect(errors).toHaveLength(1);
-    expect(errors[0]).toMatchObject({ line: 1, field: 'word' });
-    expect(errors[0].reason).toMatch(/column 2 must be "word", found "wort"/);
+  it('rejects whitespace inside a word', () => {
+    const result = parseSpellingBank(`${HEADER}de-AT,zwei Woerter,Ein Satz.,Nomen\n`, LOCALES);
+    expect(result.errors[0]).toMatchObject({ line: 2, field: 'word', reason: 'word must not contain whitespace' });
   });
 
-  it('rejects a reordered header, a missing column and an extra column', () => {
-    const reordered = parseSpellingBank('word,language,example_sentence,category\n', LOCALES);
-    expect(reordered.errors[0]).toMatchObject({ line: 1, field: 'language' });
-    expect(reordered.errors[0].reason).toMatch(/column 1 must be "language", found "word"/);
-
-    const missing = parseSpellingBank('language,word,example_sentence\n', LOCALES);
-    expect(missing.errors[0]).toMatchObject({ line: 1, field: 'category' });
-    expect(missing.errors[0].reason).toMatch(/missing column "category"/);
-
-    const extra = parseSpellingBank(`${HEADER.trimEnd()},notes\n`, LOCALES);
-    expect(extra.errors[0]).toMatchObject({ line: 1, field: 'notes' });
-    expect(extra.errors[0].reason).toMatch(/extra column "notes"/);
-  });
-
-  it('rejects a missing or empty header', () => {
-    const missing = parseSpellingBank('', LOCALES);
-    expect(missing.errors).toEqual([{ line: 1, field: 'header', reason: 'missing header; expected "language,word,example_sentence,category"' }]);
-
-    const empty = parseSpellingBank('\n', LOCALES);
-    expect(empty.errors[0]).toMatchObject({ line: 1, field: 'header' });
-  });
-
-  it('fails loudly on an unterminated quoted field', () => {
-    const { rows, errors } = parseSpellingBank(read('unterminated-quote.csv'), LOCALES);
-    expect(rows).toEqual([]);
-    expect(errors).toHaveLength(1);
-    expect(errors[0]).toMatchObject({ line: 2, field: 'row' });
-    expect(errors[0].reason).toMatch(/unterminated quoted field/);
-  });
-
-  it('rejects whitespace inside a word while allowing fields and banks to grow', () => {
-    const spaced = parseSpellingBank(`${HEADER}de-AT,zwei Woerter,Ein Satz.,Nomen\n`, LOCALES);
-    expect(spaced.errors[0]).toMatchObject({ line: 2, field: 'word' });
-    expect(spaced.errors[0].reason).toMatch(/must not contain whitespace/);
-
-    const largeFields = parseSpellingBank(
-      `${HEADER}de-AT,${'a'.repeat(121)},${'b'.repeat(401)},${'c'.repeat(81)}\n`,
-      LOCALES,
-    );
-    expect(largeFields.ok).toBe(true);
-    expect(largeFields.errors).toEqual([]);
-    expect(largeFields.rows[0].word).toHaveLength(121);
-    expect(largeFields.rows[0].example_sentence).toHaveLength(401);
-    expect(largeFields.rows[0].category).toHaveLength(81);
-
-    const growingBank = parseSpellingBank(`${HEADER}de-AT,Apfel,${'x'.repeat(1_000_001)},Nomen\n`, LOCALES);
-    expect(growingBank.ok).toBe(true);
-    expect(growingBank.errors).toEqual([]);
-    expect(growingBank.rows).toHaveLength(1);
-    expect(growingBank.rows[0].example_sentence).toHaveLength(1_000_001);
+  it('allows large banks and fields', () => {
+    const word = 'a'.repeat(121);
+    const example_sentence = 'b'.repeat(1_000_001);
+    const category = 'c'.repeat(81);
+    expect(parseSpellingBank(`${HEADER}de-AT,${word},${example_sentence},${category}\n`, LOCALES)).toEqual({
+      ok: true,
+      errors: [],
+      rows: [{ language: 'de-AT', word, example_sentence, category, line: 2 }],
+    });
   });
 
   it('rejects a lone surrogate rather than normalising it during UTF-8 output', () => {

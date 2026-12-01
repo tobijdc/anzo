@@ -37,7 +37,7 @@ System page). On success one reference is swapped, then `afterLoad` runs. Routes
 | `server/src/content/localized.js` | `nativeText({nl}, lang)`: native-side text in the user's native language (falls back to `nl`) |
 | `server/src/content/loader.js` | builds the in-memory index (packs, lessons, exercises); `publicPack(…, {audio, nativeLang})` strips answers, resolves native text, adds `instruction` keys |
 | `server/src/content/grading.js` | pure grading of lesson exercise types (English, French and Dutch typing rules; build order by `orderKey`; text questions, order, per-gap cloze) |
-| `server/src/spelling/grading.js` | pure, strict spelling-mode grading, separate from forgiving lesson dictation grading |
+| `server/src/spelling/` | `grading.js`: strict word grading; `bank.js`: CSV word bank parsing and validation |
 | `server/src/content/texts.js` | pure rules of texts (reading/dialogue, questions, glossary, cloze gaps) and the cloze text cut at its gaps; shared by the validator, the YAML reader and the generator |
 | `server/src/lib/clock.js` | `installTestClock`: with `NODE_ENV=test` and `ANZO_FAKE_NOW`, a shifted `Date` (midnight-proof e2e); never in production |
 | `server/src/ops/proxy.js` | the last login through the proxy (peer, trusted, Secure cookie) for the System page, from memory or `app.log` |

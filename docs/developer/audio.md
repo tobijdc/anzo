@@ -197,7 +197,8 @@ noise (`noise_scale` 0.667, `noise_w` 0.8 — a lower 0.333 / 0.333 sounded clea
 ## Audio check (`npm run audio:check`) and overrides (`npm run audio:fix`)
 
 `audio:check` runs after every render and for every *Record again* (one clip), and feeds the Listen check's fix queue and the
-System tile. It is a script (energy measures + the offline recognizer Vosk), not an AI.
+System tile. Machine checking covers tracks with configured recognizers; German clips have no recognizer and are verified by
+ear instead. It is a script (energy measures + the offline recognizer Vosk), not an AI.
 
 Piper samples noise, so a render can go wrong: a short bare word (*good*, *red*, *bad*) sometimes runs on into seconds of
 babble after the word ("good rewerwer…"). `npm run audio:check` checks every clip the content needs:

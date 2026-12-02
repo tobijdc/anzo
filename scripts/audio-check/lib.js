@@ -321,6 +321,14 @@ export function severity(row) {
  * same content-hash names, so the cache keys on the name *and* a stamp (size + mtime). An entry without a stamp (an older
  * cache) is adopted with the file's current stamp. Returns the clips to analyse; sets the stamp of adopted entries.
  */
+export function filterRecognizedTracks(clips, recognizers, report = console.log) {
+  const unsupported = [...new Set(clips.map((clip) => clip.track).filter((track) => !recognizers[track]))];
+  for (const track of unsupported) {
+    report(`audio:check — skipping ${track}: no Vosk recognizer configured; add it to tools/vosk-models.json and regenerate models/manifest.json to enable machine checking`);
+  }
+  return clips.filter((clip) => recognizers[clip.track]);
+}
+
 export function staleClips(clips, results, stampOf) {
   return clips.filter((c) => {
     const r = results[c.file];

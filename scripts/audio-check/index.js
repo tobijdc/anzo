@@ -23,7 +23,7 @@ import { collectClips, readVoices, ROOT } from '../render-audio/collect.js';
 import { applyLexicon, overrideFor, readAudioOverrides, readPronunciations } from '../../server/src/audio/clips.js';
 import { writeStatus } from '../../server/src/ops/spool.js';
 import { workersFor } from '../lib/machine.js';
-import { acceptedFor, flagClip, groupStats, severity, staleClips, THRESHOLDS } from './lib.js';
+import { acceptedFor, filterRecognizedTracks, flagClip, groupStats, severity, staleClips, THRESHOLDS } from './lib.js';
 import { readListenBad } from './listen.js';
 import { compileLexicon } from '../render-audio/lexicon.js';
 
@@ -64,8 +64,12 @@ function manifestClips(file) {
   return [...out.values()];
 }
 const manifestArg = arg('--manifest');
-let clips = (manifestArg ? manifestClips(path.resolve(manifestArg)) : collectClips({ voices }))
-  .filter((c) => fs.existsSync(path.join(audioDir, c.file)));
+const recognizers = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools', 'vosk-models.json'), 'utf8')).models;
+let clips = filterRecognizedTracks(
+  (manifestArg ? manifestClips(path.resolve(manifestArg)) : collectClips({ voices }))
+    .filter((c) => fs.existsSync(path.join(audioDir, c.file))),
+  recognizers,
+);
 // the carrier gap synth.py measured (audio/manifest.json → files[file].gapMs)
 const liveFiles = (() => {
   try { return JSON.parse(fs.readFileSync(path.join(audioDir, 'manifest.json'), 'utf8')).files ?? {}; } catch { return {}; }

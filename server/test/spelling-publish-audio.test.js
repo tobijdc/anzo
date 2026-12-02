@@ -127,6 +127,19 @@ async function finishPinnedRound(kid, db, runId) {
 }
 
 describe('spelling publication and serving', () => {
+  it('renders courses when the database has no spelling schema yet', () => {
+    const audio = loadAudio({ audioDir: tmpRoot, contentDir: CONTENT_DIR, content: { packs: new Map() } });
+    const preMigrationDb = {
+      prepare() {
+        return {
+          get: () => undefined,
+          all: () => { throw new Error('spelling_runs must not be queried before its schema exists'); },
+        };
+      },
+    };
+    expect(audio.preserveLegacyRuns(preMigrationDb)).toEqual(new Set());
+  });
+
   it('keeps a pinned round playable after a re-publish and after a server restart', async () => {
     const { db, audioDir } = setup('pinned-restart');
     const first = await importBank(BANK_A, { db, audioDir });

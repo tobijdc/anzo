@@ -68,6 +68,7 @@ export function loadAudio({ audioDir, contentDir, content, logger }) {
   };
   const preserveLegacyRuns = (db) => {
     const preserveFiles = new Set();
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'spelling_runs'").get()) return preserveFiles;
     const runs = db.prepare(`SELECT bank_revision, pinned_cards FROM spelling_runs
                              WHERE finished_at IS NULL AND bank_revision GLOB 'sha1:*'`).all();
     const cardsByRevision = new Map();

@@ -22,25 +22,31 @@ export function missingClips() {
   return collectClips().filter((c) => !fs.existsSync(path.join(REAL, 'audio', c.file))).length;
 }
 
+/** The loud skip reason for the scratch suites when the audio prerequisite is absent, or '' when every clip is on disk. */
+export function clipsSkipReason() {
+  const missing = missingClips();
+  return missing ? `${missing} audio clip(s) missing: run npm run audio:render before npm test (a job run would render them)` : '';
+}
+
 export function scratchSuite(prefix = 'anzo-job-') {
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
-  const S = { base, scratch: null, health: { status: 200, body: { ok: true } } };
+  const S = { base: null, scratch: null, health: { status: 200, body: { ok: true } }, clipsSkip: clipsSkipReason() };
+  if (S.clipsSkip) process.stderr.write(`content-job scratch suite skipped: ${S.clipsSkip}\n`);
   let server;
   let healthUrl;
   let nextId = 100;
-  S.reloads = () => Number(fs.readFileSync(path.join(base, 'reloads'), 'utf8') || 0);
-  S.setReload = (mode) => fs.writeFileSync(path.join(base, 'reload-mode.json'), JSON.stringify(mode));
+  S.reloads = () => Number(fs.readFileSync(path.join(S.base, 'reloads'), 'utf8') || 0);
+  S.setReload = (mode) => fs.writeFileSync(path.join(S.base, 'reload-mode.json'), JSON.stringify(mode));
 
   beforeAll(async () => {
-    const missing = missingClips();
-    if (missing) throw new Error(`${missing} audio clip(s) missing: run npm run audio:render before npm test (a job run would render them)`);
-    S.scratch = makeScratchRepo(base, { realRoot: REAL });
+    if (S.clipsSkip) return;
+    S.base = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+    S.scratch = makeScratchRepo(S.base, { realRoot: REAL });
     // Fake `systemctl reload anzo`: writes what the service writes after loading content (status/content.json).
-    fs.writeFileSync(path.join(base, 'reloads'), '0');
+    fs.writeFileSync(path.join(S.base, 'reloads'), '0');
     S.setReload({ reloadOk: true, integrityOk: true });
-    fs.writeFileSync(path.join(base, 'fake-reload.mjs'), `
+    fs.writeFileSync(path.join(S.base, 'fake-reload.mjs'), `
       import fs from 'node:fs';
-      const base = ${JSON.stringify(base)};
+      const base = ${JSON.stringify(S.base)};
       fs.writeFileSync(base + '/reloads', String(Number(fs.readFileSync(base + '/reloads', 'utf8')) + 1));
       const mode = JSON.parse(fs.readFileSync(base + '/reload-mode.json', 'utf8'));
       const now = new Date().toISOString();
@@ -55,13 +61,13 @@ export function scratchSuite(prefix = 'anzo-job-') {
   }, ms(120_000));
   afterAll(() => {
     server?.close();
-    fs.rmSync(base, { recursive: true, force: true });
+    if (S.base) fs.rmSync(S.base, { recursive: true, force: true });
   });
 
   S.git = (...args) => execFileSync('git', ['-C', S.scratch.root, ...args], { encoding: 'utf8' }).trim();
   S.env = (over = {}) => ({
     root: S.scratch.root, spoolDir: S.scratch.spoolDir, audioDir: S.scratch.audioDir, healthUrl,
-    reloadCmd: [process.execPath, path.join(base, 'fake-reload.mjs')], testFiles: [], reloadTimeoutMs: 5000, ...over,
+    reloadCmd: [process.execPath, path.join(S.base, 'fake-reload.mjs')], testFiles: [], reloadTimeoutMs: 5000, ...over,
   });
   S.request = (over) => ({ id: nextId++, kind: 'edit', author: 'admin', track: 'en', packId: 'en-a2', unitId: 'en-a2-u01', reason: 'test', ...over });
   S.nativeFix = (id, from, to, over = {}) => S.request({ target: { kind: 'sentence', id }, before: { native: from }, after: { native: to }, summary: `${id}: Dutch fix`, ...over });

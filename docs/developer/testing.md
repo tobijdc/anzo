@@ -18,7 +18,7 @@ part covers, and what trips them.
   content job on scratch clones in three files (`content-job.test.js`, `-reject`, `-hide`; shared setup
   `content-job-scratch.js`, each file its own clone) and the pack up-to-date tests, one file per track (`packs-en/fr/nl.test.js`,
   helper `packs-current.js`, one test per pack — the content job's own test step leaves them out: it has just regenerated
-  those packs). The suite stops at once when clips are missing (a job run would render them with Piper): **generate →
+  those packs). The content-job scratch suites skip loudly when clips are missing (a job run would render them with Piper): **generate →
   `audio:render` → `npm test`**. Run one file with `npx vitest run test/<file>` in `server/` (the config sets the timeouts).
 - **Without the reference files.** A fresh clone has no `content/reference/` (the reference PDFs and the word lists derived
   from them) and no review files: the tests that need them skip — the real B1 list (`wordlist-b1.test.js`), the content job

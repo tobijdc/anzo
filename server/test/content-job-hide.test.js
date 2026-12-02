@@ -9,9 +9,10 @@ import { scratchSuite } from './content-job-scratch.js';
 import { ms } from './slow.js';
 
 const S = scratchSuite('anzo-job-hide-');
+const clipsSkip = S.clipsSkip;
 const { git, env, request, nativeFix, unitText, expectClean, reloads, setReload } = S;
 
-describe('content job: hide, undo, undo in any order on a scratch repository', { timeout: ms(180_000) }, () => {
+describe.skipIf(Boolean(clipsSkip))(`content job: hide, undo, undo in any order on a scratch repository${clipsSkip ? ` — skipped: ${clipsSkip}` : ''}`, { timeout: ms(180_000) }, () => {
 
   it('hide an exercise: retired in the lock with the reason; undo brings it back and un-retires it', async () => {
     const pack = () => JSON.parse(fs.readFileSync(path.join(S.scratch.root, 'content/packs/en/a2.json'), 'utf8'));

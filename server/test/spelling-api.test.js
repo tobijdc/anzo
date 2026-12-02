@@ -494,6 +494,19 @@ describe('spelling API', () => {
     expect(attemptCount(db, runId)).toBe(0);
   });
 
+  it('does not compose a submitted combining mark when grading over HTTP', async () => {
+    const { app } = makeApp([card('Bär')]);
+    const kid = await login(app, 'kid1');
+    const started = await kid.post('/api/spelling/runs');
+    const prompt = started.body.state.current;
+
+    const attempt = await kid.post(`/api/spelling/runs/${started.body.state.run.id}/attempt`)
+      .send({ promptId: prompt.promptId, answer: ' Ba\u0308r ' });
+    expect(attempt.status).toBe(200);
+    expect(attempt.body.attempt).toMatchObject({ correct: false, answer: 'Ba\u0308r', expected: 'Bär' });
+    expect(attempt.body.attempt.differences).toEqual([1, 2, 3]);
+  });
+
   it('accepts a correct answer padded with spaces past the old course limit', async () => {
     const { app } = makeApp([card('Haus')]);
     const kid = await login(app, 'kid1');

@@ -11,6 +11,11 @@ export const XP_PRACTICE_FIRST_TRY = 5;
 export const XP_PRACTICE_AFTER_RETRY = 2;
 export const XP_PRACTICE_BONUS = 10;
 
+// Spelling has its own score, separate from lessons and practice: one due word answered correctly on its first attempt.
+// The cap counts awarded words per learner and Amsterdam day across every bank and revision.
+export const XP_SPELLING_DUE = 5;
+export const SPELLING_DAILY_CAP = 10;
+
 // Daily goal in XP (users.daily_goal): Rustig / Gewoon / Fanatiek. NULL (not chosen yet) counts as the first.
 export const DAILY_GOALS = [20, 50, 100];
 export const DEFAULT_DAILY_GOAL = 20;

@@ -81,9 +81,9 @@ mistakes and by accuracy statistics (`isCurrentAttempt`). The Home button shows 
 +2 after retry, +10 completion; the streak counts it like a lesson; `item_strength` changes as in lessons; no
 `lesson_progress` row. Seed: user id + number of sessions (deterministic per session).
 
-**Daily goal**: today's XP = lessons + practice of the Amsterdam day (`activity.js`, DST-safe: grouped in JS). When a
-completion reaches the goal, a `daily_goal_days` row is written and `reachedNow: true` is returned once that day (the done
-screen celebrates). Like the streak, goal days are never removed by a reset.
+**Daily goal**: today's XP = lessons + practice + awarded spelling words of the Amsterdam day (`activity.js`, DST-safe:
+grouped in JS). When a completion reaches the goal, a `daily_goal_days` row is written and `reachedNow: true` is returned
+once that day (the done screen celebrates). Like the streak, goal days are never removed by a reset.
 
 **Badges** (`server/src/lib/badges.js`, ids stable): `first-lesson first-practice lessons-10/50/100` (distinct lessons done)
 `streak-3/7/30/100` (best streak) `perfect-lesson` (a completion at 100 %) `unit-complete` (one badge; the profile counts
@@ -181,6 +181,24 @@ spelling_attempts  id, run_id, user_id, card_id, first_attempt 0|1, submitted_te
 A spelling round selects due reviews first, ordered by oldest due day and then card id. It targets 10 cards (hard ceiling 12), with a best-effort six-card floor. With no reviews due, up to six fresh cards may be served; when reviews are due, fresh cards are capped at three and at one third of the selected round. The six-card floor is never reached by exceeding that third cap, so a round with reviews may be shorter than six, and it is never padded by adding reviews that are not due. A pool smaller than six is served whole, and no available cards returns `no_cards`. The selection and retry order are implemented in `server/src/spelling/queue.js`.
 
 The first attempt is the only attempt that moves a card's schedule: a correct answer raises strength by one (maximum 5), while a miss resets it to 1 and makes it due the next Amsterdam calendar day. A repeated submission returns the stored result without another write; a missed first attempt is scheduled after five intervening cards when the remaining round permits it, and one later attempt is stored as the unscored retry without changing the schedule. If too few cards remain for that gap, the retry is dropped and the next-day schedule remains. The partial unique index enforces one first attempt per (run, card). `spelling_progress`, `spelling_runs` and `spelling_attempts` are in `USER_TABLES`; `spelling_cards` belongs to the shared word bank, so deleting an account leaves it.
+
+024 (`024_spelling_attempt_schedule.sql`): `spelling_attempts` + `schedule_strength` and `schedule_due_day`, the schedule stored with a first attempt so a replay returns what that attempt did after later runs moved the card.
+
+025 (`025_spelling_scoring.sql`): spelling's own score, separate from lesson and practice XP:
+
+```
+spelling_attempts + eligible 0|1 (a correct first attempt on a card that was due at that instant; a new card, a
+                    not-yet-due card and a retry are never eligible), awarded_day 'YYYY-MM-DD' | NULL (the Amsterdam
+                    completion day its five points settled on), award_rank 1..10 | NULL
+daily_goal_days   + spelling_only 0|1 (1 = the day was recorded by spelling practice without course work reaching the
+                    goal; existing rows are 0)
+```
+
+Five points per awarded due word (`XP_SPELLING_DUE`), at most ten awarded words per learner per Amsterdam day across every bank and revision (`SPELLING_DAILY_CAP`).
+Completion is the only settlement point: it walks the run's eligible first attempts in stored order, skips a card already awarded in the same Monday-Sunday week and stops at the cap, inside one transaction that re-checks ownership and the terminal state.
+A replay reads the stored `awarded_day` rows, so it never awards again; the unique indexes on `(user_id, card_id, week of awarded_day)` and `(user_id, awarded_day, award_rank)` enforce the once-a-week and ten-a-day rules in SQL.
+A completed run marks its Amsterdam day as a spelling practice day even when it awards nothing; an open or early-ended run does not.
+Spelling points count toward the daily goal and the daily-goal week, but not toward `user_stats.xp`, the course streak, or course badges; the goal-week badge counts only `spelling_only = 0` days.
 
 019 (`019_listen_compare.sql`) created `listen_compare`, the votes of a former voice compare round; 020
 (`020_drop_listen_compare.sql`) drops it.

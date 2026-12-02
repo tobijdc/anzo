@@ -193,22 +193,21 @@ export function spellingRoutes(ctx) {
     if (typeof answer !== 'string' || !answerFits(answer)) return res.status(400).json({ error: 'invalid_answer' });
 
     const run = getRun(db, req.user, req.params.id);
-    if (run.finishedAt) return res.status(409).json({ error: 'run_finished' });
     const state = roundState(db, req.user, run.id);
     const byCard = attemptsByCard(runAttempts(db, run));
     const resolved = resolvePrompt(run, state.queue, byCard, promptId);
-    if (!resolved) return res.status(409).json({ error: 'prompt_stale' });
-    const { cardId, stored } = resolved;
+    const stored = resolved?.stored;
 
-    if (stored) {
-      // the same text for an already answered occurrence is that verdict again; another text is a stale prompt
-      if (!gradeSpelling(answer, stored.submitted_text).correct) return res.status(409).json({ error: 'prompt_stale' });
+    if (stored && gradeSpelling(answer, '').answer === stored.submitted_text) {
       return res.json({
         attempt: verdictOf(state, byCard, stored, resolved.occurrence, true),
         state: stateOf(db, ctx.audio, req.user, run.id),
       });
     }
-    if (state.current !== cardId) return res.status(409).json({ error: 'prompt_stale' });
+    if (run.finishedAt) return res.status(409).json({ error: 'run_finished' });
+    if (!resolved) return res.status(409).json({ error: 'prompt_stale' });
+    const { cardId } = resolved;
+    if (stored || state.current !== cardId) return res.status(409).json({ error: 'prompt_stale' });
 
     const result = submitAttempt(db, req.user, { runId: run.id, cardId, answer });
     const attempts = runAttempts(db, run);

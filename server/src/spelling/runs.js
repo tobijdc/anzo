@@ -203,9 +203,14 @@ function submitInRun(db, run, { cardId, answer, now }) {
 export function submitAttempt(db, user, { runId, cardId, answer, now = new Date() } = {}) {
   return db.transaction(() => {
     const run = getRun(db, user, runId);
-    if (run.finishedAt) throw new SpellingError('run_finished', 409);
     const id = String(cardId ?? '');
     if (!run.cardIds.includes(id)) throw new SpellingError('card_not_in_run', 400);
+    if (run.finishedAt) {
+      const submitted = gradeSpelling(answer, '').answer;
+      const stored = runAttempts(db, run).find((attempt) => attempt.card_id === id && attempt.submitted_text === submitted);
+      if (stored) return attemptResult(db, run, stored, true);
+      throw new SpellingError('run_finished', 409);
+    }
     return submitInRun(db, run, { cardId: id, answer, now });
   })();
 }

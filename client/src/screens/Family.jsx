@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext.jsx';
 import { getFamily, setFamilyGoal } from '../api/family.js';
+import { boardFailed, boardLoaded, boardRequested, boardView, noBoards } from '../lib/familyBoardState.js';
 import { t } from '../i18n/index.js';
 import TopBar from '../components/TopBar.jsx';
 import Button from '../components/Button.jsx';
@@ -16,17 +17,18 @@ export default function Family() {
   const { user } = useAuth();
   const [params, setParams] = useSearchParams();
   const view = params.get('view') === 'spelling' ? 'spelling' : 'course';
-  const [loaded, setLoaded] = useState(null); // { view, board }: never paint one view's members under the other's switch
-  const [failed, setFailed] = useState(false);
+  // Per view: { board, failed }. A response belongs to the view that asked, so a late goal save (a course board) can
+  // neither paint nor clear the spelling view — and selecting a view always asks for that view's own data again.
+  const [views, setViews] = useState(noBoards);
   const [goal, setGoal] = useState('');
   const [message, setMessage] = useState(null); // { ok, text }
 
   const load = useCallback(() => {
-    setFailed(false);
+    setViews((v) => boardRequested(v, view));
     getFamily(view).then((b) => {
-      setLoaded({ view, board: b });
+      setViews((v) => boardLoaded(v, view, b));
       if (b.goal) setGoal(String(b.goal.target));
-    }).catch(() => setFailed(true));
+    }).catch(() => setViews((v) => boardFailed(v, view)));
   }, [view]);
   useEffect(load, [load]);
 
@@ -35,15 +37,16 @@ export default function Family() {
     setMessage(null);
     try {
       const next = await setFamilyGoal(Number(goal));
-      setLoaded({ view: 'course', board: next });
+      setViews((v) => boardLoaded(v, 'course', next));
       setMessage({ ok: true, text: t('family.saved') });
     } catch {
       setMessage({ ok: false, text: t('family.invalidGoal') });
     }
   };
 
-  const board = loaded?.view === view ? loaded.board : null;
-  if (failed) return <LoadError onRetry={load} />;
+  const mine = boardView(views, view);
+  if (mine?.failed) return <LoadError onRetry={load} />;
+  const board = mine?.board ?? null;
   if (!board) return <Loading />;
 
   return (

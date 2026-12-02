@@ -13,6 +13,7 @@ import Button from '../components/Button.jsx';
 import ProgressBar from '../components/ProgressBar.jsx';
 import SpeakerButton from '../components/SpeakerButton.jsx';
 import { spellingStateLine } from '../components/SpellingTile.jsx';
+import { missComesBack, singleWordRight } from '../lib/spellingFeedback.js';
 import ListenType from '../exercises/ListenType.jsx';
 
 // /spelling: the side door to spelling. No course, no lesson programme: a round starts, the child hears a word and
@@ -69,13 +70,14 @@ function Problem({ text, onRetry, testId, notice = false }) {
 
 /** The end of a round: its result, and the family board the captain asked for (nothing is awarded, this is practice). */
 function Finish({ result }) {
-  const single = result.answered === 1;
   return (
     <main className="page done-page" data-testid="spelling-done" data-run-id={result.runId}>
       <div className="done-hero">
         <h1>{t('spelling.doneTitle')}</h1>
         <p className="done-line" data-testid="spelling-done-score" data-correct={result.correct} data-answered={result.answered}>
-          {single ? t('spelling.doneScoreOne') : t('spelling.doneScore', { correct: result.correct, answered: result.answered })}
+          {singleWordRight(result)
+            ? t('spelling.doneScoreOne')
+            : t('spelling.doneScore', { correct: result.correct, answered: result.answered })}
         </p>
       </div>
       <div className="stack">
@@ -352,7 +354,11 @@ function Round({ runId }) {
                 <MarkedWord text={verdict.expected} other={verdict.answer} differences={verdict.differences} />
               </p>
             )}
-            {!verdict.correct && <p className="result-note">{t('lesson.comesBack')}</p>}
+            {!verdict.correct && (
+              <p className="result-note" data-testid="spelling-returns">
+                {missComesBack(verdict, state, next) ? t('lesson.comesBack') : t('spelling.notBack')}
+              </p>
+            )}
             <p className="visually-hidden">{t('spelling.marked')}</p>
             <Button variant={verdict.correct ? 'success' : 'error'} size="big" block data-testid="spelling-continue"
               disabled={busy} onClick={advance}>

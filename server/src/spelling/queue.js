@@ -31,9 +31,8 @@ export function selectRound({ due = [], fresh = [] } = {}) {
 
   // At most a third of the selected cards may be new. Solve for the largest count that satisfies it.
   if (reviews.length > 0) {
-    while (newCount > 0 && newCount * 3 > reviews.length + newCount) newCount -= 1;
-    // The 6-card floor is best effort: it may need new words beyond the third, never beyond NEW_MAX.
-    if (reviews.length + newCount < ROUND_MIN) newCount = Math.min(newMax, freshCards.length, room);
+    while (newCount > 1 && newCount * 3 > reviews.length + newCount) newCount -= 1;
+    if (newCount === 0 && freshCards.length > 0 && room > 0) newCount = 1;
   }
 
   const newCards = freshCards.slice(0, newCount);

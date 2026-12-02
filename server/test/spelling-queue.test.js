@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NEW_MAX, NEW_MAX_NO_REVIEWS, RETRY_GAP, ROUND_MAX, ROUND_MIN, ROUND_SIZE, roundQueue, selectRound } from '../src/spelling/queue.js';
+import { NEW_MAX, NEW_MAX_NO_REVIEWS, RETRY_GAP, ROUND_MIN, ROUND_SIZE, roundQueue, selectRound } from '../src/spelling/queue.js';
 
 const due = (cardId, dueDay) => ({ cardId, dueDay });
 const fresh = (cardId) => ({ cardId });
@@ -9,9 +9,9 @@ describe('spelling round selection', () => {
   it('builds a due-only round oldest first, up to the hard maximum', () => {
     const reviews = Array.from({ length: 20 }, (_, i) => due(`r${String(i).padStart(2, '0')}`, `2026-09-${String(i + 1).padStart(2, '0')}`));
     const picked = selectRound({ due: reviews, fresh: [] });
-    expect(picked.reviewCount).toBe(ROUND_MAX);
+    expect(picked.reviewCount).toBe(12);
     expect(picked.newCount).toBe(0);
-    expect(ids(picked.cards)).toEqual(reviews.slice(0, ROUND_MAX).map((card) => card.cardId));
+    expect(ids(picked.cards)).toEqual(reviews.slice(0, 12).map((card) => card.cardId));
   });
 
   it('a new-only queue takes up to six new words and no due words', () => {
@@ -59,9 +59,17 @@ describe('spelling round selection', () => {
     expect(picked.newCount * 3).toBeLessThanOrEqual(picked.cards.length);
   });
 
-  it('never exceeds three new words when there is room for more', () => {
+  it('uses one new word with one due review, rather than padding to the six-card floor', () => {
     const picked = selectRound({ due: [due('r', '2026-09-01')], fresh: ['a', 'b', 'c', 'd'].map(fresh) });
-    expect(picked.newCount).toBeLessThanOrEqual(NEW_MAX);
+    expect(picked.newCount).toBe(1);
+    expect(ids(picked.cards)).toEqual(['r', 'a']);
+  });
+
+  it('serves every available card when the mixed pool is smaller than six', () => {
+    const reviews = [due('r1', '2026-09-01'), due('r2', '2026-09-02')];
+    const freshCards = [fresh('n1')];
+    const picked = selectRound({ due: reviews, fresh: freshCards });
+    expect(ids(picked.cards)).toEqual(['r1', 'r2', 'n1']);
   });
 
   it('allows three new words when they are exactly a third of nine cards', () => {

@@ -5,12 +5,30 @@ import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 
 const MIGRATIONS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'migrations');
+const BUSY_TIMEOUT_MS = 5000;
+const WAL_RETRY_STEP_MS = 10;
+const WAL_CONTENTION = /^SQLITE_(BUSY|LOCKED)(_|$)/;
+const walRetryCell = new Int32Array(new SharedArrayBuffer(4));
+
+/** Switch to WAL. A concurrent mode change can answer SQLITE_BUSY without invoking the busy handler, so retry only that contention. */
+function enableWal(db) {
+  const deadline = Date.now() + BUSY_TIMEOUT_MS;
+  for (;;) {
+    try {
+      db.pragma('journal_mode = WAL');
+      return;
+    } catch (error) {
+      if (!WAL_CONTENTION.test(error.code ?? '') || Date.now() >= deadline) throw error;
+      Atomics.wait(walRetryCell, 0, 0, WAL_RETRY_STEP_MS);
+    }
+  }
+}
 
 export function openDb(dataDir) {
   fs.mkdirSync(dataDir, { recursive: true });
   const db = new Database(path.join(dataDir, 'anzo.sqlite'));
-  db.pragma('busy_timeout = 5000');
-  db.pragma('journal_mode = WAL');
+  db.pragma(`busy_timeout = ${BUSY_TIMEOUT_MS}`);
+  enableWal(db);
   db.pragma('foreign_keys = ON');
   db.pragma('synchronous = NORMAL');
   return db;

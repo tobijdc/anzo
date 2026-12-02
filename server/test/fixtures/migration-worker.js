@@ -1,17 +1,22 @@
 // One migration runner in its own thread, so a test can start two of them on the same file-backed database.
-// It opens first, announces readiness, and runs only when the test says go, so both runners really start together.
+// It announces readiness, then waits on the test's shared barrier before opening, so both starters reach openDb
+// (including its WAL pragma) together rather than synchronizing only after both connections already exist.
 import { parentPort, workerData } from 'node:worker_threads';
 import { openDb, runMigrations } from '../../src/db/index.js';
 
-const db = openDb(workerData.dataDir);
+const barrier = new Int32Array(workerData.barrier);
+Atomics.add(barrier, 0, 1);
+Atomics.notify(barrier, 0);
 parentPort.postMessage({ ready: true });
-parentPort.once('message', (message) => {
-  if (message !== 'go') throw new Error(`unexpected worker message ${message}`);
-  try {
-    parentPort.postMessage({ ok: true, applied: runMigrations(db, workerData.dir) });
-  } catch (error) {
-    parentPort.postMessage({ ok: false, error: error.message });
-  } finally {
-    db.close();
-  }
-});
+while (Atomics.load(barrier, 0) < 2) Atomics.wait(barrier, 0, 1, 50);
+
+let db;
+try {
+  db = openDb(workerData.dataDir);
+  const journal = db.pragma('journal_mode', { simple: true });
+  parentPort.postMessage({ phase: 'done', ok: true, journal, applied: runMigrations(db, workerData.dir) });
+} catch (error) {
+  parentPort.postMessage({ phase: 'done', ok: false, error: error.message });
+} finally {
+  db?.close();
+}

@@ -11,6 +11,7 @@ import { seedUsers } from '../src/lib/users.js';
 import { completeLesson, recordAttempt, resetProgress } from '../src/lib/progress.js';
 import { checkIntegrity } from '../src/lib/integrity.js';
 import { markLegacyAttempts } from '../src/lib/legacy.js';
+import { migrationFixture } from './migration-files.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const content = loadContent({ contentDir: path.resolve(here, '../../content') });
@@ -135,7 +136,7 @@ describe('legacy attempts (migration 006) and retired exercises', () => {
   it('migration 006 on a database with attempts: column added with 0 everywhere, then the flag follows the content', () => {
     const migrations = path.resolve(here, '../src/db/migrations');
     const upTo005 = fs.mkdtempSync(path.join(os.tmpdir(), 'anzo-mig-'));
-    for (const f of fs.readdirSync(migrations).filter((f) => parseInt(f, 10) <= 5)) fs.copyFileSync(path.join(migrations, f), path.join(upTo005, f));
+    const pending = migrationFixture(migrations, upTo005, (f) => parseInt(f, 10) <= 5);
     const db = new Database(':memory:');
     runMigrations(db, upTo005);
     fs.rmSync(upTo005, { recursive: true, force: true });
@@ -144,7 +145,8 @@ describe('legacy attempts (migration 006) and retired exercises', () => {
     const ex = content.lessons.get('fr-a1-1-u01-l01').lesson.exercises[2];
     db.prepare("INSERT INTO attempts (user_id, lesson_id, exercise_id, item_ids, correct) VALUES (?, 'fr-a1-1-u01-l01', ?, ?, 0)").run(kid2, ex.id, JSON.stringify(ex.items));
     db.prepare("INSERT INTO attempts (user_id, lesson_id, exercise_id, item_ids, correct) VALUES (?, 'fr-a1-1-u01-l01', ?, '[\"fr.autre\"]', 0)").run(kid2, ex.id);
-    expect(runMigrations(db)).toEqual(['006_corrections_reports.sql', '007_courses.sql', '008_drop_user_track.sql', '009_attempt_run.sql', '010_autoplay.sql', '011_problem_acks.sql', '012_completion_run.sql', '013_family_board.sql', '014_audio_lab.sql', '015_lab_both_bad.sql', '016_listen_checks.sql', '017_clip_rerecords.sql', '018_drop_lab_votes.sql', '019_listen_compare.sql', '020_drop_listen_compare.sql', '021_theme.sql', '022_audio_sample_votes.sql', '023_spelling.sql']);
+    expect(runMigrations(db)).toEqual(pending); // every file after 005, in filename order
+    expect(runMigrations(db)).toEqual([]); // recorded: never applied twice
     expect(db.prepare('SELECT legacy, COUNT(*) AS n FROM attempts GROUP BY legacy').all()).toEqual([{ legacy: 0, n: 2 }]);
     expect(markLegacyAttempts(db, content)).toEqual({ total: 2, legacy: 1, marked: 1, cleared: 0 });
     expect(db.prepare('SELECT legacy, COUNT(*) AS n FROM attempts GROUP BY legacy').all()).toEqual([{ legacy: 0, n: 1 }, { legacy: 1, n: 1 }]);

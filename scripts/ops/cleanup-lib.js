@@ -14,7 +14,7 @@ export const TMP_PATTERNS = [
   { id: 'chromium', name: /^\.org\.chromium\.Chromium\.[A-Za-z0-9]+$/, dir: null },
   // Anzo's own scratch dirs: tests, the content job's render temp, archives, restores
   // (every prefix the unit tests use: ops.test.js finds them in server/test and scripts —)
-  { id: 'anzo-scratch', name: /^anzo-(api|reload|job|jobint|lock|mig|audio|render|integrity|full|restore-test|restore-work|e2e|backup|compl|courses|fr|gen|hardening|preview|sec|strength|trace-nl|users|validate|family|lab|listen|rerecord|compare|target|theme|robust|deploy|fetch)(-[A-Za-z0-9]+)*$/, dir: null },
+  { id: 'anzo-scratch', name: /^anzo-(api|reload|job|jobint|lock|mig|audio|render|integrity|full|restore-test|restore-work|e2e|backup|compl|courses|fr|gen|hardening|preview|sec|spelling|strength|trace-nl|users|validate|family|lab|listen|rerecord|compare|target|theme|robust|deploy|fetch)(-[A-Za-z0-9]+)*$/, dir: null },
   { id: 'anzo-integrity-copy', name: /^anzo-integrity-\d+-\d+\.sqlite(-wal|-shm)?$/, dir: false },
 ];
 

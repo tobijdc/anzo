@@ -320,7 +320,7 @@ function clipCollector(voices, overrides, lexicon) {
 const clipList = (clips) => [...clips.values()].sort((a, b) => a.file.localeCompare(b.file));
 
 /** The audio track of a spelling card's locale tag: its two-letter primary language subtag (de-AT → de). */
-function spellingTrack(language) {
+export function spellingTrack(language) {
   const track = String(language ?? '').split('-')[0].toLowerCase();
   if (!/^[a-z]{2}$/.test(track)) throw new Error(`spelling card language "${language}" has no two-letter audio track`);
   return track;

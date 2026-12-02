@@ -28,7 +28,8 @@ export function currentBankRevision(db) {
   return `sha1:${hash.digest('hex')}`;
 }
 
-function candidatesFor(db, userId, now) {
+/** The round's candidate pools: due reviews (oldest due day first) and never-seen cards, both live only. */
+export function candidatesFor(db, userId, now) {
   const today = amsterdamDate(now);
   const due = db.prepare(`SELECT c.card_id AS cardId, p.due_day AS dueDay
                           FROM spelling_progress p
@@ -73,6 +74,19 @@ function cardsFor(db, cardIds) {
   });
 }
 
+/** The open run pinning this bank revision that startRun would resume, or null. */
+export function openRun(db, user, revision) {
+  const row = db.prepare(`SELECT * FROM spelling_runs
+                          WHERE user_id = ? AND finished_at IS NULL AND bank_revision = ?
+                          ORDER BY id DESC LIMIT 1`).get(userIdOf(user), revision);
+  return row ? runFromRow(row) : null;
+}
+
+/** A run's stored attempts, oldest first. The first attempt of a card in the run is the one that moved its schedule. */
+export function runAttempts(db, run) {
+  return db.prepare('SELECT * FROM spelling_attempts WHERE run_id = ? AND user_id = ? ORDER BY id').all(run.id, run.userId);
+}
+
 /** A run owned by this user, or SpellingError run_not_found. Another user's run is indistinguishable from a missing one. */
 export function getRun(db, user, runId) {
   const row = db.prepare('SELECT * FROM spelling_runs WHERE id = ? AND user_id = ?').get(Number(runId), userIdOf(user));
@@ -87,13 +101,8 @@ export function getRun(db, user, runId) {
 export function startRun(db, user, { now = new Date(), bankRevision } = {}) {
   const userId = userIdOf(user);
   const revision = bankRevision ?? currentBankRevision(db);
-  const open = db.prepare(`SELECT * FROM spelling_runs
-                           WHERE user_id = ? AND finished_at IS NULL AND bank_revision = ?
-                           ORDER BY id DESC LIMIT 1`).get(userId, revision);
-  if (open) {
-    const run = runFromRow(open);
-    return { ...run, cards: cardsFor(db, run.cardIds) };
-  }
+  const open = openRun(db, userOf(user), revision);
+  if (open) return { ...open, cards: cardsFor(db, open.cardIds) };
 
   const selected = selectRound(candidatesFor(db, userId, now)).cards;
   if (selected.length === 0) throw new SpellingError('no_cards', 409);
@@ -108,15 +117,13 @@ export function startRun(db, user, { now = new Date(), bankRevision } = {}) {
 /** The stored attempts and the cards still to come, in presentation order. */
 export function roundState(db, user, runId) {
   const run = getRun(db, user, runId);
-  const attempts = db.prepare('SELECT * FROM spelling_attempts WHERE run_id = ? AND user_id = ? ORDER BY id')
-    .all(run.id, run.userId);
+  const attempts = runAttempts(db, run);
   const queue = roundQueue(run.cardIds, attempts);
   return { run, queue, current: queue[0] ?? null, cards: cardsFor(db, run.cardIds) };
 }
 
 function attemptResult(db, run, attempt, replayed) {
-  const attempts = db.prepare('SELECT * FROM spelling_attempts WHERE run_id = ? AND user_id = ? ORDER BY id')
-    .all(run.id, run.userId);
+  const attempts = runAttempts(db, run);
   return {
     attemptId: attempt.id,
     runId: run.id,
@@ -155,9 +162,7 @@ function submitInRun(db, run, { cardId, answer, now }) {
     // The same wrong text as the first attempt is a replay, not a second answer: harmless, and no retry is consumed.
     if (graded.answer === first.submitted_text) return attemptResult(db, run, first, true);
 
-    const allAttempts = db.prepare('SELECT * FROM spelling_attempts WHERE run_id = ? AND user_id = ? ORDER BY id')
-      .all(run.id, run.userId);
-    if (roundQueue(run.cardIds, allAttempts)[0] !== cardId) throw new SpellingError('card_not_next', 409);
+    if (roundQueue(run.cardIds, runAttempts(db, run))[0] !== cardId) throw new SpellingError('card_not_next', 409);
     const info = db.prepare(`INSERT INTO spelling_attempts
                              (run_id, user_id, card_id, first_attempt, submitted_text, correct, submitted_at,
                               schedule_strength, schedule_due_day)
@@ -168,9 +173,7 @@ function submitInRun(db, run, { cardId, answer, now }) {
     return attemptResult(db, run, stored, false);
   }
 
-  const allAttempts = db.prepare('SELECT * FROM spelling_attempts WHERE run_id = ? AND user_id = ? ORDER BY id')
-    .all(run.id, run.userId);
-  if (roundQueue(run.cardIds, allAttempts)[0] !== cardId) throw new SpellingError('card_not_next', 409);
+  if (roundQueue(run.cardIds, runAttempts(db, run))[0] !== cardId) throw new SpellingError('card_not_next', 409);
 
   const graded = gradeSpelling(answer, expectedWord(db, cardId));
   let info;

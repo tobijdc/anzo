@@ -14,6 +14,7 @@ import { contentRoutes } from './routes/content.js';
 import { progressRoutes } from './routes/progress.js';
 import { adminRoutes } from './routes/admin.js';
 import { practiceRoutes } from './routes/practice.js';
+import { spellingRoutes } from './routes/spelling.js';
 import { profileRoutes } from './routes/profile.js';
 import { courseRoutes } from './routes/courses.js';
 import { correctionRoutes } from './routes/corrections.js';
@@ -139,6 +140,7 @@ export function createApp({ db, content, audio, store, config, logger }) {
   api.use(contentRoutes(ctx));
   api.use(progressRoutes(ctx));
   api.use(practiceRoutes(ctx));
+  api.use(spellingRoutes(ctx));
   api.use(profileRoutes(ctx));
   api.use(courseRoutes(ctx));
   api.use(correctionRoutes(ctx));

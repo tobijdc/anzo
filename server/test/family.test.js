@@ -12,6 +12,7 @@ import { openMemoryDb } from '../src/db/index.js';
 import { loadContent } from '../src/content/loader.js';
 import { loadAudio } from '../src/audio/manifest.js';
 import { addDays, FAMILY_GOAL, familyBoard, familyGoal, setFamilyGoal, weekOf } from '../src/lib/board.js';
+import { amsterdamDate } from '../src/lib/gamification.js';
 import { createUser, deleteUser, seedUsers, validateUserInput } from '../src/lib/users.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -28,6 +29,15 @@ const practice = (db, userId, at, xp) => db.prepare(
    VALUES (?, 'en', 'due', '[]', 6, ?, ?, 6, ?)`,
 ).run(userId, at, at, xp);
 const board = (db, now, viewer = 'kid1') => familyBoard(db, { viewerId: id(db, viewer), now: new Date(now) });
+const spellingBoardOf = (db, now, viewer = 'kid1') => familyBoard(db, { viewerId: id(db, viewer), now: new Date(now), view: 'spelling' });
+const spellingRun = (db, userId, { startedAt = '2026-10-13T09:00:00Z', finishedAt = '2026-10-13T09:30:00Z', outcome = 'completed' } = {}) => {
+  const info = db.prepare(`INSERT INTO spelling_runs (user_id, bank_revision, started_at, finished_at, outcome)
+                           VALUES (?, 'test-bank', ?, ?, ?)`).run(userId, startedAt, finishedAt, finishedAt ? outcome : null);
+  return Number(info.lastInsertRowid);
+};
+const spellingAward = (db, { userId, runId, day, rank, cardId = `test-card-${rank}` }) => db.prepare(`INSERT INTO spelling_attempts
+    (run_id, user_id, card_id, first_attempt, submitted_text, correct, submitted_at, eligible, awarded_day, award_rank)
+    VALUES (?, ?, ?, 1, 'x', 1, ?, 1, ?, ?)`).run(runId, userId, cardId, `${day}T10:00:00Z`, day, rank);
 const freshDb = () => {
   const db = openMemoryDb();
   seedUsers(db);
@@ -175,6 +185,107 @@ describe('accounts', () => {
   });
 });
 
+describe('spelling board: the same week, members and viewer rules, from spelling only', () => {
+  it('the default view is the course payload it always was for a seeded week', () => {
+    const db = freshDb();
+    const [kid1, kid2, admin] = ['kid1', 'kid2', 'admin'].map((u) => id(db, u));
+    const now = new Date('2026-10-14T09:00:00Z');
+    const expected = {
+      week: { start: '2026-10-12', end: '2026-10-18', days: ['2026-10-12', '2026-10-13', '2026-10-14', '2026-10-15', '2026-10-16', '2026-10-17', '2026-10-18'], today: '2026-10-14' },
+      goal: { target: 500, xp: 0, reached: false },
+      members: [
+        { id: kid2, displayName: 'Alex', avatar: 'rabbit', avatarBg: 'peach', xp: 0, days: [false, false, false, false, false, false, false], daysPractised: 0, streak: 0, rank: 1, crown: false, me: false },
+        { id: admin, displayName: 'Beheer', avatar: 'owl', avatarBg: 'lilac', xp: 0, days: [false, false, false, false, false, false, false], daysPractised: 0, streak: 0, rank: 1, crown: false, me: false },
+        { id: kid1, displayName: 'Sam', avatar: 'cat', avatarBg: 'sky', xp: 0, days: [false, false, false, false, false, false, false], daysPractised: 0, streak: 0, rank: 1, crown: false, me: true },
+      ],
+      viewer: { shown: true, switchedOff: false, hiddenByAdmin: false },
+    };
+    expect(familyBoard(db, { viewerId: kid1, now })).toEqual(expected);
+    expect(familyBoard(db, { viewerId: kid1, now, view: 'course' })).toEqual(expected); // an unknown view is the course board
+    expect(familyBoard(db, { viewerId: kid1, now, view: 'lessons' })).toEqual(expected);
+    expect(JSON.stringify(familyBoard(db, { viewerId: kid1, now, view: 'spelling' }))).not.toBe(JSON.stringify(expected));
+  });
+
+  it('a mixed week: lessons rank on one board, spelling on the other; neither adds to the other', () => {
+    const db = freshDb();
+    const [kid1, kid2] = ['kid1', 'kid2'].map((u) => id(db, u));
+    const now = new Date('2026-10-14T09:00:00Z');
+    const before = familyBoard(db, { viewerId: kid1, now });
+    const run = spellingRun(db, kid2);
+    spellingAward(db, { userId: kid2, runId: run, day: '2026-10-13', rank: 1 });
+    spellingAward(db, { userId: kid2, runId: run, day: '2026-10-13', rank: 2 });
+    expect(familyBoard(db, { viewerId: kid1, now })).toEqual(before); // spelling never moves the course board
+
+    lesson(db, kid1, '2026-10-13T08:00:00Z', 30);
+    const course = familyBoard(db, { viewerId: kid1, now });
+    expect(course.members.find((m) => m.displayName === 'Sam')).toMatchObject({ xp: 30, daysPractised: 1, rank: 1 });
+    expect(course.members.find((m) => m.displayName === 'Alex')).toMatchObject({ xp: 0, daysPractised: 0 }); // no spelling points
+    expect(course.goal).toEqual({ target: 500, xp: 30, reached: false }); // no spelling points in the family goal
+    expect(course.members.some((m) => m.crown)).toBe(false);
+
+    const spelling = familyBoard(db, { viewerId: kid1, now, view: 'spelling' });
+    expect(spelling.members.map((m) => [m.displayName, m.xp, m.rank, m.daysPractised])).toEqual([['Alex', 10, 1, 1]]);
+    expect(spelling.members[0].days[1]).toBe(true);
+    expect(spelling.members[0]).toMatchObject({ streak: null, crown: false, me: false });
+    expect(spelling.goal).toBeNull();
+    expect(spelling.viewer).toEqual(course.viewer);
+  });
+
+  it('a completed round with no awarded word is a practice day; an early-ended run is not', () => {
+    const db = freshDb();
+    const kid2 = id(db, 'kid2');
+    spellingRun(db, kid2, { startedAt: '2026-10-13T09:00:00Z', finishedAt: '2026-10-13T09:30:00Z' });
+    spellingRun(db, kid2, { startedAt: '2026-10-14T09:00:00Z', finishedAt: '2026-10-14T09:30:00Z', outcome: 'ended_early' });
+    const b = spellingBoardOf(db, '2026-10-15T09:00:00Z');
+    expect(b.members).toHaveLength(1);
+    expect(b.members[0]).toMatchObject({ displayName: 'Alex', xp: 0, daysPractised: 1 });
+    expect(b.members[0].days).toEqual([false, true, false, false, false, false, false]);
+  });
+
+  it('a hidden account is absent from both views, and the viewer still learns why', () => {
+    const db = freshDb();
+    const [kid1, kid2] = ['kid1', 'kid2'].map((u) => id(db, u));
+    lesson(db, kid2, '2026-10-13T08:00:00Z', 20);
+    const run = spellingRun(db, kid2);
+    spellingAward(db, { userId: kid2, runId: run, day: '2026-10-13', rank: 1 });
+    const now = '2026-10-15T09:00:00Z';
+    expect(spellingBoardOf(db, now).members.map((m) => m.displayName)).toEqual(['Alex']);
+
+    db.prepare('UPDATE users SET show_on_board = 0 WHERE id = ?').run(kid2);
+    expect(board(db, now).members.some((m) => m.displayName === 'Alex')).toBe(false);
+    expect(spellingBoardOf(db, now).members.some((m) => m.displayName === 'Alex')).toBe(false);
+    expect(spellingBoardOf(db, now, 'kid2').viewer).toEqual({ shown: false, switchedOff: true, hiddenByAdmin: false });
+
+    db.prepare('UPDATE users SET show_on_board = 1, board_hidden = 1 WHERE id = ?').run(kid2);
+    expect(board(db, now).members.some((m) => m.displayName === 'Alex')).toBe(false);
+    expect(spellingBoardOf(db, now).members.some((m) => m.displayName === 'Alex')).toBe(false);
+    expect(spellingBoardOf(db, now, 'kid2').viewer).toEqual({ shown: false, switchedOff: false, hiddenByAdmin: true });
+  });
+
+  it('keeps the Monday–Sunday Amsterdam week on both boards', () => {
+    const db = freshDb();
+    const kid2 = id(db, 'kid2');
+    // Sunday 11 Oct 23:30 CEST (last week) and Monday 12 Oct 00:30 CEST (this week)
+    const sunday = spellingRun(db, kid2, { startedAt: '2026-10-11T21:00:00Z', finishedAt: '2026-10-11T21:30:00Z' });
+    spellingAward(db, { userId: kid2, runId: sunday, day: '2026-10-11', rank: 1 });
+    const monday = spellingRun(db, kid2, { startedAt: '2026-10-11T22:00:00Z', finishedAt: '2026-10-11T22:30:00Z' });
+    spellingAward(db, { userId: kid2, runId: monday, day: '2026-10-12', rank: 1 });
+    const b = spellingBoardOf(db, '2026-10-14T09:00:00Z');
+    expect(b.week).toMatchObject({ start: '2026-10-12', end: '2026-10-18' });
+    expect(b.members[0]).toMatchObject({ displayName: 'Alex', xp: 5, daysPractised: 1 });
+    expect(b.members[0].days).toEqual([true, false, false, false, false, false, false]);
+  });
+
+  it('a week without spelling activity is an empty board, not a zero ranking', () => {
+    const db = freshDb();
+    lesson(db, id(db, 'kid1'), '2026-10-13T08:00:00Z', 30);
+    const b = spellingBoardOf(db, '2026-10-14T09:00:00Z');
+    expect(b.members).toEqual([]);
+    expect(b.goal).toBeNull();
+    expect(board(db, '2026-10-14T09:00:00Z').members.find((m) => m.me).xp).toBe(30);
+  });
+});
+
 describe('routes', () => {
   const content = loadContent({ contentDir: CONTENT_DIR });
   const makeApp = () => {
@@ -203,6 +314,26 @@ describe('routes', () => {
     expect((await kid1.get('/api/family')).body.viewer).toEqual({ shown: false, switchedOff: true, hiddenByAdmin: false });
     expect((await kid1.patch('/api/auth/me').send({ showOnBoard: true })).body.user.showOnBoard).toBe(true);
     expect((await kid1.put('/api/admin/family').send({ goal: 300 })).status).toBe(403);
+  });
+
+  it('GET /api/family?view=spelling needs a login; it is the spelling board and leaves the default answer untouched', async () => {
+    const { app, db } = makeApp();
+    expect((await request(app).get('/api/family?view=spelling')).status).toBe(401);
+    const kid1 = await login(app, 'kid1');
+    const plain = await kid1.get('/api/family');
+    expect((await kid1.get('/api/family?view=course')).text).toBe(plain.text);
+
+    // a week without spelling activity: an empty spelling board
+    expect((await kid1.get('/api/family?view=spelling')).body).toMatchObject({ goal: null, members: [] });
+
+    const day = amsterdamDate(new Date());
+    const kid2 = id(db, 'kid2');
+    const runId = spellingRun(db, kid2, { startedAt: new Date().toISOString(), finishedAt: new Date().toISOString() });
+    spellingAward(db, { userId: kid2, runId, day, rank: 1 });
+    const spelling = (await kid1.get('/api/family?view=spelling')).body;
+    expect(spelling.members.map((m) => [m.displayName, m.xp, m.rank])).toEqual([['Alex', 5, 1]]);
+    expect(spelling.viewer).toEqual({ shown: true, switchedOff: false, hiddenByAdmin: false });
+    expect((await kid1.get('/api/family')).text).toBe(plain.text); // still no spelling in the course board
   });
 
   it('the admin sets the goal (400 out of range) and hides an account in Admin → Users', async () => {

@@ -8,8 +8,10 @@ export function familyRoutes(ctx) {
   const { db } = ctx;
   const r = Router();
 
+  // ?view=spelling: the same board computed from spelling only; without it (or with any other value) the course board.
   r.get('/family', requireAuth(db), (req, res) => {
-    res.json(familyBoard(db, { viewerId: req.user.id }));
+    const view = req.query.view === 'spelling' ? 'spelling' : 'course';
+    res.json(familyBoard(db, { viewerId: req.user.id, view }));
   });
 
   // body { goal }: the family's XP target per week (50–10,000)

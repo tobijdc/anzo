@@ -1082,6 +1082,14 @@
   "family": {
     "title": "Familie",
     "thisWeek": "Deze week",
+    "viewLabel": "Kies bord",
+    "view": {
+      "course": "Lessen",
+      "spelling": "Spelling"
+    },
+    "spellingHint": "Spellingpunten tellen apart: ze tellen niet mee voor lessen, het familiedoel, reeksen of kronen. Een afgeronde spellingronde markeert de dag als geoefend.",
+    "spellingPoints": "{n} spellingpunten",
+    "spellingEmpty": "Nog niemand heeft deze week spelling geoefend.",
     "cardLabel": "Familiebord: deze week samen {xp} van {goal} XP. Open het bord",
     "week": "{from} – {to}",
     "resets": "Elke maandag begint het bord opnieuw.",

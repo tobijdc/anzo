@@ -1,5 +1,6 @@
 // Spelling runs on the database: selecting and pinning a round, resuming it, submitting attempts and
 // finishing it. Selection and replay are pure in queue.js; the schedule is in progress.js.
+import { createHash } from 'node:crypto';
 import { amsterdamDate } from '../lib/gamification.js';
 import { recordSpellingDay } from '../lib/activity.js';
 import { gradeSpelling } from './grading.js';

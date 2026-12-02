@@ -50,13 +50,14 @@ POST /api/practice/:id/attempt {exerciseId,answer}         like a lesson attempt
 POST /api/practice/:id/complete {startedAt?}               { xpEarned, score, firstTryCorrect, total, stats, dailyGoal, badges } | 400 practice_incomplete | 409 practice_finished
 GET  /api/spelling/summary                                 learner: can this child practise spelling now? { bank: {published, words}, due (words due today),
                                                            fresh (never seen), openRun: {id, startedAt} | null, canStart, reason: null | no_bank | nothing_due |
-                                                           no_cards }. Spelling is no course: it only reads the spelling bank and this learner's words
-POST /api/spelling/runs                                    learner, empty body: start a round, or resume this learner's open run for the current bank →
+                                                           no_cards }. Spelling is no course: it only reads the spelling bank and this learner's words; an open run
+                                                           remains resumable across bank changes and card removal
+POST /api/spelling/runs                                    learner, empty body: start a round, or resume this learner's unfinished run, even across bank changes →
                                                            201 { created: true, state } | 200 { created: false, state } (a second tab converges on the same
-                                                           run) | 409 no_bank / nothing_due / no_cards
+                                                           run) | 409 no_bank / nothing_due / no_cards (only when no run is open)
 GET  /api/spelling/runs/:id                                learner: a round's state, and reading starts, changes and extends nothing: { run: {id, startedAt,
                                                            finishedAt, outcome, finished}, answered, finished, current: {promptId, word, sentence} | null,
-                                                           promptError: 'audio_missing' | null, result } | 404 run_not_found (another learner's run is that
+                                                           promptError: 'audio_missing' | 'card_missing' | null, result } | 404 run_not_found (another learner's run is that
                                                            same 404). word and sentence are {audio, audioSlow} clip URLs from the published manifest; a
                                                            missing clip is promptError instead of typed text or another word's audio
 POST /api/spelling/runs/:id/attempt {promptId, answer}     learner: { attempt: {attemptId, promptId, firstAttempt, correct, answer, expected (only when
@@ -66,8 +67,8 @@ POST /api/spelling/runs/:id/attempt {promptId, answer}     learner: { attempt: {
                                                            400 invalid_prompt / invalid_answer. A replay of the same answer to the same prompt returns the same
                                                            verdict and stores nothing
 POST /api/spelling/runs/:id/complete                       learner: { result: {runId, outcome, startedAt, finishedAt, answered, correct}, replayed } | 409
-                                                           run_incomplete (the engine still requires an answer) | 404 run_not_found. Finishing is one-way: a repeat
-                                                           answers with the stored result and awards nothing
+                                                           run_incomplete (the engine still requires an answer) | 404 run_not_found. An open run closes only by finishing or
+                                                           ending explicitly. Finishing is one-way: a repeat answers with the stored result and awards nothing
 GET  /api/profile                                          { user, stats, wordsLearned (active course), courses: [{track, xp, wordsLearned, lessonsDone}], dailyGoal,
                                                            goalWeek: [{day, xp, reached}], badges: [... track? (level badges), earnedAt|null, count?] }
 POST /api/progress/reset {scope:'track'|'pack',track?,packId?,password,confirm}   self-service, a course the learner sees (track default = active):

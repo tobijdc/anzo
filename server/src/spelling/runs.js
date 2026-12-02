@@ -74,11 +74,11 @@ function cardsFor(db, cardIds) {
   });
 }
 
-/** The open run pinning this bank revision that startRun would resume, or null. */
-export function openRun(db, user, revision) {
+/** The learner's latest unfinished run, or null. */
+export function openRun(db, user) {
   const row = db.prepare(`SELECT * FROM spelling_runs
-                          WHERE user_id = ? AND finished_at IS NULL AND bank_revision = ?
-                          ORDER BY id DESC LIMIT 1`).get(userIdOf(user), revision);
+                          WHERE user_id = ? AND finished_at IS NULL
+                          ORDER BY id DESC LIMIT 1`).get(userIdOf(user));
   return row ? runFromRow(row) : null;
 }
 
@@ -95,14 +95,14 @@ export function getRun(db, user, runId) {
 }
 
 /**
- * Start a spelling round. An open run for the same bank is resumed; otherwise a new run is pinned to the
+ * Start a spelling round. The learner's open run is resumed; otherwise a new run is pinned to the
  * current bank revision and its selected cards. With no available cards, SpellingError no_cards is raised.
  */
 export function startRun(db, user, { now = new Date(), bankRevision } = {}) {
   const userId = userIdOf(user);
-  const revision = bankRevision ?? currentBankRevision(db);
-  const open = openRun(db, userOf(user), revision);
+  const open = openRun(db, userOf(user));
   if (open) return { ...open, cards: cardsFor(db, open.cardIds) };
+  const revision = bankRevision ?? currentBankRevision(db);
 
   const selected = selectRound(candidatesFor(db, userId, now)).cards;
   if (selected.length === 0) throw new SpellingError('no_cards', 409);

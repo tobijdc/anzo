@@ -98,7 +98,7 @@ function stateOf(db, audio, user, runId) {
   if (run.finished) return { ...base, current: null, promptError: null, result: resultOf(state.run, attempts) };
   if (!state.current) return { ...base, current: null, promptError: null, result: null };
   const card = state.cards.find((entry) => entry?.cardId === state.current);
-  if (!card) throw new SpellingError('card_not_found', 409);
+  if (!card) return { ...base, current: null, promptError: 'card_missing', result: null };
   const occurrence = (attemptsByCard(attempts).get(state.current)?.length ?? 0) + 1;
   return { ...base, ...promptOf(state.run, card, occurrence, audio), result: null };
 }
@@ -127,14 +127,13 @@ const occurrenceOf = (byCard, attempt) => byCard.get(attempt.card_id).findIndex(
 
 /**
  * Whether this learner can practise now, and if not why not: no bank at all (`no_bank`), every word seen and none due
- * yet (`nothing_due`), or nothing the engine would select (`no_cards`). An open run for the current bank can always be
- * resumed, whatever the pools hold.
+ * yet (`nothing_due`), or nothing the engine would select (`no_cards`). An unfinished run is always resumable.
  */
 function bankState(db, user, now = new Date()) {
   const revision = currentBankRevision(db);
   const live = liveCards(db);
   const { due, fresh } = live > 0 ? candidatesFor(db, user.id, now) : { due: [], fresh: [] };
-  const open = live > 0 ? openRun(db, user, revision) : null;
+  const open = openRun(db, user);
   const selectable = live > 0 && due.length + fresh.length > 0 && selectRound({ due, fresh }).cards.length > 0;
   const reason = live === 0 ? 'no_bank' : due.length + fresh.length === 0 ? 'nothing_due' : selectable ? null : 'no_cards';
   return { revision, live, due: due.length, fresh: fresh.length, open, reason };
@@ -172,7 +171,7 @@ export function spellingRoutes(ctx) {
     res.json(summaryOf(bankState(db, req.user)));
   }));
 
-  // Empty body: start a round, or resume this learner's open run for the current bank (201 created, 200 resumed).
+  // Empty body: start a round, or resume this learner's unfinished run (201 created, 200 resumed).
   r.post('/spelling/runs', handle((req, res) => {
     const state = bankState(db, req.user);
     const resumed = Boolean(state.open);

@@ -114,8 +114,8 @@ export function roundState(db, user, runId) {
   return { run, queue, current: queue[0] ?? null, cards: cardsFor(db, run.cardIds) };
 }
 
-function attemptResult(db, run, attempt) {
-  const progress = readProgress(db, run.userId, attempt.card_id);
+function attemptResult(db, run, attempt, replayed) {
+  const progress = replayed ? null : readProgress(db, run.userId, attempt.card_id);
   const attempts = db.prepare('SELECT * FROM spelling_attempts WHERE run_id = ? AND user_id = ? ORDER BY id')
     .all(run.id, run.userId);
   return {
@@ -126,6 +126,7 @@ function attemptResult(db, run, attempt) {
     correct: attempt.correct === 1,
     answer: attempt.submitted_text,
     submittedAt: attempt.submitted_at,
+    replayed,
     strength: progress?.strength ?? null,
     dueDay: progress?.dueDay ?? null,
     queue: roundQueue(run.cardIds, attempts),
@@ -146,14 +147,14 @@ function submitInRun(db, run, { cardId, answer, now }) {
   const first = attempts.find((attempt) => attempt.first_attempt === 1);
   const retry = attempts.find((attempt) => attempt.first_attempt === 0);
 
-  if (retry) return attemptResult(db, run, retry);
+  if (retry) return attemptResult(db, run, retry, true);
   if (first) {
-    if (first.correct === 1) return attemptResult(db, run, first);
+    if (first.correct === 1) return attemptResult(db, run, first, true);
 
     const word = expectedWord(db, cardId);
     const graded = gradeSpelling(answer, word);
     // The same wrong text as the first attempt is a replay, not a second answer: harmless, and no retry is consumed.
-    if (graded.answer === first.submitted_text) return attemptResult(db, run, first);
+    if (graded.answer === first.submitted_text) return attemptResult(db, run, first, true);
 
     const allAttempts = db.prepare('SELECT * FROM spelling_attempts WHERE run_id = ? AND user_id = ? ORDER BY id')
       .all(run.id, run.userId);
@@ -163,7 +164,7 @@ function submitInRun(db, run, { cardId, answer, now }) {
                              VALUES (?, ?, ?, 0, ?, ?, ?)`)
       .run(run.id, run.userId, cardId, graded.answer, graded.correct ? 1 : 0, now.toISOString());
     const stored = db.prepare('SELECT * FROM spelling_attempts WHERE id = ?').get(info.lastInsertRowid);
-    return attemptResult(db, run, stored);
+    return attemptResult(db, run, stored, false);
   }
 
   const allAttempts = db.prepare('SELECT * FROM spelling_attempts WHERE run_id = ? AND user_id = ? ORDER BY id')
@@ -182,11 +183,11 @@ function submitInRun(db, run, { cardId, answer, now }) {
     if (!/UNIQUE/.test(error.message)) throw error;
     const stored = db.prepare(`SELECT * FROM spelling_attempts
                                WHERE run_id = ? AND user_id = ? AND card_id = ? AND first_attempt = 1`).get(run.id, run.userId, cardId);
-    return attemptResult(db, run, stored);
+    return attemptResult(db, run, stored, true);
   }
   applyFirstAttempt(db, { userId: run.userId, cardId, correct: graded.correct, now });
   const stored = db.prepare('SELECT * FROM spelling_attempts WHERE id = ?').get(info.lastInsertRowid);
-  return attemptResult(db, run, stored);
+  return attemptResult(db, run, stored, false);
 }
 
 /**

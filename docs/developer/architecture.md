@@ -43,8 +43,8 @@ System page). On success one reference is swapped, then `afterLoad` runs. Routes
 | `server/src/ops/proxy.js` | the last login through the proxy (peer, trusted, Secure cookie) for the System page, from memory or `app.log` |
 | `server/src/audio/clips.js` | pure: text normalization, word tokens, content-addressed clip names, which texts of a pack need clips (`clipsForPacks`); shared by server and render scripts |
 | `server/src/audio/manifest.js` | runtime: reads `audio/manifest.json`, text → `/audio/...` URL (only for files on disk), missing-clip count |
-| `server/src/lib/gamification.js` | pure XP (lessons + practice) / streak (Europe/Amsterdam days) / item-strength / review due days / daily-goal / duration-clamp arithmetic |
-| `server/src/lib/activity.js` | XP and minutes per Amsterdam day (lessons + practice), today's XP, daily goal reached (`daily_goal_days`), the 7-day goal week |
+| `server/src/lib/gamification.js` | pure course XP and spelling-score constants / course streak (Europe/Amsterdam days) / item-strength / review due days / daily-goal / duration-clamp arithmetic |
+| `server/src/lib/activity.js` | course XP and minutes plus awarded spelling points per Amsterdam day, today's daily-goal XP, goal-day recording (`daily_goal_days`) and the 7-day goal week |
 | `server/src/lib/badges.js` | badge definitions (ids stable), facts from history, `awardBadges` (idempotent), `badgeList` (profile), `backfillGamification` (after migration 005, silent) |
 | `server/src/lib/rewards.js` | `afterXpEarned`: daily goal then badges, after every lesson / practice completion |
 | `server/src/lib/board.js` | the family board: `weekOf` (Monday–Sunday, calendar arithmetic), `familyBoard` (members, ranks, days, crown, family goal), `familyGoal` / `setFamilyGoal` (`app_settings`) |

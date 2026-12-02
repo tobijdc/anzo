@@ -62,10 +62,10 @@ attempts           + practice_session_id NULL, first_try 0|1|NULL (backfilled: f
 lesson_completions + started_at NULL (completed_at minus the clamped duration; NULL = unknown, before 005)
 users              + daily_goal NULL|20|50|100 (NULL = not chosen: the app asks, 20 applies), sound_effects 0|1 (default 1)
 user_badges        (user_id, badge_id) PK, earned_at, silent (1 = backfilled, never announced)
-daily_goal_days    (user_id, day) PK, goal, xp, reached_at  — days the goal was reached (Amsterdam)
+daily_goal_days    (user_id, day) PK, goal, xp, reached_at, spelling_only  — goal-reaching or completed spelling-practice days (Amsterdam)
 ```
 
-`user_stats.xp` = Σ `lesson_completions.xp` + Σ `practice_sessions.xp` (`XP_TOTAL_SQL` in `progress.js`).
+`user_stats.xp` = Σ `lesson_completions.xp` + Σ `practice_sessions.xp` (`XP_TOTAL_SQL` in `progress.js`); spelling points are separate and only contribute to the daily goal.
 
 **Practice** (`server/src/practice/`, on the active course: the functions read `user.active_track`, which the routes fill
 with the effective active course via `withActiveTrack`): targets = items of the active course with `next_review_at <= now`, weakest first

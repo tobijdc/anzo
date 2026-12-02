@@ -1,17 +1,24 @@
-// The one spelling-bank revision: a digest of the live card rows, written to app_settings by the importer and read by
-// runs and the audio store. The same rows always produce the same revision, independent of their order.
+// The one spelling-bank revision: a digest of the live card rows together with the clips those rows actually need.
+// Written to app_settings by the importer and read by runs and the audio store. The same rows and the same voice/override
+// settings always produce the same revision, independent of order and of CSV row order; a voice, lexicon or example change
+// that moves a clip's file name produces a new revision, so a pinned old round keeps its old immutable store.
 import { createHash } from 'node:crypto';
 
 export const BANK_REVISION_KEY = 'spellingBankRevision';
 const REVISION_PREFIX = 'spelling-';
 
-/** The revision of a set of cards ({ card_id, locale, word, example_sentence, category }). */
-export function bankRevision(cards) {
-  const canonical = cards
-    .map((c) => [c.card_id, c.locale, c.word, c.example_sentence ?? '', c.category].join('\u0000'))
-    .sort()
-    .join('\n');
-  return `${REVISION_PREFIX}${createHash('sha1').update(canonical).digest('hex').slice(0, 16)}`;
+const canonical = (rows) => rows.map((row) => JSON.stringify(row)).sort().join('\n');
+
+/**
+ * The revision of a set of cards ({ card_id, locale, word, example_sentence, category }) and, when given, the effective
+ * clip mapping ({ track, speed, text, file }) their audio resolves to. JSON quoting keeps the encoding unambiguous (a
+ * NUL separator could make two accepted banks share one digest); the clip mapping is what a store must actually contain.
+ */
+export function bankRevision(cards, clips = null) {
+  const cardRows = cards.map((c) => [c.card_id, c.locale, c.word, c.example_sentence ?? '', c.category]);
+  const clipRows = clips ? clips.map((c) => [c.track, c.speed, c.text, c.file]) : null;
+  const payload = `${canonical(cardRows)}${clipRows ? `\n--clips--\n${canonical(clipRows)}` : ''}`;
+  return `${REVISION_PREFIX}${createHash('sha1').update(payload).digest('hex').slice(0, 16)}`;
 }
 
 /** The revision stored with the live bank, or null before the first import. */

@@ -36,7 +36,6 @@ const SqliteStore = SqliteStoreFactory(session);
  */
 export function createApp({ db, content, audio, store, config, logger }) {
   const live = store ?? { content, audio, status: () => ({ generation: 1 }) };
-  live.audio?.preserveLegacyRuns?.(db);
   const app = express();
   // Only the configured reverse proxy (ANZO_TRUST_PROXY) may set X-Forwarded-For/-Proto: then req.ip is the real
   // client and req.secure follows X-Forwarded-Proto; a client reaching :3000 directly cannot pretend either.

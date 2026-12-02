@@ -49,12 +49,24 @@ server/src/audio/manifest.js spellingBoth(revision, …)   ·   /audio/spelling/
   is installed before that commit, so a committed bank never names audio that is absent; the running server reads a
   revision's store lazily, so a successful import is serveable immediately and needs no restart or reload.
   Removed words are archived (progress stays); row order and repeating an unchanged import do not change the bank, while a
-  corrected spelling gets a new card id and archives the old one. A round pins its bank revision, and the server resolves
-  its clips by that revision, so a later import never rewrites what an open round hears. The course renderer owns only the
-  two-letter track directories at the audio root; it never sees, rewrites or prunes `audio/spelling/`. Old revision stores
-  are retained for pinned rounds (there is no automatic spelling-store pruning). After upgrading from the old
-  single-manifest publication, import the current CSV once to install its store; until then the bank still resolves through
-  that course manifest, exactly as before.
+  corrected spelling gets a new card id and archives the old one. The revision is a digest of the cards **and the clips
+  they resolve to**, so a changed voice, lexicon entry or override makes a new revision and store instead of silently
+  reusing one whose clips no longer match; importing identical inputs again is idempotent. A round pins the committed
+  revision, and the server resolves its clips by that revision, so a later import never rewrites what an open round hears.
+  The course renderer owns only the two-letter track directories at the audio root; it never sees, rewrites or prunes
+  `audio/spelling/`. Old revision stores are retained for pinned rounds (there is no automatic spelling-store pruning).
+- **Upgrading from the old single-manifest publication.** The running service never writes audio: it only reads the
+  course root and a revision store if one exists. An old `sha1:` round, and a live bank whose revision has no store yet
+  (including a round opened on the upgraded version), still resolve through the course root. `npm run audio:render` is
+  the writable operator path: it keeps the root clips **and their text→file manifest entries** that an open pre-store
+  round or an un-re-imported live bank still needs, and the content job's rollback and success cleanup leave those clips
+  and any `audio/spelling/<revision>` store alone. The smallest safe sequence after an upgrade is therefore:
+  1. Run `npm run spelling:import -- content/spelling/de-at.csv` once (add `--dry-run` first if you like) to install the
+     immutable store and point new rounds at it. No restart or reload is needed.
+  2. If a course render is due before that re-import, it is safe to run it first: it preserves the legacy root lookups
+     while any open round or un-re-imported live bank needs them.
+  3. Once the CSV is imported and no round pinned to the old revision is open, the next course render drops the old root
+     clips and manifest entries together. Nothing writes a legacy store at service startup.
 - **Workflow: content change ⇒ `npm run audio:render` ⇒ `sudo systemctl restart anzo`.**
   A spelling import (`npm run spelling:import`) needs neither step: its clips and pointer are published together.
   `npm run content:validate -- --audio` reports clips missing from the manifest.

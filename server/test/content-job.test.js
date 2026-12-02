@@ -9,8 +9,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
-  affectedPacks, applyEditToText, applyHideToText, audioSnapshot, checkAndUpdateLock, levelOfFile, processRequest, recoverInterrupted, restoreAudio,
-  validateRequest,
+  affectedPacks, applyEditToText, applyHideToText, audioSnapshot, checkAndUpdateLock, levelOfFile, processRequest, recoverInterrupted,
+  releasedClipFiles, restoreAudio, validateRequest,
   traceProblems,
 } from '../../scripts/jobs/content-job-lib.js';
 import { readLock } from '../src/content/idlock.js';
@@ -85,14 +85,42 @@ describe('content job: helpers', () => {
   it('audio snapshot: new clips are removed and the manifest restored on rollback', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'anzo-audio-'));
     fs.mkdirSync(path.join(dir, 'en'));
-    fs.writeFileSync(path.join(dir, 'en/aaaa.mp3'), 'x');
+    fs.writeFileSync(path.join(dir, 'en/aaaaaaaaaaaaaaaa.mp3'), 'x');
     fs.writeFileSync(path.join(dir, 'manifest.json'), '{"v":1}');
     const snap = audioSnapshot(dir);
-    fs.writeFileSync(path.join(dir, 'en/bbbb.mp3'), 'y');
+    fs.writeFileSync(path.join(dir, 'en/bbbbbbbbbbbbbbbb.mp3'), 'y');
     fs.writeFileSync(path.join(dir, 'manifest.json'), '{"v":2}');
     expect(restoreAudio(dir, snap)).toEqual({ removed: 1 });
-    expect(fs.readdirSync(path.join(dir, 'en'))).toEqual(['aaaa.mp3']);
+    expect(fs.readdirSync(path.join(dir, 'en'))).toEqual(['aaaaaaaaaaaaaaaa.mp3']);
     expect(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8')).toBe('{"v":1}');
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('a spelling store that appears during a course job is outside the snapshot, rollback and success cleanup', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'anzo-audio-'));
+    fs.mkdirSync(path.join(dir, 'en'));
+    fs.mkdirSync(path.join(dir, 'spelling', 'spelling-0123456789abcdef'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'spelling', 'spelling-0123456789abcdef', 'manifest.json'), '{"clips":{}}');
+    fs.writeFileSync(path.join(dir, 'en', 'aaaaaaaaaaaaaaaa.mp3'), 'old');
+    fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ clips: { en: { normal: { old: 'en/aaaaaaaaaaaaaaaa.mp3' } } } }));
+    const snap = audioSnapshot(dir);
+    expect(snap.files).toEqual(new Set(['en/aaaaaaaaaaaaaaaa.mp3']));
+
+    // A concurrent spelling import commits a store while the course job is rendering.
+    const store = path.join(dir, 'spelling', 'spelling-fedcba9876543210');
+    fs.mkdirSync(path.join(store, 'de'), { recursive: true });
+    fs.writeFileSync(path.join(store, 'manifest.json'), '{"clips":{}}');
+    fs.writeFileSync(path.join(store, 'de', 'bbbbbbbbbbbbbbbb.mp3'), 'spelling');
+    fs.writeFileSync(path.join(dir, 'en', 'cccccccccccccccc.mp3'), 'new course clip');
+    fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ clips: { en: { normal: { new: 'en/cccccccccccccccc.mp3' } } } }));
+
+    expect(restoreAudio(dir, snap)).toEqual({ removed: 1 }); // only the course clip made by the job
+    expect(fs.existsSync(path.join(store, 'de', 'bbbbbbbbbbbbbbbb.mp3'))).toBe(true);
+    expect(fs.existsSync(path.join(dir, 'spelling', 'spelling-0123456789abcdef', 'manifest.json'))).toBe(true);
+
+    // Success cleanup is likewise scoped to the course root, never a spelling store.
+    expect(releasedClipFiles(snap.manifest, JSON.stringify({ clips: {} }))).toEqual(['en/aaaaaaaaaaaaaaaa.mp3']);
+    expect(releasedClipFiles(snap.manifest, '{"clips":{}}', new Set(['en/aaaaaaaaaaaaaaaa.mp3']))).toEqual([]);
     fs.rmSync(dir, { recursive: true, force: true });
   });
 });

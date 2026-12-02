@@ -760,7 +760,9 @@ files. The details: `docs/developer/audio.md`.
   prints how many were recorded, reused and removed, and the total size. `npm run content:validate -- --audio` lists lessons
   with missing recordings.
 - **A spelling word bank:** run `npm run spelling:import -- content/spelling/de-at.csv`. The procedure, `--dry-run`
-  behavior, and publication details are documented in [Audio and spelling banks](developer/audio.md).
+  behavior, and publication details are documented in [Audio and spelling banks](developer/audio.md). After an upgrade
+  from an older release, import the current CSV once; until then the old rounds and the bank keep playing through the
+  course recordings, and a course render preserves those clips for them. The app service itself never writes audio.
 - **Voices:** one voice per language, the same for every word and sentence of that language (French for English speakers
   uses the French recordings), named in `content/voices.json` with its speaking speed and a sample sentence: English
   `en_GB-cori-medium`, French `fr_FR-siwis-medium`, Dutch `nl_BE-rdh-medium` (a Belgian voice), German

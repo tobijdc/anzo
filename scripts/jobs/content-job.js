@@ -26,6 +26,8 @@ const env = {
   root: ROOT,
   spoolDir,
   audioDir: path.resolve(process.env.ANZO_AUDIO_DIR || path.join(ROOT, 'audio')),
+  // read-only, like the renderer: the root clips an open legacy round still needs survive the success cleanup
+  dataDir: path.resolve(process.env.ANZO_DATA_DIR || path.join(ROOT, 'data')),
   reloadCmd: (process.env.ANZO_RELOAD_CMD || 'sudo -n systemctl reload anzo').split(' ').filter(Boolean),
   healthUrl: process.env.ANZO_HEALTH_URL || 'http://127.0.0.1:3000/api/health',
   testFiles: process.env.ANZO_JOB_TESTS === 'none' ? []

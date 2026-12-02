@@ -7,6 +7,104 @@ import { clipsForPacks, normalizeText, readAudioOverrides, readPronunciations } 
 const EMPTY = { clips: {}, files: {}, voices: {} };
 const REVISION_PATH = /^[A-Za-z0-9_-]+$/;
 
+const tableExists = (db, name) => {
+  try {
+    return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name));
+  } catch {
+    return false;
+  }
+};
+const columnsOf = (db, name) => {
+  try {
+    return new Set(db.prepare(`PRAGMA table_info(${name})`).all().map((row) => row.name));
+  } catch {
+    return new Set();
+  }
+};
+const readManifest = (audioDir) => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(audioDir, 'manifest.json'), 'utf8'));
+  } catch {
+    return null;
+  }
+};
+const spellingKeyOf = (revision) => {
+  const legacy = typeof revision === 'string' && /^sha1:([a-f0-9]{40})$/.exec(revision);
+  return legacy ? `legacy-${legacy[1]}` : typeof revision === 'string' && REVISION_PATH.test(revision) ? revision : null;
+};
+const spellingStoreDir = (audioDir, revision) => {
+  const key = spellingKeyOf(revision);
+  return key ? path.join(audioDir, 'spelling', key) : null;
+};
+const storeInstalled = (audioDir, revision) => {
+  const dir = spellingStoreDir(audioDir, revision);
+  return Boolean(dir && fs.existsSync(path.join(dir, 'manifest.json')));
+};
+
+/**
+ * The course-root clips still needed by a bank that has no immutable store yet: an open round (its pinned cards, or its
+ * card ids on a pre-025 schema) and the live bank before its one-time re-import. `sha1:` is not special here: a
+ * `spelling-…` revision without a store is just as much a legacy bank, so the root manifest keeps serving it.
+ * Read-only: the service and the renderer both call it, and only the renderer uses the returned set to keep those files
+ * through a course prune. Paths are relative to `audioDir`, exactly as the renderer names them.
+ */
+export function legacyAudioFiles(db, { audioDir, manifest = null, present = null } = {}) {
+  const files = new Set();
+  if (!db?.prepare) return files;
+  const audioManifest = manifest ?? readManifest(audioDir);
+  if (!audioManifest) return files;
+  const onDisk = present ?? new Set(Object.keys(audioManifest.files || {}).filter((file) => fs.existsSync(path.join(audioDir, file))));
+  const addCards = (cards) => {
+    for (const card of cards ?? []) {
+      if (!card) continue;
+      let track;
+      try { track = String(card.locale).slice(0, 2).toLowerCase(); } catch { continue; }
+      for (const text of [card.word, card.exampleSentence ?? card.example_sentence]) {
+        if (!text) continue;
+        const key = normalizeText(text);
+        for (const speed of ['normal', 'slow']) {
+          const file = audioManifest.clips?.[track]?.[speed]?.[key];
+          if (file && onDisk.has(file)) files.add(file);
+        }
+      }
+    }
+  };
+  const cardsForIds = (ids) => {
+    if (!tableExists(db, 'spelling_cards')) return [];
+    const statement = db.prepare(`SELECT card_id AS cardId, locale, word, example_sentence AS exampleSentence
+                                  FROM spelling_cards WHERE card_id = ?
+                                  ORDER BY archived, id DESC LIMIT 1`);
+    return ids.map((id) => statement.get(id)).filter(Boolean);
+  };
+
+  if (tableExists(db, 'spelling_runs')) {
+    const columns = columnsOf(db, 'spelling_runs');
+    const hasPinned = columns.has('pinned_cards');
+    const runs = db.prepare(`SELECT bank_revision, card_ids${hasPinned ? ', pinned_cards' : ''}
+                             FROM spelling_runs WHERE finished_at IS NULL`).all();
+    for (const run of runs) {
+      if (run.bank_revision && storeInstalled(audioDir, run.bank_revision)) continue;
+      if (hasPinned && run.pinned_cards) {
+        try { addCards(Object.values(JSON.parse(run.pinned_cards))); } catch { /* an unreadable pin cannot be served */ }
+      } else {
+        try { addCards(cardsForIds(JSON.parse(run.card_ids || '[]'))); } catch { /* no pinned cards to preserve */ }
+      }
+    }
+  }
+
+  if (tableExists(db, 'spelling_cards')) {
+    const live = db.prepare(`SELECT card_id AS cardId, locale, word, example_sentence AS exampleSentence
+                             FROM spelling_cards WHERE archived = 0`).all();
+    if (live.length) {
+      const committed = tableExists(db, 'app_settings')
+        ? db.prepare('SELECT value FROM app_settings WHERE key = ?').pluck().get('spellingBankRevision')
+        : null;
+      if (!committed || !storeInstalled(audioDir, committed)) addCards(live);
+    }
+  }
+  return files;
+}
+
 /**
  * @returns {{ url(track, speed, text): string|null, both(track, text): {audio, audioSlow}, loaded: boolean, missing: number, expected: number, present: number, voices: object }}
  */
@@ -40,12 +138,8 @@ export function loadAudio({ audioDir, contentDir, content, logger }) {
   // that publishes while the server runs becomes serveable without a restart. A pre-store bank (or a run pinned before
   // this change) still resolves through the course manifest, which is how it was served all along.
   const spellingManifests = new Map();
-  const spellingKey = (revision) => {
-    const legacy = typeof revision === 'string' && /^sha1:([a-f0-9]{40})$/.exec(revision);
-    return legacy ? `legacy-${legacy[1]}` : typeof revision === 'string' && REVISION_PATH.test(revision) ? revision : null;
-  };
   const spellingStore = (revision) => {
-    const key = spellingKey(revision);
+    const key = spellingKeyOf(revision);
     if (!key) return null;
     const dir = path.join(audioDir, 'spelling', key);
     if (spellingManifests.has(revision)) return { dir, manifest: spellingManifests.get(revision) };
@@ -63,59 +157,8 @@ export function loadAudio({ audioDir, contentDir, content, logger }) {
     if (!store) return url(track, speed, text);
     const key = normalizeText(text);
     const file = store.manifest.clips?.[track]?.[speed]?.[key];
-    const revisionKey = spellingKey(revision);
+    const revisionKey = spellingKeyOf(revision);
     return file && fs.existsSync(path.join(store.dir, file)) ? `/audio/spelling/${revisionKey}/${file}` : null;
-  };
-  const preserveLegacyRuns = (db) => {
-    const preserveFiles = new Set();
-    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'spelling_runs'").get()) return preserveFiles;
-    const runs = db.prepare(`SELECT bank_revision, pinned_cards FROM spelling_runs
-                             WHERE finished_at IS NULL AND bank_revision GLOB 'sha1:*'`).all();
-    const cardsByRevision = new Map();
-    for (const run of runs) {
-      const key = spellingKey(run.bank_revision);
-      if (!key) continue;
-      const cards = cardsByRevision.get(key) ?? new Map();
-      for (const card of Object.values(JSON.parse(run.pinned_cards || '{}'))) cards.set(`${card.locale}\u0000${card.word}\u0000${card.exampleSentence ?? ''}`, card);
-      cardsByRevision.set(key, cards);
-    }
-    for (const [key, cardsForRevision] of cardsByRevision) {
-      const dir = path.join(audioDir, 'spelling', key);
-      const installStore = !fs.existsSync(path.join(dir, 'manifest.json'));
-      let storedManifest = null;
-      if (!installStore) {
-        try { storedManifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8')); } catch { /* use the course manifest */ }
-      }
-      const clips = {};
-      const files = {};
-      for (const card of cardsForRevision.values()) {
-        let track;
-        try { track = card.locale.slice(0, 2).toLowerCase(); } catch { continue; }
-        for (const [speed, text] of [['normal', card.word], ['slow', card.word], ['normal', card.exampleSentence], ['slow', card.exampleSentence]]) {
-          if (!text) continue;
-          const keyText = normalizeText(text);
-          let source = manifest.clips?.[track]?.[speed]?.[keyText];
-          if (!source || !present.has(source)) {
-            source = storedManifest?.clips?.[track]?.[speed]?.[keyText];
-            if (!source || !fs.existsSync(path.join(dir, source))) continue;
-          }
-          const relative = path.join(track, path.basename(source));
-          preserveFiles.add(relative);
-          if (!installStore) continue;
-          fs.mkdirSync(path.dirname(path.join(dir, relative)), { recursive: true });
-          fs.copyFileSync(path.join(audioDir, source), path.join(dir, relative));
-          clips[track] ??= {};
-          clips[track][speed] ??= {};
-          clips[track][speed][keyText] = relative;
-          files[relative] = manifest.files?.[source] ?? {};
-        }
-      }
-      if (installStore) {
-        fs.mkdirSync(dir, { recursive: true });
-        fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ clips, files, voices: {} }));
-      }
-    }
-    return preserveFiles;
   };
   const spellingBoth = (revision, track, text) => ({
     audio: spellingUrl(revision, track, 'normal', text),
@@ -145,7 +188,7 @@ export function loadAudio({ audioDir, contentDir, content, logger }) {
     url,
     both,
     spellingBoth,
-    preserveLegacyRuns,
+    legacyAudioFiles: (db) => legacyAudioFiles(db, { audioDir, manifest, present }),
     voices,
     loaded,
     // every clip the content needs that can be played now, as clipsForPacks describes it (Admin → Listen check samples them)

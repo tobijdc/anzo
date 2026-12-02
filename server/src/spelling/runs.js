@@ -7,7 +7,7 @@ import { gradeSpelling } from './grading.js';
 import { selectRound, roundQueue } from './queue.js';
 import { applyFirstAttempt } from './progress.js';
 import { completionResult, settleRunAwards } from './scoring.js';
-import { bankRevision } from './revision.js';
+import { bankRevision, readBankRevision } from './revision.js';
 
 export class SpellingError extends Error {
   constructor(code, status = 400) {
@@ -20,8 +20,14 @@ export class SpellingError extends Error {
 const userIdOf = (user) => Number(user?.id ?? user);
 const userOf = (user) => (typeof user === 'object' && user !== null ? user : { id: userIdOf(user) });
 
-/** The bank revision a run is pinned to: the digest of the live card rows (archived revisions are history). */
+/**
+ * The bank revision a new run is pinned to: the pointer the importer committed, so a round pins exactly the store the
+ * import installed. Before the first import (a pre-upgrade database) there is no pointer; the card-only digest keeps such
+ * a round on the legacy root-manifest fallback, as it was served before.
+ */
 export function currentBankRevision(db) {
+  const committed = readBankRevision(db);
+  if (committed) return committed;
   const rows = db.prepare(`SELECT card_id, locale, word, COALESCE(example_sentence, '') AS example_sentence, category
                            FROM spelling_cards WHERE archived = 0 ORDER BY card_id`).all();
   return bankRevision(rows);

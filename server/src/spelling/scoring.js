@@ -1,31 +1,30 @@
-// Spelling scoring: a run's eligible first attempts are awarded when it completes, on the Amsterdam day of completion.
-// One due word is one award, and a learner has at most ten awards a day across every bank and revision. The attempt rows
-// are the ledger, so a replay reads the stored awards.
+// Spelling scoring: a run's eligible first attempts are awarded when it completes, each on the Amsterdam day of its own
+// answer. One due word is one award, and a learner has at most ten awards a day across every bank and revision. The
+// attempt rows are the ledger, so a replay reads the stored awards.
 import { amsterdamDate, SPELLING_DAILY_CAP, XP_SPELLING_DUE } from '../lib/gamification.js';
 
-/** Award this run's eligible first attempts, in stored order. Must run inside the completion transaction. */
-export function settleRunAwards(db, run, { now = new Date() } = {}) {
-  const day = amsterdamDate(now);
-  const eligible = db.prepare(`SELECT id, card_id FROM spelling_attempts
+/**
+ * Award this run's eligible first attempts, in stored order, each on the Amsterdam day it was answered. A round that
+ * spans midnight therefore spends each day's own remaining allowance. Must run inside the completion transaction.
+ */
+export function settleRunAwards(db, run) {
+  const eligible = db.prepare(`SELECT id, card_id, submitted_at FROM spelling_attempts
                                WHERE run_id = ? AND user_id = ? AND first_attempt = 1 AND correct = 1
                                  AND eligible = 1 AND awarded_day IS NULL
                                ORDER BY id`).all(run.id, run.userId);
   if (eligible.length === 0) return [];
 
-  const awardedToday = db.prepare('SELECT COUNT(*) FROM spelling_attempts WHERE user_id = ? AND awarded_day = ?')
-    .pluck().get(run.userId, day);
-  let remaining = Math.max(0, SPELLING_DAILY_CAP - awardedToday);
-  if (remaining === 0) return [];
-
+  const awardedOn = db.prepare('SELECT COUNT(*) FROM spelling_attempts WHERE user_id = ? AND awarded_day = ?');
   const award = db.prepare(`UPDATE spelling_attempts SET awarded_day = ?, award_rank = ?
                             WHERE id = ? AND awarded_day IS NULL`);
+  const ranks = new Map(); // Amsterdam day -> words awarded on it so far
   const awards = [];
-  let rank = awardedToday;
   for (const attempt of eligible) {
-    if (remaining === 0) break;
-    rank += 1;
-    if (award.run(day, rank, attempt.id).changes !== 1) continue;
-    remaining -= 1;
+    const day = amsterdamDate(new Date(attempt.submitted_at));
+    const rank = ranks.get(day) ?? awardedOn.pluck().get(run.userId, day);
+    if (rank >= SPELLING_DAILY_CAP) continue; // that day is full; a later day of this run still has its own slots
+    if (award.run(day, rank + 1, attempt.id).changes !== 1) continue;
+    ranks.set(day, rank + 1);
     awards.push({ attemptId: attempt.id, cardId: attempt.card_id, day, points: XP_SPELLING_DUE });
   }
   return awards;

@@ -130,19 +130,57 @@ export function startRun(db, user, { now = new Date() } = {}) {
   }).immediate();
 }
 
-/** The stored attempts and the cards still to come, in presentation order. */
-export function roundState(db, user, runId) {
-  const run = getRun(db, user, runId);
-  const attempts = runAttempts(db, run);
-  const queue = roundQueue(run.cardIds, attempts);
-  return { run, queue, current: queue[0] ?? null, cards: cardsFor(db, run.cardIds, run.pinnedCards) };
+/** The id of one occurrence of a card in a run. Hashed, so it never names the card or how often it came back. */
+export function promptIdOf(runId, cardId, occurrence) {
+  return createHash('sha1').update(`${runId}\u0000${cardId}\u0000${occurrence}`).digest('hex').slice(0, 16);
 }
 
-function attemptResult(db, run, attempt, replayed) {
+/** One read of a run's state: its stored attempts, the queue, the pending prompt and the pinned card texts. */
+function stateOf(db, run) {
   const attempts = runAttempts(db, run);
+  const queue = roundQueue(run.cardIds, attempts);
+  const current = queue[0] ?? null;
+  const occurrence = current === null ? null : attempts.filter((attempt) => attempt.card_id === current).length + 1;
+  return {
+    run,
+    attempts,
+    queue,
+    current,
+    promptId: occurrence === null ? null : promptIdOf(run.id, current, occurrence),
+    cards: cardsFor(db, run.cardIds, run.pinnedCards),
+  };
+}
+
+/** The stored attempts, the cards still to come in presentation order, and the prompt the round waits for. */
+export function roundState(db, user, runId) {
+  return stateOf(db, getRun(db, user, runId));
+}
+
+/** The card and occurrence a prompt id names, with its stored attempt once that occurrence was answered. */
+function resolvePrompt(run, attempts, queue, promptId) {
+  const byCard = new Map();
+  for (const attempt of attempts) {
+    if (!byCard.has(attempt.card_id)) byCard.set(attempt.card_id, []);
+    byCard.get(attempt.card_id).push(attempt);
+  }
+  for (const cardId of run.cardIds) {
+    const stored = byCard.get(cardId) ?? [];
+    // every answered occurrence, plus the pending one while the card is still to come
+    const occurrences = stored.length + (queue.includes(cardId) ? 1 : 0);
+    for (let occurrence = 1; occurrence <= occurrences; occurrence += 1) {
+      if (promptIdOf(run.id, cardId, occurrence) === promptId) {
+        return { cardId, occurrence, stored: stored[occurrence - 1] ?? null };
+      }
+    }
+  }
+  return null;
+}
+
+/** One stored attempt as the attempt command reports it. */
+function attemptResult(run, attempt, occurrence, replayed) {
   return {
     attemptId: attempt.id,
-    runId: run.id,
+    attemptPromptId: promptIdOf(run.id, attempt.card_id, occurrence),
     cardId: attempt.card_id,
     firstAttempt: attempt.first_attempt === 1,
     correct: attempt.correct === 1,
@@ -153,7 +191,6 @@ function attemptResult(db, run, attempt, replayed) {
     dueDay: attempt.schedule_due_day ?? null,
     eligible: attempt.eligible === 1,
     awardedDay: attempt.awarded_day ?? null,
-    queue: roundQueue(run.cardIds, attempts),
   };
 }
 
@@ -170,91 +207,80 @@ function expectedWord(db, run, cardId) {
   return word;
 }
 
-function submitInRun(db, run, { cardId, answer, now }) {
-  const attempts = db.prepare(`SELECT * FROM spelling_attempts
-                               WHERE run_id = ? AND user_id = ? AND card_id = ? ORDER BY id`)
-    .all(run.id, run.userId, cardId);
-  const first = attempts.find((attempt) => attempt.first_attempt === 1);
-  const retry = attempts.find((attempt) => attempt.first_attempt === 0);
-
-  if (retry) return attemptResult(db, run, retry, true);
-  if (first) {
-    if (first.correct === 1) return attemptResult(db, run, first, true);
-
-    const word = expectedWord(db, run, cardId);
-    const graded = gradeSpelling(answer, word);
-    // The same wrong text as the first attempt is a replay, not a second answer: harmless, and no retry is consumed.
-    if (graded.answer === first.submitted_text) return attemptResult(db, run, first, true);
-
-    if (roundQueue(run.cardIds, runAttempts(db, run))[0] !== cardId) throw new SpellingError('card_not_next', 409);
-    const info = db.prepare(`INSERT INTO spelling_attempts
-                             (run_id, user_id, card_id, first_attempt, submitted_text, correct, submitted_at,
-                              schedule_strength, schedule_due_day)
-                             VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?)`)
-      .run(run.id, run.userId, cardId, graded.answer, graded.correct ? 1 : 0, now.toISOString(),
-        first.schedule_strength, first.schedule_due_day);
-    const stored = db.prepare('SELECT * FROM spelling_attempts WHERE id = ?').get(info.lastInsertRowid);
-    return attemptResult(db, run, stored, false);
-  }
-
-  if (roundQueue(run.cardIds, runAttempts(db, run))[0] !== cardId) throw new SpellingError('card_not_next', 409);
-
-  const graded = gradeSpelling(answer, expectedWord(db, run, cardId));
-  let info;
-  try {
-    info = db.prepare(`INSERT INTO spelling_attempts
-                       (run_id, user_id, card_id, first_attempt, submitted_text, correct, submitted_at)
-                       VALUES (?, ?, ?, 1, ?, ?, ?)`)
-      .run(run.id, run.userId, cardId, graded.answer, graded.correct ? 1 : 0, now.toISOString());
-  } catch (error) {
-    // The partial unique index owns the one-first-attempt-per-run-and-card rule: a racing replay reads that row.
-    if (!/UNIQUE/.test(error.message)) throw error;
-    const stored = db.prepare(`SELECT * FROM spelling_attempts
-                               WHERE run_id = ? AND user_id = ? AND card_id = ? AND first_attempt = 1`).get(run.id, run.userId, cardId);
-    return attemptResult(db, run, stored, true);
-  }
-  const schedule = applyFirstAttempt(db, { userId: run.userId, cardId, correct: graded.correct, now });
-  db.prepare('UPDATE spelling_attempts SET schedule_strength = ?, schedule_due_day = ?, eligible = ? WHERE id = ?')
-    .run(schedule.strength, schedule.dueDay, schedule.eligible ? 1 : 0, info.lastInsertRowid);
-  const stored = db.prepare('SELECT * FROM spelling_attempts WHERE id = ?').get(info.lastInsertRowid);
-  return attemptResult(db, run, stored, false);
-}
-
 /**
- * Submit an answer. The first attempt in the run decides the schedule; a later attempt is the one
- * unscored retry. A replay of a stored answer returns the stored result and writes nothing.
+ * Submit the answer to one prompt. The prompt id names one occurrence of one card: the current prompt is answered
+ * exactly once even when the answer repeats the first attempt's text, an answered prompt replays its stored verdict
+ * without writing, and any other prompt is stale. The first attempt decides the schedule and is the only scored one;
+ * the single retry never is. The partial unique index keeps one first attempt per (run, card).
  */
-export function submitAttempt(db, user, { runId, cardId, answer, now = new Date() } = {}) {
+export function submitAttempt(db, user, { runId, promptId, answer, now = new Date() } = {}) {
   return db.transaction(() => {
     const run = getRun(db, user, runId);
-    const id = String(cardId ?? '');
-    if (!run.cardIds.includes(id)) throw new SpellingError('card_not_in_run', 400);
-    if (run.finishedAt) {
-      const submitted = gradeSpelling(answer, '').answer;
-      const stored = runAttempts(db, run).find((attempt) => attempt.card_id === id && attempt.submitted_text === submitted);
-      if (stored) return attemptResult(db, run, stored, true);
-      throw new SpellingError('run_finished', 409);
+    const state = stateOf(db, run);
+    const prompt = resolvePrompt(run, state.attempts, state.queue, String(promptId ?? ''));
+    const submitted = gradeSpelling(answer, '').answer;
+
+    if (prompt?.stored) {
+      // A replay of an answered prompt: its stored verdict, nothing written, scheduled or scored again.
+      if (prompt.stored.submitted_text === submitted) {
+        return { ...state, ...attemptResult(run, prompt.stored, prompt.occurrence, true) };
+      }
+      throw new SpellingError(run.finishedAt ? 'run_finished' : 'prompt_stale', 409);
     }
-    return submitInRun(db, run, { cardId: id, answer, now });
+    if (run.finishedAt) throw new SpellingError('run_finished', 409);
+    // Only the prompt this round waits for may be answered: another tab may have advanced it already.
+    if (!prompt || state.current !== prompt.cardId) throw new SpellingError('prompt_stale', 409);
+
+    const graded = gradeSpelling(answer, expectedWord(db, run, prompt.cardId));
+    const first = state.attempts.find((attempt) => attempt.card_id === prompt.cardId && attempt.first_attempt === 1);
+    let info;
+    try {
+      // The retry is answered once whether or not it repeats the first answer, and repeats its schedule unchanged.
+      info = db.prepare(`INSERT INTO spelling_attempts
+                         (run_id, user_id, card_id, first_attempt, submitted_text, correct, submitted_at,
+                          schedule_strength, schedule_due_day)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(run.id, run.userId, prompt.cardId, first ? 0 : 1, graded.answer, graded.correct ? 1 : 0, now.toISOString(),
+          first?.schedule_strength ?? null, first?.schedule_due_day ?? null);
+    } catch (error) {
+      // The partial unique index owns the one-first-attempt rule: a racing replay answers with that stored row.
+      if (!/UNIQUE/.test(error.message)) throw error;
+      const after = stateOf(db, run);
+      const raced = after.attempts.find((row) => row.card_id === prompt.cardId && row.first_attempt === 1);
+      return { ...after, ...attemptResult(run, raced, 1, true) };
+    }
+    if (!first) {
+      const schedule = applyFirstAttempt(db, { userId: run.userId, cardId: prompt.cardId, correct: graded.correct, now });
+      db.prepare('UPDATE spelling_attempts SET schedule_strength = ?, schedule_due_day = ?, eligible = ? WHERE id = ?')
+        .run(schedule.strength, schedule.dueDay, schedule.eligible ? 1 : 0, info.lastInsertRowid);
+    }
+    const after = stateOf(db, run);
+    const attempt = after.attempts.find((row) => row.id === info.lastInsertRowid);
+    return { ...after, ...attemptResult(run, attempt, prompt.occurrence, false) };
   })();
 }
 
 /**
  * Finish a run as 'completed' or 'ended_early'. The first finishing call wins; repeats return that
  * same stored result without writing, and an ended or completed run never changes outcome afterwards.
- * A completed run settles its spelling awards and records its spelling practice day in the same transaction.
+ * Only an answered round can complete, and a completed run settles its spelling awards and records its
+ * spelling practice day in the same transaction.
  */
 export function finishRun(db, user, runId, outcome, { now = new Date() } = {}) {
   if (!['completed', 'ended_early'].includes(outcome)) throw new SpellingError('invalid_outcome', 400);
   return db.transaction(() => {
     const run = getRun(db, user, runId);
     if (run.finishedAt) return completionResult(db, run);
+    // The engine owns this check, so a caller cannot complete a round the HTTP layer would refuse.
+    if (outcome === 'completed' && roundQueue(run.cardIds, runAttempts(db, run)).length > 0) {
+      throw new SpellingError('run_incomplete', 409);
+    }
     const info = db.prepare(`UPDATE spelling_runs SET finished_at = ?, outcome = ?
                              WHERE id = ? AND user_id = ? AND finished_at IS NULL`)
       .run(now.toISOString(), outcome, run.id, run.userId);
     if (info.changes === 0) return completionResult(db, getRun(db, user, runId));
     if (outcome === 'completed') {
-      settleRunAwards(db, run, { now });
+      settleRunAwards(db, run);
       recordSpellingDay(db, userOf(user), now);
     }
     return completionResult(db, getRun(db, user, runId));

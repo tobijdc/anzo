@@ -178,7 +178,9 @@ spelling_attempts  id, run_id, user_id, card_id, first_attempt 0|1, submitted_te
                    (run_id); a partial unique index on (run_id, card_id) WHERE first_attempt = 1
 ```
 
-The first attempt is the only attempt that moves a card's schedule: the partial unique index makes a replay or a double submit of the same (run, card) fail instead of counting twice, while later attempts in the run are stored. `spelling_progress`, `spelling_runs` and `spelling_attempts` are in `USER_TABLES`; `spelling_cards` belongs to the shared word bank, so deleting an account leaves it.
+A spelling round selects due reviews first, ordered by oldest due day and then card id. It targets 10 cards (hard ceiling 12), with a best-effort six-card floor. With no reviews due, up to six fresh cards may be served; when reviews are due, fresh cards are capped at three and at one third of the selected round. The six-card floor is never reached by exceeding that third cap, so a round with reviews may be shorter than six, and it is never padded by adding reviews that are not due. A pool smaller than six is served whole, and no available cards returns `no_cards`. The selection and retry order are implemented in `server/src/spelling/queue.js`.
+
+The first attempt is the only attempt that moves a card's schedule: a correct answer raises strength by one (maximum 5), while a miss resets it to 1 and makes it due the next Amsterdam calendar day. A repeated submission returns the stored result without another write; a missed first attempt is scheduled after five intervening cards when the remaining round permits it, and one later attempt is stored as the unscored retry without changing the schedule. If too few cards remain for that gap, the retry is dropped and the next-day schedule remains. The partial unique index enforces one first attempt per (run, card). `spelling_progress`, `spelling_runs` and `spelling_attempts` are in `USER_TABLES`; `spelling_cards` belongs to the shared word bank, so deleting an account leaves it.
 
 019 (`019_listen_compare.sql`) created `listen_compare`, the votes of a former voice compare round; 020
 (`020_drop_listen_compare.sql`) drops it.

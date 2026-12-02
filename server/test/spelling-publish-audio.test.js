@@ -181,18 +181,31 @@ describe('spelling publication and serving', () => {
 
   it('preserves a pre-upgrade open round across a course render and restart', async () => {
     const { db, audioDir, tools } = setup('legacy-round');
-    await importBank(BANK_A, { db, audioDir, tools });
+    const imported = await importBank(BANK_A, { db, audioDir, tools });
     const app = makeApp(db, audioDir);
     const kid = await login(app);
     const started = await kid.post('/api/spelling/runs');
     const runId = started.body.state.run.id;
-    db.prepare('UPDATE spelling_runs SET bank_revision = ? WHERE id = ?').run(`sha1:${'a'.repeat(40)}`, runId);
+    const legacyRevision = `sha1:${'a'.repeat(40)}`;
+    db.prepare('UPDATE spelling_runs SET bank_revision = ? WHERE id = ?').run(legacyRevision, runId);
 
+    const publishedManifest = JSON.parse(storeManifestBytes(audioDir, imported.result.revision));
+    fs.mkdirSync(audioDir, { recursive: true });
+    for (const file of Object.keys(publishedManifest.files)) {
+      fs.mkdirSync(path.dirname(path.join(audioDir, file)), { recursive: true });
+      fs.copyFileSync(path.join(storeDir(audioDir, imported.result.revision), file), path.join(audioDir, file));
+    }
+    fs.writeFileSync(path.join(audioDir, 'manifest.json'), JSON.stringify(publishedManifest));
     const courseClips = clipsForPacks([{
       target: 'de', units: [{ vocabulary: [{ id: 'v-1', target: 'Hallo' }], sentences: [], lessons: [], texts: [] }],
     }], VOICES);
-    await runRender({ clips: courseClips, voices: VOICES, audioDir, synthesizer: tools.synthesizer,
+    const before = loadAudio({ audioDir, contentDir: CONTENT_DIR, content: { packs: new Map() }, logger: pino({ level: 'silent' }) });
+    before.preserveLegacyRuns(db);
+    const legacyStore = path.join(audioDir, 'spelling', `legacy-${'a'.repeat(40)}`);
+    expect(fs.existsSync(path.join(legacyStore, 'manifest.json'))).toBe(true);
+    const rendered = await runRender({ clips: courseClips, voices: VOICES, audioDir, synthesizer: tools.synthesizer,
       encode: tools.encode, modelPath: tools.modelPath });
+    expect(rendered.deleted).toBeGreaterThan(0);
 
     const restarted = makeApp(db, audioDir);
     const resumed = await login(restarted);

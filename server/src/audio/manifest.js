@@ -101,7 +101,6 @@ export function loadAudio({ audioDir, contentDir, content, logger }) {
       fs.mkdirSync(dir, { recursive: true });
       fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ clips, files, voices: {} }));
     }
-    return cardsByRevision.size > 0;
   };
   const spellingBoth = (revision, track, text) => ({
     audio: spellingUrl(revision, track, 'normal', text),

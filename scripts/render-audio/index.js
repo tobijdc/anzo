@@ -23,13 +23,12 @@ const wi = process.argv.indexOf('--workers');
 const workers = wi > 0 ? Math.max(1, Math.min(workersFor({ max: 2, perWorkerGB: 0.7, reserveGB: 2 }), Number(process.argv[wi + 1]) || 1)) : 1;
 const started = Date.now();
 const config = loadConfig();
-let preserveLegacy = false;
 const dbFile = path.join(config.dataDir, 'anzo.sqlite');
 if (fs.existsSync(dbFile)) {
   const db = openDbReadOnly(config.dataDir);
   try {
     const audio = loadAudio({ audioDir, contentDir: config.contentDir, content: null });
-    preserveLegacy = audio.preserveLegacyRuns(db);
+    audio.preserveLegacyRuns(db);
   } finally {
     db.close();
   }
@@ -49,7 +48,7 @@ const result = await runRender({
   encode: lameEncode,
   modelPath,
   force,
-  keepOrphans: keepOrphans || preserveLegacy,
+  keepOrphans,
   workers,
   log: (m) => console.log(m),
 });

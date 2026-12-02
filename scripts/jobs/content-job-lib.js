@@ -13,6 +13,9 @@ import YAML from 'yaml';
 import { LEVEL_ORDER, manifestTracks, packSourceDir, vocabId } from '../content/sources.js';
 import { compareLock, formatLock, lockEntries, readLock, readPacks, updateLock } from '../../server/src/content/idlock.js';
 import { readStatus } from '../../server/src/ops/spool.js';
+import { legacyAudioFiles } from '../../server/src/audio/manifest.js';
+import { openDbReadOnly } from '../../server/src/db/index.js';
+import { filesOnDisk } from '../render-audio/render.js';
 
 export class Rejection extends Error {
   constructor(reason, detail = '') {
@@ -241,14 +244,29 @@ export function checkAndUpdateLock(root, { reason, retire = [], date = new Date(
 }
 
 // ---- audio snapshot (rollback) -------------------------------------------------------------------------------------
+/**
+ * The course-owned clips: exactly the two-letter track files the renderer owns. `audio/spelling/<revision>` and a
+ * `.spelling-publish-*` stage belong to a concurrent spelling import and are never part of this inventory, so a course
+ * rollback can neither mistake a store for a file nor delete one.
+ */
 export function audioSnapshot(audioDir) {
-  const files = new Set();
-  for (const track of fs.existsSync(audioDir) ? fs.readdirSync(audioDir) : []) {
-    const d = path.join(audioDir, track);
-    if (fs.statSync(d).isDirectory()) for (const f of fs.readdirSync(d)) files.add(`${track}/${f}`);
-  }
+  const files = new Set(filesOnDisk(audioDir));
   const manifestFile = path.join(audioDir, 'manifest.json');
   return { files, manifest: fs.existsSync(manifestFile) ? fs.readFileSync(manifestFile, 'utf8') : null };
+}
+
+/** Root clips a legacy bank or an open pre-store round still needs; empty when the job has no database to read. */
+export function legacyPreserveFiles(env) {
+  if (env.legacyAudioFiles instanceof Set) return env.legacyAudioFiles;
+  if (!env.dataDir) return new Set();
+  const dbFile = path.join(env.dataDir, 'anzo.sqlite');
+  if (!fs.existsSync(dbFile)) return new Set();
+  const db = openDbReadOnly(env.dataDir);
+  try {
+    return legacyAudioFiles(db, { audioDir: env.audioDir });
+  } finally {
+    db.close();
+  }
 }
 
 /**
@@ -256,7 +274,7 @@ export function audioSnapshot(audioDir) {
  * deleted at the end — never every file the manifest does not name: a *Record again* take waiting for review and the files of a
  * *Before release* sample live in audio/ outside the manifest on purpose.
  */
-export function releasedClipFiles(manifestBefore, manifestAfter) {
+export function releasedClipFiles(manifestBefore, manifestAfter, preserveFiles = null) {
   const named = (text) => {
     const out = new Set();
     let m;
@@ -269,7 +287,7 @@ export function releasedClipFiles(manifestBefore, manifestAfter) {
     return out;
   };
   const after = named(manifestAfter);
-  return [...named(manifestBefore)].filter((f) => !after.has(f));
+  return [...named(manifestBefore)].filter((f) => !after.has(f) && !preserveFiles?.has(f));
 }
 
 export function restoreAudio(audioDir, snap) {
@@ -517,7 +535,9 @@ export async function processRequest(req, env) {
     let deletedClips = 0;
     try {
       const after = fs.readFileSync(path.join(audioDir, 'manifest.json'), 'utf8');
-      for (const f of releasedClipFiles(snap.manifest, after)) {
+      // A legacy round or a bank that has not been re-imported still hears these root clips: keep them until it is gone.
+      const preserve = legacyPreserveFiles(env);
+      for (const f of releasedClipFiles(snap.manifest, after, preserve)) {
         if (fs.existsSync(path.join(audioDir, f))) {
           fs.rmSync(path.join(audioDir, f), { force: true });
           deletedClips += 1;

@@ -32,16 +32,38 @@ export function filesOnDisk(audioDir) {
     .filter((f) => CLIP_RE.test(f));
 }
 
-/** What needs doing. A clip is reused when its file exists (names are content hashes). */
-export function planRender(clips, audioDir, { force = false } = {}) {
+/**
+ * What needs doing. A clip is reused when its file exists (names are content hashes). `pinSource` is another directory a
+ * pinned take may live in (a spelling import stages a pin from the course root into its empty revision store); it only
+ * answers whether the pin exists, it never counts as a file of the render target.
+ */
+export function planRender(clips, audioDir, { force = false, pinSource = null } = {}) {
   const wanted = new Set(clips.map((c) => c.file));
   const onDisk = new Set(filesOnDisk(audioDir));
+  const pinnedPresent = (c) => onDisk.has(c.file) || (pinSource !== null && fs.existsSync(path.join(pinSource, c.file)));
   // a pinned clip is never rendered (not even with --force): it is the file chosen by ear; a missing one is a failure
   const render = clips.filter((c) => !c.pinned && (force || !onDisk.has(c.file)));
   const reuse = clips.filter((c) => onDisk.has(c.file) && (c.pinned || !force));
-  const lostPins = clips.filter((c) => c.pinned && !onDisk.has(c.file));
+  const lostPins = clips.filter((c) => c.pinned && !pinnedPresent(c));
   const orphans = [...onDisk].filter((f) => !wanted.has(f)).sort();
   return { render, reuse, orphans, lostPins };
+}
+
+/**
+ * The legacy bank's root lookups that must survive this render: entries of the previous manifest whose files are in
+ * `preserveFiles`. Keeping the entry (not only the file) is what lets an open pre-store round resolve its text→file
+ * mapping after the course manifest is rebuilt; the next render without such a round drops both.
+ */
+export function preservedManifestClips(previous, preserveFiles) {
+  const clips = [];
+  for (const [track, speeds] of Object.entries(previous?.clips ?? {})) {
+    for (const [speed, byText] of Object.entries(speeds ?? {})) {
+      for (const [text, file] of Object.entries(byText ?? {})) {
+        if (preserveFiles.has(file)) clips.push({ file, track, speed, text });
+      }
+    }
+  }
+  return clips;
 }
 
 export function buildManifest(clips, voices, stats) {
@@ -153,7 +175,10 @@ export async function runRender({ clips, voices, audioDir, synthesizer, encode, 
   fs.writeFileSync(`${measuresFile}.tmp`, JSON.stringify(kept));
   fs.renameSync(`${measuresFile}.tmp`, measuresFile);
   const ok = clips.filter((c) => !failed.some((f) => f.file === c.file));
-  const manifest = buildManifest(ok, voices, stats);
+  const listed = new Set(ok.map((c) => `${c.track}\u0000${c.speed}\u0000${c.text}\u0000${c.file}`));
+  const legacy = preservedManifestClips(previous, preserveFiles)
+    .filter((c) => !listed.has(`${c.track}\u0000${c.speed}\u0000${c.text}\u0000${c.file}`));
+  const manifest = buildManifest([...ok, ...legacy], voices, stats);
   const text = `${JSON.stringify(manifest, null, 1)}\n`;
   const manifestFile = path.join(audioDir, MANIFEST);
   if (!fs.existsSync(manifestFile) || fs.readFileSync(manifestFile, 'utf8') !== text) {

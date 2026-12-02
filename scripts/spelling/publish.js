@@ -101,15 +101,7 @@ export function planBank(cards, liveRows) {
   }
   const archived = [...live.values()].filter((card) => !incoming.has(card.card_id));
   const next = [...incoming.values()];
-  return {
-    cards: next,
-    added,
-    updated,
-    unchanged,
-    archived,
-    revision: bankRevision(next),
-    currentRevision: liveRows.length ? bankRevision([...live.values()]) : null,
-  };
+  return { cards: next, added, updated, unchanged, archived };
 }
 
 /** Write a plan in one transaction: archive removed cards, insert added ones, update changed metadata, store the revision. */
@@ -137,7 +129,7 @@ export function applyBankPlan(db, plan, { now = () => new Date().toISOString(), 
     }
     hooks.beforeCommit?.({ plan, stamp });
     const live = readLiveCards(db);
-    const revision = bankRevision(live);
+    const revision = bankRevision(live, plan.clips);
     if (revision !== plan.revision) throw new Error(`bank revision mismatch after applying the plan: ${revision} != ${plan.revision}`);
     if (readBankRevision(db) !== revision) {
       db.prepare(`INSERT INTO app_settings (key, value, updated_at, updated_by) VALUES (?, ?, ?, 'spelling:import')
@@ -149,17 +141,98 @@ export function applyBankPlan(db, plan, { now = () => new Date().toISOString(), 
   return tx.immediate();
 }
 
-/** Install a fully rendered store by renaming it into place; an existing store (another publisher of the same bank) wins. */
-function installStore(stagedStore, finalStore, hooks) {
+/** A store's manifest, or null when it is absent or unreadable. */
+const readStoreManifest = (dir) => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
+  } catch {
+    return null;
+  }
+};
+
+/** Whether a store manifest names every clip this bank needs and every named file is on disk. */
+export const storeCovers = (dir, clips) => {
+  const manifest = readStoreManifest(dir);
+  if (!manifest) return false;
+  return clips.every((c) => manifest.clips?.[c.track]?.[c.speed]?.[c.text] === c.file
+    && fs.existsSync(path.join(dir, c.file)));
+};
+
+/** Copy the pinned takes a render will reuse from their authoring source into the empty stage (never render them again). */
+function stagePinnedClips(clips, sourceDirs, targetDir) {
+  const missing = [];
+  for (const clip of clips) {
+    if (!clip.pinned) continue;
+    const dest = path.join(targetDir, clip.file);
+    if (fs.existsSync(dest)) continue;
+    const source = sourceDirs.map((dir) => path.join(dir, clip.file)).find((file) => fs.existsSync(file));
+    if (!source) {
+      missing.push(clip);
+      continue;
+    }
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.copyFileSync(source, dest);
+  }
+  return missing;
+}
+
+const filesUnder = (dir, base = dir) => {
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(dir, entry.name);
+    return entry.isDirectory() ? filesUnder(full, base) : [path.relative(base, full)];
+  });
+};
+
+/** Add every file the staged store has and the target lacks; an existing file with the same content-addressed name is kept. */
+function copyMissingFiles(from, to) {
+  for (const relative of filesUnder(from)) {
+    if (relative === 'manifest.json') continue;
+    const dest = path.join(to, relative);
+    if (fs.existsSync(dest)) continue;
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.copyFileSync(path.join(from, relative), dest);
+  }
+}
+
+const mergedStoreManifest = (before, staged) => {
+  const merged = { version: before?.version ?? staged?.version ?? 1, voices: { ...(before?.voices ?? {}), ...(staged?.voices ?? {}) }, clips: {}, files: {} };
+  for (const source of [before, staged]) {
+    for (const [track, speeds] of Object.entries(source?.clips ?? {})) {
+      for (const [speed, byText] of Object.entries(speeds ?? {})) {
+        merged.clips[track] ??= {};
+        merged.clips[track][speed] ??= {};
+        Object.assign(merged.clips[track][speed], byText ?? {});
+      }
+    }
+    Object.assign(merged.files, source?.files ?? {});
+  }
+  return merged;
+};
+
+/**
+ * Install a fully rendered store atomically. An installed store for the same revision wins; if it is present but does
+ * not yet cover every clip this bank needs, the staged clips are added to it (never deleting an old revision) and its
+ * manifest is replaced atomically.
+ */
+function installStore(stagedStore, finalStore, hooks, clips) {
   fs.mkdirSync(path.dirname(finalStore), { recursive: true });
   hooks.beforeStoreInstall?.({ finalStore });
-  try {
-    fs.renameSync(stagedStore, finalStore);
-    return true;
-  } catch (err) {
-    if (['EEXIST', 'ENOTEMPTY', 'EISDIR'].includes(err.code) && storeInstalled(finalStore)) return false;
-    throw err;
+  if (!fs.existsSync(finalStore)) {
+    try {
+      fs.renameSync(stagedStore, finalStore);
+      return true;
+    } catch (err) {
+      if (!['EEXIST', 'ENOTEMPTY', 'EISDIR'].includes(err.code)) throw err;
+    }
   }
+  if (storeCovers(finalStore, clips)) return false;
+  copyMissingFiles(stagedStore, finalStore);
+  const manifestFile = path.join(finalStore, 'manifest.json');
+  fs.writeFileSync(`${manifestFile}.tmp`, JSON.stringify(mergedStoreManifest(readStoreManifest(finalStore), readStoreManifest(stagedStore))));
+  fs.renameSync(`${manifestFile}.tmp`, manifestFile);
+  if (!storeCovers(finalStore, clips)) throw new Error(`bank store ${finalStore} is still incomplete after rendering`);
+  return true;
 }
 
 /**
@@ -187,8 +260,13 @@ export async function publishSpellingBank({
   const overrides = contentDir ? readAudioOverrides(contentDir) : null;
   const lexicon = contentDir ? readPronunciations(contentDir) : null;
   const cardClips = clipsForCards(plan.cards, voices, overrides, lexicon);
+  // The publication identity is the cards plus the clips they actually resolve to: a changed voice, lexicon or override
+  // that moves a file must not reuse the old store, while identical inputs are still idempotent.
+  plan.revision = bankRevision(plan.cards, cardClips);
+  plan.clips = cardClips;
+  plan.currentRevision = readBankRevision(db);
   const store = spellingStoreDir(audioDir, plan.revision);
-  const alreadyInstalled = storeInstalled(store);
+  const alreadyInstalled = storeInstalled(store) && storeCovers(store, cardClips);
   const summary = {
     total: plan.cards.length,
     added: plan.added.length,
@@ -201,10 +279,11 @@ export async function publishSpellingBank({
   };
 
   if (dryRun) {
-    const planned = planClips(cardClips, store);
+    // The same pin check the render will do: a pin may live in the course root (or an existing store), never in the stage.
+    const planned = planClips(cardClips, store, { pinSource: audioDir });
     if (planned.lostPins.length) throw new SpellingRenderError(planned.lostPins.map((c) => ({ ...c, error: 'pinned clip is missing' })));
     return {
-      ok: true, dryRun: true, summary, revision: plan.revision, currentRevision: readBankRevision(db),
+      ok: true, dryRun: true, summary, revision: plan.revision, currentRevision: plan.currentRevision,
       clipsToRender: planned.render, clipsToDelete: [], clips: cardClips.length, storeInstalled: alreadyInstalled,
     };
   }
@@ -215,11 +294,13 @@ export async function publishSpellingBank({
   try {
     if (!alreadyInstalled) {
       const stagedStore = path.join(stageRoot, 'store');
+      const lostPins = stagePinnedClips(cardClips, [audioDir, store], stagedStore);
+      if (lostPins.length) throw new SpellingRenderError(lostPins.map((c) => ({ ...c, error: 'pinned clip is missing (restore it from a backup, or remove its pin)' })));
       log(`rendering ${cardClips.length} clip(s) for bank revision ${plan.revision}`);
       rendered = await render({ clips: cardClips, voices, audioDir: stagedStore, synthesizer, encode, modelPath, log });
       const failed = rendered.failed ?? [];
       if (failed.length) throw new SpellingRenderError(failed);
-      if (!installStore(stagedStore, store, hooks)) log(`bank revision ${plan.revision} was already installed`);
+      if (!installStore(stagedStore, store, hooks, cardClips)) log(`bank revision ${plan.revision} was already installed`);
     }
 
     // The store is complete before this transaction commits: a committed revision always has its clips.

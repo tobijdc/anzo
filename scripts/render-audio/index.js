@@ -29,7 +29,7 @@ if (fs.existsSync(dbFile)) {
   const db = openDbReadOnly(config.dataDir);
   try {
     const audio = loadAudio({ audioDir, contentDir: config.contentDir, content: null });
-    preserveFiles = audio.preserveLegacyRuns(db);
+    preserveFiles = audio.legacyAudioFiles(db);
   } finally {
     db.close();
   }

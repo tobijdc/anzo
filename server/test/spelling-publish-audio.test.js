@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import Database from 'better-sqlite3';
 import pino from 'pino';
 import request from 'supertest';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -12,10 +13,11 @@ import { createApp } from '../src/app.js';
 import { clipsForPacks } from '../src/audio/clips.js';
 import { loadAudio } from '../src/audio/manifest.js';
 import { loadContent } from '../src/content/loader.js';
-import { openMemoryDb } from '../src/db/index.js';
+import { openMemoryDb, runMigrations } from '../src/db/index.js';
 import { seedUsers } from '../src/lib/users.js';
 import { readBankRevision, readLiveCards, spellingStoreDir } from '../../scripts/spelling/publish.js';
 import { runImport } from '../../scripts/spelling/import.js';
+import { audioSnapshot, restoreAudio } from '../../scripts/jobs/content-job-lib.js';
 import { filesOnDisk, runRender } from '../../scripts/render-audio/render.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -103,6 +105,32 @@ const storeDir = (audioDir, revision) => spellingStoreDir(audioDir, revision);
 const storeFiles = (audioDir, revision) => filesOnDisk(storeDir(audioDir, revision));
 const storeManifestBytes = (audioDir, revision) => fs.readFileSync(path.join(storeDir(audioDir, revision), 'manifest.json'));
 
+/** Copy a published store into the course root and make that store's manifest the root manifest (the pre-upgrade shape). */
+function rootBank(audioDir, revision) {
+  const manifest = JSON.parse(storeManifestBytes(audioDir, revision));
+  for (const file of Object.keys(manifest.files ?? {})) {
+    fs.mkdirSync(path.dirname(path.join(audioDir, file)), { recursive: true });
+    fs.copyFileSync(path.join(storeDir(audioDir, revision), file), path.join(audioDir, file));
+  }
+  fs.writeFileSync(path.join(audioDir, 'manifest.json'), JSON.stringify(manifest));
+  return manifest;
+}
+
+const MIGRATIONS = path.resolve(here, '../src/db/migrations');
+
+/** A database of the pre-025 shape: spelling_runs has no pinned_cards column yet. */
+function pre025Db() {
+  const dir = fs.mkdtempSync(path.join(tmpRoot, 'migrations-'));
+  for (const name of fs.readdirSync(MIGRATIONS).filter((f) => parseInt(f, 10) < 25).sort()) {
+    fs.copyFileSync(path.join(MIGRATIONS, name), path.join(dir, name));
+  }
+  const db = new Database(':memory:');
+  db.pragma('foreign_keys = ON');
+  runMigrations(db, dir);
+  seedUsers(db);
+  return db;
+}
+
 /** Walk every prompt of a pinned round by answering from the run's pinned card text, returning the clip URLs it served. */
 async function finishPinnedRound(kid, db, runId) {
   const row = runRow(db, runId);
@@ -137,7 +165,7 @@ describe('spelling publication and serving', () => {
         };
       },
     };
-    expect(audio.preserveLegacyRuns(preMigrationDb)).toEqual(new Set());
+    expect(audio.legacyAudioFiles(preMigrationDb)).toEqual(new Set());
   });
 
   it('keeps a pinned round playable after a re-publish and after a server restart', async () => {
@@ -219,10 +247,8 @@ describe('spelling publication and serving', () => {
       target: 'de', units: [{ vocabulary: [{ id: 'v-1', target: 'Hallo' }], sentences: [], lessons: [], texts: [] }],
     }], VOICES);
     const before = loadAudio({ audioDir, contentDir: CONTENT_DIR, content: { packs: new Map() }, logger: pino({ level: 'silent' }) });
-    const preserveFiles = before.preserveLegacyRuns(db);
+    const preserveFiles = before.legacyAudioFiles(db);
     expect(legacyRootFiles.every((file) => preserveFiles.has(file))).toBe(true);
-    const legacyStore = path.join(audioDir, 'spelling', `legacy-${'a'.repeat(40)}`);
-    expect(fs.existsSync(path.join(legacyStore, 'manifest.json'))).toBe(true);
     const rendered = await runRender({ clips: courseClips, voices: VOICES, audioDir, synthesizer: tools.synthesizer,
       encode: tools.encode, modelPath: tools.modelPath, preserveFiles });
     expect(rendered.deleted).toBeGreaterThan(0);
@@ -231,7 +257,7 @@ describe('spelling publication and serving', () => {
     const secondOrphan = 'de/eeeeeeeeeeeeeeee.mp3';
     fs.writeFileSync(path.join(audioDir, secondOrphan), 'orphan');
     const afterFirstRender = loadAudio({ audioDir, contentDir: CONTENT_DIR, content: { packs: new Map() }, logger: pino({ level: 'silent' }) });
-    const repeatedPreserveFiles = afterFirstRender.preserveLegacyRuns(db);
+    const repeatedPreserveFiles = afterFirstRender.legacyAudioFiles(db);
     expect(legacyRootFiles.every((file) => repeatedPreserveFiles.has(file))).toBe(true);
     await runRender({ clips: courseClips, voices: VOICES, audioDir, synthesizer: tools.synthesizer,
       encode: tools.encode, modelPath: tools.modelPath, preserveFiles: repeatedPreserveFiles });
@@ -240,6 +266,10 @@ describe('spelling publication and serving', () => {
       expect(fs.existsSync(path.join(audioDir, file))).toBe(true);
       expect((await kid.get(`/audio/${file}`)).status).toBe(200);
     }
+    // The course manifest kept the legacy text→file lookups, so a restarted lookup still resolves the old URLs.
+    const keptManifest = JSON.parse(fs.readFileSync(path.join(audioDir, 'manifest.json'), 'utf8'));
+    expect(keptManifest.clips.de.normal.Haus).toBe(publishedManifest.clips.de.normal.Haus);
+    expect(keptManifest.clips.de.slow['Das Haus ist alt.']).toBe(publishedManifest.clips.de.slow['Das Haus ist alt.']);
 
     const restarted = makeApp(db, audioDir);
     const resumed = await login(restarted);
@@ -437,4 +467,251 @@ describe('spelling publication and serving', () => {
       expect((await kid2.get(pair.audioSlow)).status).toBe(200);
     }
   });
+  it('starts read-only with a legacy round and its audio, without writing anything into audio/', async () => {
+    const { db, audioDir } = setup('readonly-startup');
+    const imported = await importBank(BANK_A, { db, audioDir });
+    const app = makeApp(db, audioDir);
+    const kid = await login(app);
+    const started = await kid.post('/api/spelling/runs');
+    const runId = started.body.state.run.id;
+    rootBank(audioDir, imported.result.revision);
+    db.prepare('UPDATE spelling_runs SET bank_revision = ? WHERE id = ?').run(`sha1:${'c'.repeat(40)}`, runId);
+    fs.rmSync(path.join(audioDir, 'spelling'), { recursive: true, force: true });
+    fs.chmodSync(audioDir, 0o555);
+    try {
+      const restarted = makeApp(db, audioDir);
+      const resumed = await login(restarted);
+      const state = (await resumed.get(`/api/spelling/runs/${runId}`)).body;
+      expect(state.current).not.toBeNull();
+      expect((await resumed.get(state.current.word.audio)).status).toBe(200);
+      expect((await resumed.get(state.current.word.audioSlow)).status).toBe(200);
+      expect(fs.existsSync(path.join(audioDir, 'spelling'))).toBe(false);
+    } finally {
+      fs.chmodSync(audioDir, 0o755);
+    }
+  });
+
+  it('keeps a live bank that has no store playable through a course render even without an open round', async () => {
+    const { db, audioDir, tools } = setup('legacy-live-no-round');
+    const imported = await importBank(BANK_A, { db, audioDir, tools });
+    const manifest = rootBank(audioDir, imported.result.revision);
+    fs.rmSync(path.join(audioDir, 'spelling'), { recursive: true, force: true });
+    const legacyRootFiles = [manifest.clips.de.normal.Haus, manifest.clips.de.slow.Haus,
+      manifest.clips.de.normal['Das Haus ist alt.'], manifest.clips.de.slow['Das Haus ist alt.']];
+    const courseClips = clipsForPacks([{
+      target: 'de', units: [{ vocabulary: [{ id: 'v-1', target: 'Hallo' }], sentences: [], lessons: [], texts: [] }],
+    }], VOICES);
+    const before = loadAudio({ audioDir, contentDir: CONTENT_DIR, content: { packs: new Map() }, logger: pino({ level: 'silent' }) });
+    const preserveFiles = before.legacyAudioFiles(db);
+    expect(legacyRootFiles.every((file) => preserveFiles.has(file))).toBe(true);
+    await runRender({ clips: courseClips, voices: VOICES, audioDir, synthesizer: tools.synthesizer,
+      encode: tools.encode, modelPath: tools.modelPath, preserveFiles });
+
+    const app = makeApp(db, audioDir);
+    const kid = await login(app);
+    const started = await kid.post('/api/spelling/runs');
+    expect(started.status).toBe(201);
+    const prompt = started.body.state.current;
+    for (const pair of [prompt.word, prompt.sentence]) {
+      expect(pair.audio).toMatch(/^\/audio\/de\//);
+      expect((await kid.get(pair.audio)).status).toBe(200);
+      expect((await kid.get(pair.audioSlow)).status).toBe(200);
+    }
+    const restarted = makeApp(db, audioDir);
+    const resumed = await login(restarted);
+    const state = (await resumed.get(`/api/spelling/runs/${started.body.state.run.id}`)).body;
+    expect((await resumed.get(state.current.word.audio)).status).toBe(200);
+  });
+
+  it('preserves a pre-025 legacy round (no pinned_cards column) across a course render', async () => {
+    const db = pre025Db();
+    const audioDir = path.join(tmpRoot, 'pre025-round');
+    const tools = fakeTools();
+    const imported = await importBank(BANK_A, { db, audioDir, tools });
+    const manifest = rootBank(audioDir, imported.result.revision);
+    const legacyRootFiles = [manifest.clips.de.normal.Haus, manifest.clips.de.slow.Haus,
+      manifest.clips.de.normal['Das Haus ist alt.'], manifest.clips.de.slow['Das Haus ist alt.']];
+    const cards = readLiveCards(db);
+    const kidId = db.prepare("SELECT id FROM users WHERE username = 'kid1'").pluck().get();
+    const runId = db.prepare(`INSERT INTO spelling_runs (user_id, bank_revision, card_ids, started_at)
+                              VALUES (?, ?, ?, ?)`)
+      .run(kidId, `sha1:${'b'.repeat(40)}`, JSON.stringify(cards.map((c) => c.card_id)), new Date().toISOString()).lastInsertRowid;
+
+    const courseClips = clipsForPacks([{
+      target: 'de', units: [{ vocabulary: [{ id: 'v-1', target: 'Hallo' }], sentences: [], lessons: [], texts: [] }],
+    }], VOICES);
+    const before = loadAudio({ audioDir, contentDir: CONTENT_DIR, content: { packs: new Map() }, logger: pino({ level: 'silent' }) });
+    const preserveFiles = before.legacyAudioFiles(db);
+    expect(legacyRootFiles.every((file) => preserveFiles.has(file))).toBe(true);
+    await runRender({ clips: courseClips, voices: VOICES, audioDir, synthesizer: tools.synthesizer,
+      encode: tools.encode, modelPath: tools.modelPath, preserveFiles });
+    for (const file of legacyRootFiles) expect(fs.existsSync(path.join(audioDir, file))).toBe(true);
+    expect(fs.existsSync(path.join(storeDir(audioDir, imported.result.revision), 'manifest.json'))).toBe(true);
+
+    const app = makeApp(db, audioDir);
+    const kid = await login(app);
+    const state = (await kid.get(`/api/spelling/runs/${runId}`)).body;
+    expect(state.current).not.toBeNull();
+    expect((await kid.get(state.current.word.audio)).status).toBe(200);
+    db.close();
+  });
+
+  it('keeps a round opened on the upgraded version before its one-time re-import through a course render', async () => {
+    const { db, audioDir, tools } = setup('upgraded-round-no-store');
+    const imported = await importBank(BANK_A, { db, audioDir, tools });
+    const revision = imported.result.revision;
+    const manifest = rootBank(audioDir, revision);
+    // The old importer left the pointer and runs, but no immutable store yet.
+    fs.rmSync(path.join(audioDir, 'spelling'), { recursive: true, force: true });
+    const app = makeApp(db, audioDir);
+    const kid = await login(app);
+    const started = await kid.post('/api/spelling/runs');
+    const runId = started.body.state.run.id;
+    expect(db.prepare('SELECT bank_revision FROM spelling_runs WHERE id = ?').pluck().get(runId)).toBe(revision);
+
+    const courseClips = clipsForPacks([{
+      target: 'de', units: [{ vocabulary: [{ id: 'v-1', target: 'Hallo' }], sentences: [], lessons: [], texts: [] }],
+    }], VOICES);
+    const before = loadAudio({ audioDir, contentDir: CONTENT_DIR, content: { packs: new Map() }, logger: pino({ level: 'silent' }) });
+    const preserveFiles = before.legacyAudioFiles(db);
+    for (const file of [manifest.clips.de.normal.Haus, manifest.clips.de.slow['Das Haus ist alt.']]) {
+      expect(preserveFiles.has(file)).toBe(true);
+    }
+    await runRender({ clips: courseClips, voices: VOICES, audioDir, synthesizer: tools.synthesizer,
+      encode: tools.encode, modelPath: tools.modelPath, preserveFiles });
+
+    const restarted = makeApp(db, audioDir);
+    const resumed = await login(restarted);
+    const state = (await resumed.get(`/api/spelling/runs/${runId}`)).body;
+    expect(state.current).not.toBeNull();
+    for (const pair of [state.current.word, state.current.sentence]) {
+      expect(pair.audio).toMatch(/^\/audio\/de\//);
+      expect((await resumed.get(pair.audio)).status).toBe(200);
+      expect((await resumed.get(pair.audioSlow)).status).toBe(200);
+    }
+  });
+
+  it('repairs an installed store that does not cover the bank instead of trusting its manifest', async () => {
+    const { db, audioDir, tools } = setup('incomplete-store');
+    const first = await importBank(BANK_A, { db, audioDir, tools });
+    const revision = first.result.revision;
+    const manifest = JSON.parse(storeManifestBytes(audioDir, revision));
+    const missing = manifest.clips.de.normal.Haus;
+    fs.rmSync(path.join(storeDir(audioDir, revision), missing));
+    const again = await importBank(BANK_A, { db, audioDir, tools });
+    expect(again.code).toBe(0);
+    expect(again.result.revision).toBe(revision);
+    expect(fs.existsSync(path.join(storeDir(audioDir, revision), missing))).toBe(true);
+    expect(JSON.parse(storeManifestBytes(audioDir, revision)).clips.de.normal.Haus).toBe(missing);
+  });
+
+  it('rolls a failed course job back without touching a spelling store published meanwhile', async () => {
+    const { db, audioDir, tools } = setup('interleaved-rollback');
+    fs.mkdirSync(path.join(audioDir, 'de'), { recursive: true });
+    fs.writeFileSync(path.join(audioDir, 'de', 'aaaaaaaaaaaaaaaa.mp3'), 'old course clip');
+    const oldManifest = JSON.stringify({ clips: { de: { normal: { Hallo: 'de/aaaaaaaaaaaaaaaa.mp3' } } }, files: { 'de/aaaaaaaaaaaaaaaa.mp3': null } });
+    fs.writeFileSync(path.join(audioDir, 'manifest.json'), oldManifest);
+    const snap = audioSnapshot(audioDir);
+
+    // A normal import commits a new spelling store while the course job is running.
+    const published = await importBank(BANK_A, { db, audioDir, tools });
+    expect(published.code).toBe(0);
+    const revision = published.result.revision;
+    const storeManifest = storeManifestBytes(audioDir, revision);
+    const storeClips = storeFiles(audioDir, revision);
+
+    // The course render made one new clip and a new manifest; then its health check failed and it rolled back.
+    fs.writeFileSync(path.join(audioDir, 'de', 'bbbbbbbbbbbbbbbb.mp3'), 'new course clip');
+    fs.writeFileSync(path.join(audioDir, 'manifest.json'), JSON.stringify({ clips: { de: { normal: { Hallo: 'de/bbbbbbbbbbbbbbbb.mp3' } } }, files: {} }));
+    expect(restoreAudio(audioDir, snap)).toEqual({ removed: 1 });
+
+    expect(fs.readFileSync(path.join(audioDir, 'manifest.json'), 'utf8')).toBe(oldManifest);
+    expect(fs.existsSync(path.join(audioDir, 'de', 'aaaaaaaaaaaaaaaa.mp3'))).toBe(true);
+    expect(fs.existsSync(path.join(audioDir, 'de', 'bbbbbbbbbbbbbbbb.mp3'))).toBe(false);
+    // The spelling publication is untouched: its store manifest and every clip are exactly as committed.
+    expect(storeManifestBytes(audioDir, revision)).toEqual(storeManifest);
+    expect(storeFiles(audioDir, revision)).toEqual(storeClips);
+  });
+
+  it('publishes a new take when the same CSV is imported with a changed voice, keeping the old round on its old store', async () => {
+    const { db, audioDir, tools } = setup('voice-change');
+    const first = await importBank(BANK_A, { db, audioDir, tools });
+    const oldRevision = first.result.revision;
+    const oldManifest = storeManifestBytes(audioDir, oldRevision);
+    const oldFiles = storeFiles(audioDir, oldRevision);
+    const app = makeApp(db, audioDir);
+    const kid = await login(app);
+    const started = await kid.post('/api/spelling/runs');
+    const runId = started.body.state.run.id;
+    const before = (await kid.get(`/api/spelling/runs/${runId}`)).body;
+
+    const changed = await importBank(BANK_A, { db, audioDir, tools,
+      voices: { de: { ...VOICES.de, lengthScale: 1.25 } } });
+    expect(changed.code).toBe(0);
+    expect(changed.result.revision).not.toBe(oldRevision);
+    expect(changed.result.rendered).toBeGreaterThan(0);
+    expect(readBankRevision(db)).toBe(changed.result.revision);
+    expect(storeManifestBytes(audioDir, oldRevision)).toEqual(oldManifest);
+    expect(storeFiles(audioDir, oldRevision)).toEqual(oldFiles);
+    expect(fs.existsSync(path.join(storeDir(audioDir, changed.result.revision), 'manifest.json'))).toBe(true);
+
+    const after = (await kid.get(`/api/spelling/runs/${runId}`)).body;
+    expect(after.current).toEqual(before.current);
+    for (const pair of [after.current.word, after.current.sentence]) {
+      expect(pair.audio).toMatch(new RegExp(`^/audio/spelling/${oldRevision}/de/`));
+      expect((await kid.get(pair.audio)).status).toBe(200);
+      expect((await kid.get(pair.audioSlow)).status).toBe(200);
+    }
+    const kid2 = await login(app, 'kid2');
+    const fresh = await kid2.post('/api/spelling/runs');
+    expect(fresh.status).toBe(201);
+    expect(fresh.body.state.current.word.audio).toMatch(new RegExp(`^/audio/spelling/${changed.result.revision}/de/`));
+  });
+
+  it('gives two accepted CSVs that the old NUL digest aliased different revisions and stores', async () => {
+    const { db, audioDir, tools } = setup('ambiguous-revision');
+    const firstCsv = bank(['de-AT', 'Heute', 'Heute\u0000Morgen.', 'Nomen']);
+    const secondCsv = bank(['de-AT', 'Heute', 'Heute', 'Morgen.\u0000Nomen']);
+    const first = await importBank(firstCsv, { db, audioDir, tools });
+    const second = await importBank(secondCsv, { db, audioDir, tools });
+    expect(first.code).toBe(0);
+    expect(second.code).toBe(0);
+    expect(second.result.revision).not.toBe(first.result.revision);
+    expect(readBankRevision(db)).toBe(second.result.revision);
+    expect(fs.existsSync(path.join(storeDir(audioDir, first.result.revision), 'manifest.json'))).toBe(true);
+    const manifest = JSON.parse(storeManifestBytes(audioDir, second.result.revision));
+    const file = manifest.clips.de.normal.Heute;
+    expect(file).toMatch(/^de\/[0-9a-f]{16}\.mp3$/);
+    expect(fs.existsSync(path.join(storeDir(audioDir, second.result.revision), file))).toBe(true);
+    expect(readLiveCards(db)).toEqual([expect.objectContaining({ word: 'Heute', example_sentence: 'Heute', category: 'Morgen.\u0000Nomen' })]);
+  });
+
+  it('stages a present pin from the course root and rejects a missing one in dry run and for real', async () => {
+    const { db, audioDir, tools } = setup('pins');
+    const contentDir = path.join(tmpRoot, 'pins-content');
+    fs.mkdirSync(contentDir, { recursive: true });
+    const pinFile = 'de/aaaaaaaaaaaaaaaa.mp3';
+    fs.writeFileSync(path.join(contentDir, 'audio-overrides.json'), JSON.stringify({
+      pins: { de: { Haus: { normal: { file: pinFile, why: 'listeners preferred it' } } } },
+    }));
+
+    const missingDry = await importBank(BANK_A, { db, audioDir, contentDir, tools, dryRun: true });
+    expect(missingDry.code).toBe(1);
+    expect(missingDry.error.name).toBe('SpellingRenderError');
+    expect(fs.existsSync(path.join(audioDir, 'spelling'))).toBe(false);
+
+    fs.mkdirSync(path.join(audioDir, 'de'), { recursive: true });
+    fs.writeFileSync(path.join(audioDir, pinFile), 'pinned take');
+    const planned = await importBank(BANK_A, { db, audioDir, contentDir, tools, dryRun: true });
+    expect(planned.code).toBe(0);
+    expect(planned.result.clipsToRender.some((clip) => clip.file === pinFile)).toBe(false);
+    expect(fs.existsSync(path.join(audioDir, 'spelling'))).toBe(false);
+
+    const published = await importBank(BANK_A, { db, audioDir, contentDir, tools });
+    expect(published.code).toBe(0);
+    const manifest = JSON.parse(storeManifestBytes(audioDir, published.result.revision));
+    expect(manifest.clips.de.normal.Haus).toBe(pinFile);
+    expect(fs.readFileSync(path.join(storeDir(audioDir, published.result.revision), pinFile), 'utf8')).toBe('pinned take');
+  });
+
 });

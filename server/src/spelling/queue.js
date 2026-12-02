@@ -1,8 +1,8 @@
 // Pure spelling-round composition and replay. The database side is runs.js; this file has no I/O.
-// A round targets 10 cards; due reviews come first (oldest due day, then card id), new words fill the
-// remaining room up to 3 and never beyond a third of the selected cards, with a hard 12-card ceiling.
-// The 6-card floor is best effort: a round is never padded with reviews that are not due, and a pool
-// smaller than 6 yields every available card.
+// A round targets 10 cards; due reviews come first (oldest due day, then card id). When fewer than six
+// reviews are due, fresh words fill the six-card minimum (up to six); otherwise new words fill the
+// remaining room up to 3 and never beyond a third of the selected cards. The hard ceiling is 12, and
+// a pool smaller than 6 yields every available card without padding with reviews that are not due.
 
 export const ROUND_SIZE = 10;
 export const ROUND_MIN = 6;
@@ -24,10 +24,16 @@ export function selectRound({ due = [], fresh = [] } = {}) {
   const freshCards = [...fresh].sort((a, b) => cardIdOf(a).localeCompare(cardIdOf(b)));
 
   const room = Math.max(0, ROUND_SIZE - reviews.length);
-  let newCount = Math.min(NEW_MAX, freshCards.length, room);
+  let newCount;
 
-  // At most a third of the selected cards may be new. Solve for the largest count that satisfies it.
-  while (newCount > 0 && newCount * 3 > reviews.length + newCount) newCount -= 1;
+  if (reviews.length < ROUND_MIN) {
+    // Fill the minimum from fresh cards when due reviews are too few; fresh-only rounds use it too.
+    newCount = Math.min(ROUND_MIN - reviews.length, freshCards.length, ROUND_MIN);
+  } else {
+    newCount = Math.min(NEW_MAX, freshCards.length, room);
+    // At most a third of the selected cards may be new. Solve for the largest count that satisfies it.
+    while (newCount > 0 && newCount * 3 > reviews.length + newCount) newCount -= 1;
+  }
 
   const newCards = freshCards.slice(0, newCount);
   return { cards: [...reviews, ...newCards], reviewCount: reviews.length, newCount: newCards.length };

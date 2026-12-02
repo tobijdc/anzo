@@ -192,10 +192,11 @@ describe('spelling run ownership and lifecycle', () => {
     expect(progressOf(db, kid1, cardId)).toEqual({ strength: 2, due_day: TODAY });
   });
 
-  it('does not start a fresh-only round that violates the new-word quota', () => {
+  it('starts a six-card round when only fresh words are available', () => {
     const { db, kid1 } = setup();
     for (let i = 0; i < 10; i += 1) addCard(db, `Frisch${i}`);
-    expect(errorCode(() => startRun(db, kid1, { now: NOW }))).toBe('no_cards');
+    const run = startRun(db, kid1, { now: NOW });
+    expect(run.cardIds).toHaveLength(6);
     expect(db.prepare('SELECT COUNT(*) FROM spelling_progress WHERE user_id = ?').pluck().get(kid1)).toBe(0);
   });
 

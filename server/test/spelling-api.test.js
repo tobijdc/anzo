@@ -13,6 +13,7 @@ import { normalizeText } from '../src/audio/clips.js';
 import { loadAudio } from '../src/audio/manifest.js';
 import { loadContent } from '../src/content/loader.js';
 import { openMemoryDb } from '../src/db/index.js';
+import { SPELLING_ANSWER_MAX_CHARS } from '../src/limits.js';
 import { seedUsers } from '../src/lib/users.js';
 import { spellingCardId } from '../src/spelling/cards.js';
 import { buildManifest } from '../../scripts/render-audio/render.js';
@@ -479,7 +480,7 @@ describe('spelling API', () => {
       [{ promptId: '', answer: 'Haus' }, 'invalid_prompt'],
       [{ promptId: 42, answer: 'Haus' }, 'invalid_prompt'],
       [{ promptId, answer: 42 }, 'invalid_answer'],
-      [{ promptId, answer: 'x'.repeat(401) }, 'invalid_answer'],
+      [{ promptId, answer: 'x'.repeat(SPELLING_ANSWER_MAX_CHARS + 1) }, 'invalid_answer'],
       [{ promptId }, 'invalid_answer'],
     ];
     for (const [payload, error] of cases) {
@@ -492,6 +493,32 @@ describe('spelling API', () => {
     expect(broken.status).toBe(400);
     expect(broken.body).toEqual({ error: 'invalid_json' });
     expect(attemptCount(db, runId)).toBe(0);
+  });
+
+  it('accepts a correct answer padded with spaces past the old course limit', async () => {
+    const { app } = makeApp([card('Haus')]);
+    const kid = await login(app, 'kid1');
+    const started = await kid.post('/api/spelling/runs');
+    const prompt = started.body.state.current;
+    const padded = `${' '.repeat(400)}Haus${' '.repeat(400)}`;
+
+    const attempt = await kid.post(`/api/spelling/runs/${started.body.state.run.id}/attempt`)
+      .send({ promptId: prompt.promptId, answer: padded });
+    expect(attempt.status).toBe(200);
+    expect(attempt.body.attempt).toMatchObject({ correct: true, answer: 'Haus' });
+  });
+
+  it('accepts the exact answer to a bank word at the spelling limit', async () => {
+    const word = 'a'.repeat(SPELLING_ANSWER_MAX_CHARS);
+    const { app } = makeApp([{ word, exampleSentence: null }]);
+    const kid = await login(app, 'kid1');
+    const started = await kid.post('/api/spelling/runs');
+    const prompt = started.body.state.current;
+
+    const attempt = await kid.post(`/api/spelling/runs/${started.body.state.run.id}/attempt`)
+      .send({ promptId: prompt.promptId, answer: word });
+    expect(attempt.status).toBe(200);
+    expect(attempt.body.attempt).toMatchObject({ correct: true, answer: word });
   });
 
   it('never names an unanswered word in any ungraded response', async () => {

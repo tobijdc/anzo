@@ -169,7 +169,10 @@ in a round rather than the word — the delayed retry of a missed word comes bac
 same clip), so a client always sends back the `promptId` it was given and never a card id, a word or a position. An
 open run's card text is pinned at start, so later bank edits do not change its prompts or grading; the API still exposes
 only that run's clips. An answer the child typed is graded the moment it arrives, so its own response may name that word;
-each prompt occurrence is answered once, and a retry is a new prompt even when the child repeats the same wrong text.
+each prompt occurrence is answered once, and a retry is a new prompt even when the child repeats the same wrong text. A
+replayed attempt returns its stored verdict without advancing the current retry. Spelling grading trims surrounding whitespace
+and then compares exactly: case, punctuation, internal whitespace and Unicode composition all count. An answer whose trimmed
+text is longer than 5000 characters is `invalid_answer`, and the bank parser refuses a word longer than that before rendering.
 
 `stats` = `{ xp, streak, streakBest, lastActiveDate, activeToday }`. `streak` is the
 *effective* streak: 0 if the last lesson was before yesterday (Amsterdam date).

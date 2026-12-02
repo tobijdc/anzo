@@ -37,13 +37,26 @@ describe('strict spelling grading', () => {
   });
 
   it.each([
-    [' \tA\u0308pfel\t ', ' Äpfel '],
-    ['Äpfel', '\tA\u0308pfel\n'],
-  ])('trims and NFC-normalises both %j and %j', (answer, expected) => {
+    [' \tÄpfel\t ', ' Äpfel '],
+    ['Äpfel', '\tÄpfel\n'],
+  ])('trims both %j and %j', (answer, expected) => {
     expect(gradeSpelling(answer, expected)).toMatchObject({ correct: true, answer: 'Äpfel', expected: 'Äpfel' });
   });
 
-  it('returns both normalised forms even for a wrong answer', () => {
+  it.each([
+    [' Ba\u0308r ', 'Bär'], // answer: combining diaeresis; expected: the composed letter
+    ['Bär', ' Ba\u0308r '], // the other way round: neither side is normalised
+  ])('rejects the combining-accent form %j for %j', (answer, expected) => {
+    expect(gradeSpelling(answer, expected)).toMatchObject({
+      correct: false,
+      answer: answer.trim(),
+      expected: expected.trim(),
+      firstDifference: 1,
+      differences: [1, 2, 3],
+    });
+  });
+
+  it('returns both trimmed forms even for a wrong answer', () => {
     expect(gradeSpelling('  hefd ', ' Äpfel ')).toMatchObject({ correct: false, answer: 'hefd', expected: 'Äpfel' });
   });
 

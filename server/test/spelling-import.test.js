@@ -7,6 +7,7 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { openMemoryDb } from '../src/db/index.js';
+import { SPELLING_ANSWER_MAX_CHARS } from '../src/limits.js';
 import { seedUsers } from '../src/lib/users.js';
 import { spellingCardId } from '../src/spelling/cards.js';
 import { readBankRevision, readLiveCards } from '../../scripts/spelling/publish.js';
@@ -252,6 +253,26 @@ describe('spelling bank import', () => {
     expect(audioFiles(audioDir)).toEqual(beforeFiles);
     expect(tools.calls).toHaveLength(beforeCalls);
     expect(count(db, 'spelling_cards')).toBe(3);
+  });
+
+  it('refuses a word over the spelling answer limit before rendering any audio', async () => {
+    const { db, audioDir, tools } = setup('word-limit');
+    const errors = [];
+    const outcome = await importBank(csv(['de-AT', 'a'.repeat(SPELLING_ANSWER_MAX_CHARS + 1), '', 'Nomen']), {
+      db, audioDir, tools, error: (line) => errors.push(line),
+    });
+
+    expect(outcome.code).toBe(1);
+    expect(outcome.error.name).toBe('SpellingBankError');
+    expect(outcome.error.errors).toEqual([{
+      line: 2,
+      field: 'word',
+      reason: `word is longer than ${SPELLING_ANSWER_MAX_CHARS} characters; a spelling answer must fit the request body`,
+    }]);
+    expect(errors).toContain(`  line 2: word: word is longer than ${SPELLING_ANSWER_MAX_CHARS} characters; a spelling answer must fit the request body`);
+    expect(tools.calls).toHaveLength(0);
+    expect(readLiveCards(db)).toEqual([]);
+    expect(fs.existsSync(path.join(audioDir, 'manifest.json'))).toBe(false);
   });
 
   it('--dry-run reports added, updated, archived, unchanged and the clips to render without writing anything', async () => {

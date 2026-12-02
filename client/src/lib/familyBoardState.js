@@ -14,7 +14,8 @@ const metaOf = (views) => views.__meta ?? { save: 0, saving: false };
 const isCurrent = (views, view, token) => {
   if (!token) return true; // untagged calls (older tests) apply unconditionally
   const meta = metaOf(views);
-  return views[view]?.request?.id === token.id && token.save === meta.save && !meta.saving;
+  return views[view]?.request?.id === token.id
+    && (view !== 'course' || (token.save === meta.save && !meta.saving));
 };
 
 /** One view's request starts: that view shows its own loading state (its previous board is not this request's answer). */

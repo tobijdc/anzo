@@ -42,14 +42,16 @@ export default function Family() {
     requests.current[view] = token;
     setViews((v) => boardRequested(v, view, token));
     getFamily(view).then((b) => {
-      if (requests.current[view] !== token || save.current.saving || token.save !== save.current.epoch) return;
+      if (requests.current[view] !== token) return;
+      if (view === 'course' && (save.current.saving || token.save !== save.current.epoch)) return;
       setViews((v) => boardLoaded(v, view, b, token));
       if (b.goal) {
         const next = goalAfterBoard(draft.current, b.goal.target);
         if (next !== draft.current) syncGoal(next);
       }
     }).catch(() => {
-      if (requests.current[view] === token && !save.current.saving && token.save === save.current.epoch) {
+      if (requests.current[view] === token
+        && (view !== 'course' || (!save.current.saving && token.save === save.current.epoch))) {
         setViews((v) => boardFailed(v, view, token));
       }
     });

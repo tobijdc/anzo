@@ -89,6 +89,14 @@ describe('a goal save and a same-view read', () => {
     expect(boardView(views, 'course')).toEqual({ board: saved, failed: false, request: null });
   });
 
+  it('a spelling GET remains valid while a course goal save is outstanding', () => {
+    const spelling = token(1, 0);
+    let views = boardRequested(loadedCourse(), 'spelling', spelling);
+    views = boardSaving(views);
+    views = boardLoaded(views, 'spelling', spellingBoard, spelling);
+    expect(boardView(views, 'spelling')).toEqual({ board: spellingBoard, failed: false, request: spelling });
+  });
+
   it('a GET started after the save lands normally', () => {
     let views = boardSaved(boardSaving(loadedCourse()), 'course', saved);
     const fresh = token(3, 2);

@@ -168,8 +168,8 @@ word, example sentence, queue or remaining card list, only opaque clip URLs and 
 in a round rather than the word — the delayed retry of a missed word comes back under a new `promptId` (its audio is the
 same clip), so a client always sends back the `promptId` it was given and never a card id, a word or a position. An
 open run's card text is pinned at start, so later bank edits do not change its prompts or grading; the API still exposes
-only that run's clips. An answer the child typed is graded the moment it arrives, so its own response may name that word; a retry the engine
-counts as a replay of the first attempt (the same wrong text again) returns that verdict and leaves the retry current.
+only that run's clips. An answer the child typed is graded the moment it arrives, so its own response may name that word;
+each prompt occurrence is answered once, and a retry is a new prompt even when the child repeats the same wrong text.
 
 `stats` = `{ xp, streak, streakBest, lastActiveDate, activeToday }`. `streak` is the
 *effective* streak: 0 if the last lesson was before yesterday (Amsterdam date).

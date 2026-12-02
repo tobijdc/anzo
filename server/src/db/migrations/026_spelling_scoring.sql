@@ -4,7 +4,7 @@
 -- Eligible = a correct first attempt on a card that was already due at that instant. A new card, a not-yet-due card and a
 -- retry are never eligible.
 ALTER TABLE spelling_attempts ADD COLUMN eligible INTEGER NOT NULL DEFAULT 0 CHECK (eligible IN (0, 1));
--- The Amsterdam day the completion settled this attempt's points on; NULL until awarded. A replay reads these rows.
+-- The Amsterdam day this attempt's points are awarded on (the answer's day); NULL until run completion settles it.
 ALTER TABLE spelling_attempts ADD COLUMN awarded_day TEXT;
 -- 1..10 is the daily cap's slot. The unique index below makes an eleventh award for one learner and day impossible.
 -- The rank belongs to an awarded row: awarded_day and award_rank are set together or both stay NULL.

@@ -2,7 +2,8 @@
 // that asked, so a late goal save can never paint or clear the spelling view, and selecting a view asks for it again.
 import { describe, expect, it } from 'vitest';
 import {
-  boardFailed, boardLoaded, boardRequested, boardView, noBoards,
+  boardFailed, boardLoaded, boardRequested, boardSaveFailed, boardSaved, boardSaving, boardView, goalAfterBoard,
+  goalAfterSave, noBoards,
 } from '../../client/src/lib/familyBoardState.js';
 
 const courseBoard = { view: 'course', goal: { target: 500, xp: 120, reached: false }, members: [{ id: 1 }] };
@@ -57,5 +58,61 @@ describe('family board views', () => {
     views = boardFailed(views, 'spelling');
     expect(boardView(views, 'course')).toEqual({ board: courseBoard, failed: false });
     expect(boardView(views, 'spelling')).toEqual({ board: null, failed: true });
+  });
+});
+
+describe('a goal save and a same-view read', () => {
+  const token = (id, save) => ({ id, save });
+  const loadedCourse = () => {
+    const mine = token(1, 0);
+    return boardLoaded(boardRequested(noBoards(), 'course', mine), 'course', courseBoard, mine);
+  };
+  const saved = { ...courseBoard, goal: { target: 600, xp: 120, reached: false } };
+
+  it('a GET that read the old goal before the PUT cannot replace the saved board', () => {
+    const before = token(1, 0);
+    let views = boardRequested(loadedCourse(), 'course', before); // returning to Course starts this read
+    views = boardSaving(views); // the PUT is now outstanding
+    views = boardSaved(views, 'course', saved); // the PUT succeeds first
+    views = boardLoaded(views, 'course', courseBoard, before); // the old GET lands last
+    expect(boardView(views, 'course')).toEqual({ board: saved, failed: false, request: null });
+  });
+
+  it('a GET that started during the PUT cannot replace the saved board either', () => {
+    let views = boardSaving(loadedCourse());
+    const during = token(2, 1);
+    views = boardRequested(views, 'course', during); // leave and return while the PUT is out
+    views = boardLoaded(views, 'course', courseBoard, during); // it answers before the PUT: ignored
+    expect(boardView(views, 'course')).toEqual({ board: null, failed: false, request: during });
+    views = boardSaved(views, 'course', saved);
+    views = boardLoaded(views, 'course', courseBoard, during); // and its late twin cannot land after it
+    expect(boardView(views, 'course')).toEqual({ board: saved, failed: false, request: null });
+  });
+
+  it('a GET started after the save lands normally', () => {
+    let views = boardSaved(boardSaving(loadedCourse()), 'course', saved);
+    const fresh = token(3, 2);
+    views = boardLoaded(boardRequested(views, 'course', fresh), 'course', { ...saved, members: [] }, fresh);
+    expect(boardView(views, 'course')).toEqual({ board: { ...saved, members: [] }, failed: false, request: fresh });
+  });
+
+  it('a failed save lets a read land again', () => {
+    let views = boardSaving(loadedCourse());
+    const during = token(2, 1);
+    views = boardRequested(views, 'course', during);
+    views = boardSaveFailed(views);
+    views = boardLoaded(views, 'course', courseBoard, during);
+    expect(boardView(views, 'course')).toEqual({ board: courseBoard, failed: false, request: during });
+  });
+
+  it('reconciles the goal field from the saved or read target without overwriting a newer edit', () => {
+    const clean = { value: '600', edits: 1, synced: 0 };
+    expect(goalAfterSave(clean, 1, 600)).toEqual({ value: '600', edits: 1, synced: 1 });
+
+    const edited = { value: '650', edits: 2, synced: 0 };
+    expect(goalAfterSave(edited, 1, 600)).toBe(edited);
+
+    expect(goalAfterBoard({ value: '', edits: 0, synced: 0 }, 500)).toEqual({ value: '500', edits: 0, synced: 0 });
+    expect(goalAfterBoard(edited, 500)).toBe(edited);
   });
 });

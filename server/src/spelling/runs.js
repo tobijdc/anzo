@@ -2,7 +2,7 @@
 // finishing it. Selection and replay are pure in queue.js; the schedule is in progress.js.
 import { createHash } from 'node:crypto';
 import { amsterdamDate } from '../lib/gamification.js';
-import { recordSpellingDay } from '../lib/activity.js';
+import { recordSpellingAwardDays, recordSpellingDay } from '../lib/activity.js';
 import { gradeSpelling } from './grading.js';
 import { selectRound, roundQueue } from './queue.js';
 import { applyFirstAttempt } from './progress.js';
@@ -283,7 +283,8 @@ export function finishRun(db, user, runId, outcome, { now = new Date() } = {}) {
       .run(now.toISOString(), outcome, run.id, run.userId);
     if (info.changes === 0) return completionResult(db, getRun(db, user, runId));
     if (outcome === 'completed') {
-      settleRunAwards(db, run);
+      const awards = settleRunAwards(db, run);
+      recordSpellingAwardDays(db, userOf(user), awards.map((award) => award.day), now);
       recordSpellingDay(db, userOf(user), now);
     }
     return completionResult(db, getRun(db, user, runId));

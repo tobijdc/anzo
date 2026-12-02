@@ -84,7 +84,9 @@ mistakes and by accuracy statistics (`isCurrentAttempt`). The Home button shows 
 **Daily goal**: today's XP = lessons + practice + awarded spelling words of the Amsterdam day (`activity.js`, DST-safe:
 grouped in JS). Only a day that reaches its goal gets a `daily_goal_days` row, carrying the target it reached, and
 `reachedNow: true` is returned once that day (the done screen celebrates). A day practised below its goal has no row —
-its spelling round already records the practice day — so lowering the goal later lets that day's points count. Like the
+its spelling round already records the practice day — so lowering the goal later lets that day's points count. A stored
+row whose own target was never reached is not a receipt: a later lower goal can still claim that day, while a reached
+row keeps its goal and `reached_at`. Like the
 streak, goal days are never removed by a reset.
 
 **Badges** (`server/src/lib/badges.js`, ids stable): `first-lesson first-practice lessons-10/50/100` (distinct lessons done)
@@ -205,7 +207,7 @@ daily_goal_days   + spelling_only 0|1 (1 = the goal was reached by spelling poin
 Five points per awarded due word (`XP_SPELLING_DUE`), at most ten awarded words per learner per Amsterdam day across every bank and revision (`SPELLING_DAILY_CAP`).
 Completion is the only settlement point: inside one transaction that re-checks ownership, the terminal state and the empty queue, it groups the run's eligible first attempts by the Amsterdam day each answer was submitted and allocates each day's remaining slots to them in attempt order. A round spanning midnight therefore spends each day's own allowance, and the answer day decides the board week; the practice day stays the completion day.
 A replay reads the stored `awarded_day` rows, so it never awards again; the unique index on `(user_id, awarded_day, award_rank)` enforces the ten-a-day rule in SQL.
-A completed run marks its Amsterdam day as a spelling practice day even when it awards nothing; an open or early-ended run does not. That practice day is its `spelling_runs` row: a `daily_goal_days` row exists only when the day reached its goal, at the target it reached.
+A completed run marks its Amsterdam day as a spelling practice day even when it awards nothing; an open or early-ended run does not. That practice day is its `spelling_runs` row, and settlement also checks goal attainment on every Amsterdam day an award was earned, independently of the completion day (a Sunday answer settled after midnight records Sunday). A `daily_goal_days` row exists only when a day reached its goal, at the target it reached.
 Spelling points count toward the daily goal and the daily-goal week, but not toward `user_stats.xp`, the course streak, or course badges; the goal-week badge counts only `spelling_only = 0` days.
 
 019 (`019_listen_compare.sql`) created `listen_compare`, the votes of a former voice compare round; 020

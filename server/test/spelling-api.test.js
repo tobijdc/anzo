@@ -597,6 +597,44 @@ describe('spelling API', () => {
     expect(late.body).toEqual({ error: 'run_finished' });
   });
 
+  it('keeps card text pinned to an open run while new runs use the updated bank row', async () => {
+    const oldCard = card('Haus', 'Der alte Satz.');
+    const newSentence = 'Der neue Satz.';
+    const { db, app, words } = makeApp([oldCard], { rendered: [oldCard, { ...oldCard, exampleSentence: newSentence }] });
+    const kid1 = await login(app, 'kid1');
+    const kid2 = await login(app, 'kid2');
+    const started = await kid1.post('/api/spelling/runs');
+    expect(started.status).toBe(201);
+    const runId = started.body.state.run.id;
+    const firstPrompt = started.body.state.current;
+    const cardId = runCardIds(db, runId)[0];
+    const originalRevision = db.prepare('SELECT bank_revision FROM spelling_runs WHERE id = ?').pluck().get(runId);
+    db.prepare('UPDATE spelling_cards SET example_sentence = ?, category = ? WHERE card_id = ?')
+      .run(newSentence, 'Updated', cardId);
+
+    const resumed = await kid1.post('/api/spelling/runs');
+    expect(resumed.status).toBe(200);
+    expect(resumed.body.state.run.id).toBe(runId);
+    expect(resumed.body.state.current.promptId).toBe(firstPrompt.promptId);
+    expect(resumed.body.state.current.sentence).toEqual(firstPrompt.sentence);
+    expectNoAnswer(resumed.body, [oldCard, { ...oldCard, exampleSentence: newSentence }]);
+
+    const answer = await kid1.post(`/api/spelling/runs/${runId}/attempt`)
+      .send({ promptId: firstPrompt.promptId, answer: words.get(cardId) });
+    expect(answer.status).toBe(200);
+    expect(answer.body.attempt.correct).toBe(true);
+    expect((await kid1.post(`/api/spelling/runs/${runId}/complete`)).body.replayed).toBe(false);
+
+    const fresh = await kid2.post('/api/spelling/runs');
+    expect(fresh.status).toBe(201);
+    expect(fresh.body.state.current.sentence.audio).not.toBe(firstPrompt.sentence.audio);
+    expect(fresh.body.state.current.sentence.audioSlow).not.toBe(firstPrompt.sentence.audioSlow);
+    expect(db.prepare('SELECT bank_revision FROM spelling_runs WHERE id = ?').pluck().get(fresh.body.state.run.id))
+      .not.toBe(originalRevision);
+    expectNoAnswer(fresh.body, [oldCard, { ...oldCard, exampleSentence: newSentence }]);
+    expect((await kid2.get(fresh.body.state.current.sentence.audio)).status).toBe(200);
+  });
+
   it('keeps a run resumable and reports a missing pinned card without skipping it', async () => {
     const cards = [card('Haus'), card('Schule')];
     const { db, app, words } = makeApp(cards);

@@ -10,7 +10,7 @@ import { requireAuth } from '../middleware/requireAuth.js';
 import { gradeSpelling } from '../spelling/grading.js';
 import { selectRound } from '../spelling/queue.js';
 import {
-  candidatesFor, completeRun, currentBankRevision, getRun, openRun, roundState, runAttempts, SpellingError,
+  candidatesFor, completeRun, getRun, openRun, roundState, runAttempts, SpellingError,
   startRun, submitAttempt,
 } from '../spelling/runs.js';
 
@@ -105,7 +105,7 @@ function stateOf(db, audio, user, runId) {
 
 /** A graded answer, with the expected spelling and the differing characters only when it was wrong. */
 function verdictOf(state, attempts, attempt, occurrence, replayed) {
-  const card = state.cards.find((entry) => entry?.cardId === attempt.card_id);
+  const card = state.run.pinnedCards?.[attempt.card_id] ?? state.cards.find((entry) => entry?.cardId === attempt.card_id);
   const graded = card ? gradeSpelling(attempt.submitted_text, card.word) : null;
   const correct = attempt.correct === 1;
   return {
@@ -130,13 +130,12 @@ const occurrenceOf = (byCard, attempt) => byCard.get(attempt.card_id).findIndex(
  * yet (`nothing_due`), or nothing the engine would select (`no_cards`). An unfinished run is always resumable.
  */
 function bankState(db, user, now = new Date()) {
-  const revision = currentBankRevision(db);
   const live = liveCards(db);
   const { due, fresh } = live > 0 ? candidatesFor(db, user.id, now) : { due: [], fresh: [] };
   const open = openRun(db, user);
   const selectable = live > 0 && due.length + fresh.length > 0 && selectRound({ due, fresh }).cards.length > 0;
   const reason = live === 0 ? 'no_bank' : due.length + fresh.length === 0 ? 'nothing_due' : selectable ? null : 'no_cards';
-  return { revision, live, due: due.length, fresh: fresh.length, open, reason };
+  return { live, due: due.length, fresh: fresh.length, open, reason };
 }
 
 function summaryOf(state) {
@@ -176,7 +175,7 @@ export function spellingRoutes(ctx) {
     const state = bankState(db, req.user);
     const resumed = Boolean(state.open);
     if (!resumed && state.reason) return res.status(409).json({ error: state.reason });
-    const run = startRun(db, req.user, { bankRevision: state.revision });
+    const run = startRun(db, req.user);
     const created = !resumed || run.id !== state.open.id;
     return res.status(created ? 201 : 200).json({ created, state: stateOf(db, ctx.audio, req.user, run.id) });
   }));

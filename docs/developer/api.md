@@ -51,7 +51,7 @@ POST /api/practice/:id/complete {startedAt?}               { xpEarned, score, fi
 GET  /api/spelling/summary                                 learner: can this child practise spelling now? { bank: {published, words}, due (words due today),
                                                            fresh (never seen), openRun: {id, startedAt} | null, canStart, reason: null | no_bank | nothing_due |
                                                            no_cards }. Spelling is no course: it only reads the spelling bank and this learner's words; an open run
-                                                           remains resumable across bank changes and card removal
+                                                           remains resumable across bank changes and card removal, using the card text pinned when it started
 POST /api/spelling/runs                                    learner, empty body: start a round, or resume this learner's unfinished run, even across bank changes →
                                                            201 { created: true, state } | 200 { created: false, state } (a second tab converges on the same
                                                            run) | 409 no_bank / nothing_due / no_cards (only when no run is open)
@@ -160,7 +160,8 @@ Spelling answers never leave the server before they are earned: `summary`, `runs
 word, example sentence, queue or remaining card list, only opaque clip URLs and a `promptId` that names one *occurrence*
 in a round rather than the word — the delayed retry of a missed word comes back under a new `promptId` (its audio is the
 same clip), so a client always sends back the `promptId` it was given and never a card id, a word or a position. An
-answer the child typed is graded the moment it arrives, so its own response may name that word; a retry the engine
+open run's card text is pinned at start, so later bank edits do not change its prompts or grading; the API still exposes
+only that run's clips. An answer the child typed is graded the moment it arrives, so its own response may name that word; a retry the engine
 counts as a replay of the first attempt (the same wrong text again) returns that verdict and leaves the retry current.
 
 `stats` = `{ xp, streak, streakBest, lastActiveDate, activeToday }`. `streak` is the

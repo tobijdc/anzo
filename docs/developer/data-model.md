@@ -172,11 +172,16 @@ spelling_cards     id INTEGER PK (the revision row), card_id (spellingCardId(loc
 spelling_progress  (user_id, card_id) PK, strength 0..5, due_day 'YYYY-MM-DD' (Amsterdam, dueDay()), created_at, updated_at;
                    index (user_id, due_day)
 spelling_runs      id, user_id, bank_revision? / card_ids? (at least one: the bank revision or JSON card set the run is pinned
-                   to), started_at, finished_at?, outcome completed|ended_early? (NULL while open); open-run index (user_id)
-                   WHERE finished_at IS NULL
+                   to), started_at, finished_at?, outcome completed|ended_early? (NULL while open), pinned_cards? (JSON snapshot
+                   of the card text used by this run); open-run index (user_id) WHERE finished_at IS NULL
 spelling_attempts  id, run_id, user_id, card_id, first_attempt 0|1, submitted_text, correct 0|1, submitted_at; index
                    (run_id); a partial unique index on (run_id, card_id) WHERE first_attempt = 1
 ```
+
+025 (`025_spelling_run_cards.sql`): `spelling_runs.pinned_cards` stores each newly opened run's selected card text (word,
+locale, example sentence and category) as JSON. Prompts and grading use this snapshot so an in-place bank edit cannot
+change an open round; the live or archived card row must still exist. Existing runs with NULL `pinned_cards` retain the
+legacy live-then-archived row lookup.
 
 A spelling round selects due reviews first, ordered by oldest due day and then card id. It targets 10 cards (hard ceiling 12), with a best-effort six-card floor. With no reviews due, up to six fresh cards may be served; when reviews are due, fresh cards are capped at three and at one third of the selected round. The six-card floor is never reached by exceeding that third cap, so a round with reviews may be shorter than six, and it is never padded by adding reviews that are not due. A pool smaller than six is served whole, and no available cards returns `no_cards`. The selection and retry order are implemented in `server/src/spelling/queue.js`.
 

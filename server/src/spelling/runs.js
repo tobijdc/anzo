@@ -50,19 +50,25 @@ function runFromRow(row) {
     userId: row.user_id,
     bankRevision: row.bank_revision,
     cardIds: row.card_ids ? JSON.parse(row.card_ids) : [],
+    pinnedCards: row.pinned_cards ? JSON.parse(row.pinned_cards) : null,
     startedAt: row.started_at,
     finishedAt: row.finished_at,
     outcome: row.outcome,
   };
 }
 
-function cardsFor(db, cardIds) {
+function cardsFor(db, cardIds, pinnedCards = null) {
   const statement = db.prepare(`SELECT id, card_id, locale, word, example_sentence, category, archived
                                 FROM spelling_cards WHERE card_id = ?
                                 ORDER BY archived, id DESC LIMIT 1`);
   return cardIds.map((cardId) => {
     const row = statement.get(cardId);
-    return row && {
+    if (!row) return undefined;
+    if (pinnedCards !== null) {
+      if (!Object.hasOwn(pinnedCards, cardId)) return undefined;
+      return { rowId: row.id, ...pinnedCards[cardId], archived: row.archived === 1 };
+    }
+    return {
       rowId: row.id,
       cardId: row.card_id,
       locale: row.locale,
@@ -98,20 +104,28 @@ export function getRun(db, user, runId) {
  * Start a spelling round. The learner's open run is resumed; otherwise a new run is pinned to the
  * current bank revision and its selected cards. With no available cards, SpellingError no_cards is raised.
  */
-export function startRun(db, user, { now = new Date(), bankRevision } = {}) {
+export function startRun(db, user, { now = new Date() } = {}) {
   const userId = userIdOf(user);
-  const open = openRun(db, userOf(user));
-  if (open) return { ...open, cards: cardsFor(db, open.cardIds) };
-  const revision = bankRevision ?? currentBankRevision(db);
+  return db.transaction(() => {
+    const open = openRun(db, userOf(user));
+    if (open) return { ...open, cards: cardsFor(db, open.cardIds, open.pinnedCards) };
 
-  const selected = selectRound(candidatesFor(db, userId, now)).cards;
-  if (selected.length === 0) throw new SpellingError('no_cards', 409);
-  const cardIds = selected.map((card) => card.cardId);
-  const startedAt = now.toISOString();
-  const info = db.prepare(`INSERT INTO spelling_runs (user_id, bank_revision, card_ids, started_at)
-                           VALUES (?, ?, ?, ?)`).run(userId, revision, JSON.stringify(cardIds), startedAt);
-  const run = getRun(db, userOf(user), info.lastInsertRowid);
-  return { ...run, cards: cardsFor(db, run.cardIds) };
+    const revision = currentBankRevision(db);
+    const selected = selectRound(candidatesFor(db, userId, now)).cards;
+    if (selected.length === 0) throw new SpellingError('no_cards', 409);
+    const cardIds = selected.map((card) => card.cardId);
+    const cards = cardsFor(db, cardIds);
+    if (cards.some((card) => !card)) throw new SpellingError('card_not_found', 409);
+    const pinnedCards = Object.fromEntries(cards.map(({ cardId, locale, word, exampleSentence, category }) =>
+      [cardId, { cardId, locale, word, exampleSentence, category }]));
+    const startedAt = now.toISOString();
+    const info = db.prepare(`INSERT INTO spelling_runs (user_id, bank_revision, card_ids, pinned_cards, started_at)
+                             VALUES (?, ?, ?, ?, ?)`).run(
+      userId, revision, JSON.stringify(cardIds), JSON.stringify(pinnedCards), startedAt,
+    );
+    const run = getRun(db, userOf(user), info.lastInsertRowid);
+    return { ...run, cards: cardsFor(db, run.cardIds, run.pinnedCards) };
+  }).immediate();
 }
 
 /** The stored attempts and the cards still to come, in presentation order. */
@@ -119,7 +133,7 @@ export function roundState(db, user, runId) {
   const run = getRun(db, user, runId);
   const attempts = runAttempts(db, run);
   const queue = roundQueue(run.cardIds, attempts);
-  return { run, queue, current: queue[0] ?? null, cards: cardsFor(db, run.cardIds) };
+  return { run, queue, current: queue[0] ?? null, cards: cardsFor(db, run.cardIds, run.pinnedCards) };
 }
 
 function attemptResult(db, run, attempt, replayed) {
@@ -139,7 +153,13 @@ function attemptResult(db, run, attempt, replayed) {
   };
 }
 
-function expectedWord(db, cardId) {
+function expectedWord(db, run, cardId) {
+  if (run.pinnedCards !== null) {
+    const exists = db.prepare('SELECT 1 FROM spelling_cards WHERE card_id = ? LIMIT 1').get(cardId);
+    const card = run.pinnedCards[cardId];
+    if (!exists || !card) throw new SpellingError('card_not_found', 409);
+    return card.word;
+  }
   const word = db.prepare(`SELECT word FROM spelling_cards WHERE card_id = ?
                            ORDER BY archived, id DESC LIMIT 1`).pluck().get(cardId);
   if (word === undefined) throw new SpellingError('card_not_found', 409);
@@ -157,7 +177,7 @@ function submitInRun(db, run, { cardId, answer, now }) {
   if (first) {
     if (first.correct === 1) return attemptResult(db, run, first, true);
 
-    const word = expectedWord(db, cardId);
+    const word = expectedWord(db, run, cardId);
     const graded = gradeSpelling(answer, word);
     // The same wrong text as the first attempt is a replay, not a second answer: harmless, and no retry is consumed.
     if (graded.answer === first.submitted_text) return attemptResult(db, run, first, true);
@@ -175,7 +195,7 @@ function submitInRun(db, run, { cardId, answer, now }) {
 
   if (roundQueue(run.cardIds, runAttempts(db, run))[0] !== cardId) throw new SpellingError('card_not_next', 409);
 
-  const graded = gradeSpelling(answer, expectedWord(db, cardId));
+  const graded = gradeSpelling(answer, expectedWord(db, run, cardId));
   let info;
   try {
     info = db.prepare(`INSERT INTO spelling_attempts

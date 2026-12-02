@@ -33,9 +33,9 @@ publicPack(): audio/audioSlow/wordAudio URLs   ·   /audio static (immutable, ra
   2–3 workers beside anything else; a sentence takes ≈ 2–3 s per process, a short clip ≈ 0.3 s. `--force` re-renders all but
   pinned clips (needed only after changing `synth.py` itself: volume −1 dBFS, 5 ms fades, 30/60 ms padding).
 - **Spelling banks**: place CSV files in optional `content/spelling/`. Each must have the exact header
-  `language,word,example_sentence,category`; only `example_sentence` may be empty, each language/word pair must be unique, and a
-  word may be at most 5000 characters (the longest spelling answer that fits the request body). The renderer currently accepts
-  the `de-AT` locale and stores its clips under track `de`; a matching voice entry in
+  `language,word,example_sentence,category`; only `example_sentence` may be empty, and each language/word pair must be unique.
+  The answer-length limit is documented in the [spelling API reference](api.md). The renderer currently accepts the `de-AT`
+  locale and stores its clips under track `de`; a matching voice entry in
   `content/voices.json` is required. Word and example-sentence clips are rendered at normal and slow speeds. See
   `server/src/spelling/bank.js` for the CSV parser's precise validation rules.
   `npm run spelling:import -- content/spelling/de-at.csv` (add `--dry-run` to see what would change) validates the file,

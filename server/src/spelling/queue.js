@@ -1,15 +1,13 @@
 // Pure spelling-round composition and replay. The database side is runs.js; this file has no I/O.
 // A round targets 10 cards; due reviews come first (oldest due day, then card id), new words fill the
 // remaining room up to 3 and never beyond a third of the selected cards, with a hard 12-card ceiling.
-// A profile with nothing due may take up to 6 new words (the third rule only constrains rounds with
-// reviews), so a fresh profile starts at once. The 6-card floor is best effort: a round is never padded
-// with reviews that are not due, and a pool smaller than 6 yields every available card.
+// The 6-card floor is best effort: a round is never padded with reviews that are not due, and a pool
+// smaller than 6 yields every available card.
 
 export const ROUND_SIZE = 10;
 export const ROUND_MIN = 6;
 export const ROUND_MAX = 12;
 export const NEW_MAX = 3;
-export const NEW_MAX_NO_REVIEWS = 6;
 export const RETRY_GAP = 5;
 
 const cardIdOf = (entry) => entry.cardId ?? entry.card_id;
@@ -26,14 +24,10 @@ export function selectRound({ due = [], fresh = [] } = {}) {
   const freshCards = [...fresh].sort((a, b) => cardIdOf(a).localeCompare(cardIdOf(b)));
 
   const room = Math.max(0, ROUND_SIZE - reviews.length);
-  const newMax = reviews.length === 0 ? NEW_MAX_NO_REVIEWS : NEW_MAX;
-  let newCount = Math.min(newMax, freshCards.length, room);
+  let newCount = Math.min(NEW_MAX, freshCards.length, room);
 
   // At most a third of the selected cards may be new. Solve for the largest count that satisfies it.
-  if (reviews.length > 0) {
-    while (newCount > 1 && newCount * 3 > reviews.length + newCount) newCount -= 1;
-    if (newCount === 0 && freshCards.length > 0 && room > 0) newCount = 1;
-  }
+  while (newCount > 0 && newCount * 3 > reviews.length + newCount) newCount -= 1;
 
   const newCards = freshCards.slice(0, newCount);
   return { cards: [...reviews, ...newCards], reviewCount: reviews.length, newCount: newCards.length };

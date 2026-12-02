@@ -14,20 +14,20 @@ describe('spelling round selection', () => {
     expect(ids(picked.cards)).toEqual(reviews.slice(0, 12).map((card) => card.cardId));
   });
 
-  it('a new-only queue takes up to six new words and no due words', () => {
+  it('does not exceed the one-third quota when no reviews are due', () => {
     const picked = selectRound({
       due: [],
       fresh: ['n7', 'n4', 'n2', 'n1', 'n3', 'n0', 'n6', 'n5'].map(fresh),
     });
     expect(picked.reviewCount).toBe(0);
-    expect(picked.newCount).toBe(6);
-    expect(ids(picked.cards)).toEqual(['n0', 'n1', 'n2', 'n3', 'n4', 'n5']);
+    expect(picked.newCount).toBe(0);
+    expect(ids(picked.cards)).toEqual([]);
   });
 
-  it('a new-only queue smaller than six takes every available card', () => {
+  it('does not use a sub-six pool to bypass the one-third quota', () => {
     const picked = selectRound({ due: [], fresh: ['n3', 'n1', 'n2', 'n0'].map(fresh) });
-    expect(picked.newCount).toBe(4);
-    expect(ids(picked.cards)).toEqual(['n0', 'n1', 'n2', 'n3']);
+    expect(picked.newCount).toBe(0);
+    expect(ids(picked.cards)).toEqual([]);
   });
 
   it('puts every due review before the new words in a mixed queue', () => {
@@ -59,10 +59,10 @@ describe('spelling round selection', () => {
     expect(picked.newCount * 3).toBeLessThanOrEqual(picked.cards.length);
   });
 
-  it('uses one new word with one due review, rather than padding to the six-card floor', () => {
+  it('does not exceed the one-third quota with one due review', () => {
     const picked = selectRound({ due: [due('r', '2026-09-01')], fresh: ['a', 'b', 'c', 'd'].map(fresh) });
-    expect(picked.newCount).toBe(1);
-    expect(ids(picked.cards)).toEqual(['r', 'a']);
+    expect(picked.newCount).toBe(0);
+    expect(ids(picked.cards)).toEqual(['r']);
   });
 
   it('serves every available card when the mixed pool is smaller than six', () => {
@@ -87,9 +87,9 @@ describe('spelling round selection', () => {
     expect(ten.cards).toHaveLength(10);
   });
 
-  it('stops when nothing is due and the new quota is used, without padding with future reviews', () => {
+  it('stops when nothing is due, without padding with future reviews', () => {
     const picked = selectRound({ due: [], fresh: Array.from({ length: 10 }, (_, i) => fresh(`n${i}`)) });
-    expect(picked.cards).toHaveLength(6);
+    expect(picked.cards).toHaveLength(0);
     expect(selectRound({ due: [], fresh: [] }).cards).toEqual([]);
   });
 });

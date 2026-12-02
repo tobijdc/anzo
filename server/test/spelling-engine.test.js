@@ -192,17 +192,11 @@ describe('spelling run ownership and lifecycle', () => {
     expect(progressOf(db, kid1, cardId)).toEqual({ strength: 2, due_day: TODAY });
   });
 
-  it('starts a legal six-card round on a brand-new profile with a ten-word bank', () => {
+  it('does not start a fresh-only round that violates the new-word quota', () => {
     const { db, kid1 } = setup();
     for (let i = 0; i < 10; i += 1) addCard(db, `Frisch${i}`);
-    const run = startRun(db, kid1, { now: NOW });
-    expect(run.cardIds).toHaveLength(6);
-    expect(new Set(run.cardIds).size).toBe(6);
-    expect(run.cardIds.every((cardId) => run.cards.some((card) => card.cardId === cardId))).toBe(true);
+    expect(errorCode(() => startRun(db, kid1, { now: NOW }))).toBe('no_cards');
     expect(db.prepare('SELECT COUNT(*) FROM spelling_progress WHERE user_id = ?').pluck().get(kid1)).toBe(0);
-    const state = roundState(db, kid1, run.id);
-    expect(state.queue).toEqual(run.cardIds);
-    expect(state.current).toBe(run.cardIds[0]);
   });
 
   it('resumes an open run for the same bank and starts a new one when the bank changed', () => {

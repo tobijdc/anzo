@@ -179,6 +179,34 @@ describe('spelling publication and serving', () => {
     }
   });
 
+  it('preserves a pre-upgrade open round across a course render and restart', async () => {
+    const { db, audioDir, tools } = setup('legacy-round');
+    await importBank(BANK_A, { db, audioDir, tools });
+    const app = makeApp(db, audioDir);
+    const kid = await login(app);
+    const started = await kid.post('/api/spelling/runs');
+    const runId = started.body.state.run.id;
+    db.prepare('UPDATE spelling_runs SET bank_revision = ? WHERE id = ?').run(`sha1:${'a'.repeat(40)}`, runId);
+
+    const courseClips = clipsForPacks([{
+      target: 'de', units: [{ vocabulary: [{ id: 'v-1', target: 'Hallo' }], sentences: [], lessons: [], texts: [] }],
+    }], VOICES);
+    await runRender({ clips: courseClips, voices: VOICES, audioDir, synthesizer: tools.synthesizer,
+      encode: tools.encode, modelPath: tools.modelPath });
+
+    const restarted = makeApp(db, audioDir);
+    const resumed = await login(restarted);
+    const state = (await resumed.get(`/api/spelling/runs/${runId}`)).body;
+    expect(state.current).not.toBeNull();
+    expect((await resumed.get(state.current.word.audio)).status).toBe(200);
+    expect((await resumed.get(state.current.word.audioSlow)).status).toBe(200);
+    const served = await finishPinnedRound(resumed, db, runId);
+    for (const pair of served) {
+      expect((await resumed.get(pair.audio)).status).toBe(200);
+      expect((await resumed.get(pair.audioSlow)).status).toBe(200);
+    }
+  });
+
   it('lets an open round finish after its word is removed from the bank', async () => {
     const { db, audioDir } = setup('removed-word');
     await importBank(BANK_A, { db, audioDir });

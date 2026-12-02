@@ -28,7 +28,7 @@ export default function Family() {
   // A request is tagged with the save epoch it started in: a Course GET that read the old goal before or during a
   // goal PUT must not replace the board that PUT accepted. The draft counts edits, so a saved or loaded target never
   // overwrites a newer thing the admin typed.
-  const requests = useRef(0);
+  const requests = useRef({});
   const save = useRef({ epoch: 0, saving: false });
   const draft = useRef({ value: '', edits: 0, synced: 0 });
 
@@ -38,17 +38,18 @@ export default function Family() {
   }, []);
 
   const load = useCallback(() => {
-    const token = { id: (requests.current += 1), save: save.current.epoch };
+    const token = { id: (requests.current[view]?.id ?? 0) + 1, save: save.current.epoch };
+    requests.current[view] = token;
     setViews((v) => boardRequested(v, view, token));
     getFamily(view).then((b) => {
-      if (save.current.saving || token.save !== save.current.epoch) return;
+      if (requests.current[view] !== token || save.current.saving || token.save !== save.current.epoch) return;
       setViews((v) => boardLoaded(v, view, b, token));
       if (b.goal) {
         const next = goalAfterBoard(draft.current, b.goal.target);
         if (next !== draft.current) syncGoal(next);
       }
     }).catch(() => {
-      if (!save.current.saving && token.save === save.current.epoch) {
+      if (requests.current[view] === token && !save.current.saving && token.save === save.current.epoch) {
         setViews((v) => boardFailed(v, view, token));
       }
     });
@@ -59,16 +60,19 @@ export default function Family() {
     e.preventDefault();
     setMessage(null);
     const submittedEdits = draft.current.edits;
-    save.current = { epoch: save.current.epoch + 1, saving: true };
+    const saveEpoch = save.current.epoch + 1;
+    save.current = { epoch: saveEpoch, saving: true };
     setViews((v) => boardSaving(v));
     try {
       const next = await setFamilyGoal(Number(goal));
-      save.current = { epoch: save.current.epoch + 1, saving: false };
+      if (save.current.epoch !== saveEpoch) return;
+      save.current = { epoch: saveEpoch + 1, saving: false };
       setViews((v) => boardSaved(v, 'course', next));
       const reconciled = goalAfterSave(draft.current, submittedEdits, next.goal.target);
       if (reconciled !== draft.current) syncGoal(reconciled);
       setMessage({ ok: true, text: t('family.saved') });
     } catch {
+      if (save.current.epoch !== saveEpoch) return;
       save.current = { ...save.current, saving: false };
       setViews((v) => boardSaveFailed(v));
       setMessage({ ok: false, text: t('family.invalidGoal') });

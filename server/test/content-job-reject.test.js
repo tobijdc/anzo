@@ -9,12 +9,13 @@ import { scratchSuite } from './content-job-scratch.js';
 import { ms } from './slow.js';
 
 const S = scratchSuite('anzo-job-rej-');
+const clipsSkip = S.clipsSkip;
 // The trace step needs the derived French word list (from the reference files, not in the repository): without it the trace
 // is skipped by design, so a fresh clone cannot reject an off-level word (docs/developer/content.md → "Reference files").
 const WORDLIST_FR = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../content/reference/extracted/wordlist-fr.json');
 const { git, env, request, nativeFix, unitText, expectClean, reloads, setReload } = S;
 
-describe('content job: rejections and rollback on a scratch repository', { timeout: ms(180_000) }, () => {
+describe.skipIf(Boolean(clipsSkip))(`content job: rejections and rollback on a scratch repository${clipsSkip ? ` — skipped: ${clipsSkip}` : ''}`, { timeout: ms(180_000) }, () => {
 
   it.skipIf(!fs.existsSync(WORDLIST_FR))('a word outside the level is rejected ("… isn\'t on the A2 word list") and nothing stays behind', async () => {
     const head = git('rev-parse', 'HEAD');

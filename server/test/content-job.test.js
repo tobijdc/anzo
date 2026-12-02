@@ -2,7 +2,7 @@
 // The pure parts run on strings; processRequest runs for real on a scratch clone of the repository (scratch.js,
 // content-job-scratch.js) with a fake reload command (writes the service's status file) and a fake /api/health. Audio-rendering
 // runs are in the end-to-end integration (npm run test:content-job): here no change needs a new clip, so Piper never starts
-// (the suite stops at once when clips are missing). The scratch tests are split over three files (also content-job-reject and
+// (the scratch suite skips loudly when clips are missing). The scratch tests are split over three files (also content-job-reject and
 // content-job-hide) so they run on three workers.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -99,9 +99,10 @@ describe('content job: helpers', () => {
 
 // ---- processRequest on a scratch clone ----------------------------------------------------------------------------
 const S = scratchSuite('anzo-job-');
+const clipsSkip = S.clipsSkip;
 const { git, env, request, nativeFix, unitText, expectClean, reloads, setReload } = S;
 
-describe('content job: processRequest on a scratch repository (fix, undo, malformed, interrupted, dirty)', { timeout: ms(180_000) }, () => {
+describe.skipIf(Boolean(clipsSkip))(`content job: processRequest on a scratch repository (fix, undo, malformed, interrupted, dirty)${clipsSkip ? ` — skipped: ${clipsSkip}` : ''}`, { timeout: ms(180_000) }, () => {
   let applied;
 
   it('a Dutch-meaning fix: YAML, packs, commit by the admin, reload, health, integrity — no recording made', async () => {

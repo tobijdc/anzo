@@ -13,7 +13,6 @@ import { normalizeText } from '../src/audio/clips.js';
 import { loadAudio } from '../src/audio/manifest.js';
 import { loadContent } from '../src/content/loader.js';
 import { openMemoryDb } from '../src/db/index.js';
-import { SPELLING_ANSWER_MAX_CHARS } from '../src/limits.js';
 import { seedUsers } from '../src/lib/users.js';
 import { spellingCardId } from '../src/spelling/cards.js';
 import { buildManifest } from '../../scripts/render-audio/render.js';
@@ -480,7 +479,7 @@ describe('spelling API', () => {
       [{ promptId: '', answer: 'Haus' }, 'invalid_prompt'],
       [{ promptId: 42, answer: 'Haus' }, 'invalid_prompt'],
       [{ promptId, answer: 42 }, 'invalid_answer'],
-      [{ promptId, answer: 'x'.repeat(SPELLING_ANSWER_MAX_CHARS + 1) }, 'invalid_answer'],
+      [{ promptId, answer: 'x'.repeat(5001) }, 'invalid_answer'],
       [{ promptId }, 'invalid_answer'],
     ];
     for (const [payload, error] of cases) {
@@ -509,7 +508,7 @@ describe('spelling API', () => {
   });
 
   it('accepts the exact answer to a bank word at the spelling limit', async () => {
-    const word = 'a'.repeat(SPELLING_ANSWER_MAX_CHARS);
+    const word = 'a'.repeat(5000);
     const { app } = makeApp([{ word, exampleSentence: null }]);
     const kid = await login(app, 'kid1');
     const started = await kid.post('/api/spelling/runs');

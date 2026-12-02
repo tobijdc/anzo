@@ -1,6 +1,5 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { SPELLING_ANSWER_MAX_CHARS } from '../src/limits.js';
 import { parseSpellingBank } from '../src/spelling/bank.js';
 
 const read = (name) => readFileSync(new URL(`fixtures/spelling/${name}`, import.meta.url), 'utf8');
@@ -184,7 +183,7 @@ describe('spelling word bank', () => {
   });
 
   it('accepts a word exactly at the spelling answer limit and rejects one character more', () => {
-    const longest = 'a'.repeat(SPELLING_ANSWER_MAX_CHARS);
+    const longest = 'a'.repeat(5000);
     expect(parseSpellingBank(`${HEADER}de-AT,${longest},,Nomen\n`, LOCALES)).toEqual({
       ok: true,
       errors: [],
@@ -196,7 +195,7 @@ describe('spelling word bank', () => {
       errors: [{
         line: 2,
         field: 'word',
-        reason: `word is longer than ${SPELLING_ANSWER_MAX_CHARS} characters; a spelling answer must fit the request body`,
+        reason: 'word is longer than 5000 characters; a spelling answer must fit the request body',
       }],
     });
   });

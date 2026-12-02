@@ -145,9 +145,25 @@ describe('spelling runs and scheduling', () => {
     expect(second.attemptId).not.toBe(first.attemptId);
 
     const third = submitAttempt(db, kid1, { runId: run.id, cardId, answer: targetWord, now: new Date('2026-09-29T10:02:00Z') });
-    expect(third).toMatchObject({ firstAttempt: false, correct: true, replayed: true, strength: null, dueDay: null, queue: second.queue });
+    expect(third).toMatchObject({ firstAttempt: false, correct: true, replayed: true, strength: 1, dueDay: TOMORROW, queue: second.queue });
     expect(attemptCount(db, run.id)).toBe(7);
     expect(progressOf(db, kid1, cardId)).toEqual({ strength: 1, due_day: TOMORROW });
+  });
+
+  it('replaying an earlier attempt preserves its schedule after another run updates progress', () => {
+    const { db, kid1 } = setup();
+    const cardId = addDueCard(db, kid1, 'Wolke', { strength: 2, dueDay: TODAY });
+    const firstRun = startRun(db, kid1, { now: NOW });
+    addCard(db, 'Regen'); // A bank revision permits a second open run while Wolke is still due.
+    const secondRun = startRun(db, kid1, { now: NOW });
+
+    const first = submitAttempt(db, kid1, { runId: firstRun.id, cardId, answer: 'Wolke', now: NOW });
+    const later = submitAttempt(db, kid1, { runId: secondRun.id, cardId, answer: 'Wolke', now: NOW });
+    const replay = submitAttempt(db, kid1, { runId: firstRun.id, cardId, answer: 'Wolke', now: NOW });
+
+    expect(first).toMatchObject({ strength: 3, dueDay: '2026-10-06' });
+    expect(later).toMatchObject({ strength: 4, dueDay: '2026-10-13' });
+    expect(replay).toMatchObject({ replayed: true, strength: 3, dueDay: '2026-10-06' });
   });
 
   it('a replayed submission returns the stored result and schedules nothing twice', () => {
@@ -161,7 +177,7 @@ describe('spelling runs and scheduling', () => {
     const replay = submitAttempt(db, kid1, { runId: run.id, cardId, answer: `${targetWord}x`, now: new Date('2026-09-29T10:01:00Z') });
     expect(replay).toMatchObject({
       firstAttempt: true, correct: false, answer: first.answer, replayed: true,
-      strength: null, dueDay: null, queue: first.queue,
+      strength: 1, dueDay: TOMORROW, queue: first.queue,
     });
     expect(attemptCount(db, run.id)).toBe(1);
     expect(progressOf(db, kid1, cardId)).toEqual({ strength: 1, due_day: TOMORROW });
@@ -177,7 +193,7 @@ describe('spelling runs and scheduling', () => {
     const retryReplay = submitAttempt(db, kid1, { runId: run.id, cardId, answer: targetWord, now: new Date('2026-09-29T10:03:00Z') });
     expect(retryReplay).toMatchObject({
       firstAttempt: false, correct: true, answer: retry.answer, replayed: true,
-      strength: null, dueDay: null, queue: retry.queue,
+      strength: 1, dueDay: TOMORROW, queue: retry.queue,
     });
     expect(attemptCount(db, run.id)).toBe(7);
     expect(progressOf(db, kid1, cardId)).toEqual({ strength: 1, due_day: TOMORROW });

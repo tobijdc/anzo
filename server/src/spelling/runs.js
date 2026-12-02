@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { amsterdamDate } from '../lib/gamification.js';
 import { gradeSpelling } from './grading.js';
 import { selectRound, roundQueue } from './queue.js';
-import { applyFirstAttempt, readProgress } from './progress.js';
+import { applyFirstAttempt } from './progress.js';
 
 export class SpellingError extends Error {
   constructor(code, status = 400) {
@@ -115,7 +115,6 @@ export function roundState(db, user, runId) {
 }
 
 function attemptResult(db, run, attempt, replayed) {
-  const progress = replayed ? null : readProgress(db, run.userId, attempt.card_id);
   const attempts = db.prepare('SELECT * FROM spelling_attempts WHERE run_id = ? AND user_id = ? ORDER BY id')
     .all(run.id, run.userId);
   return {
@@ -127,8 +126,8 @@ function attemptResult(db, run, attempt, replayed) {
     answer: attempt.submitted_text,
     submittedAt: attempt.submitted_at,
     replayed,
-    strength: progress?.strength ?? null,
-    dueDay: progress?.dueDay ?? null,
+    strength: attempt.schedule_strength ?? null,
+    dueDay: attempt.schedule_due_day ?? null,
     queue: roundQueue(run.cardIds, attempts),
   };
 }
@@ -160,9 +159,11 @@ function submitInRun(db, run, { cardId, answer, now }) {
       .all(run.id, run.userId);
     if (roundQueue(run.cardIds, allAttempts)[0] !== cardId) throw new SpellingError('card_not_next', 409);
     const info = db.prepare(`INSERT INTO spelling_attempts
-                             (run_id, user_id, card_id, first_attempt, submitted_text, correct, submitted_at)
-                             VALUES (?, ?, ?, 0, ?, ?, ?)`)
-      .run(run.id, run.userId, cardId, graded.answer, graded.correct ? 1 : 0, now.toISOString());
+                             (run_id, user_id, card_id, first_attempt, submitted_text, correct, submitted_at,
+                              schedule_strength, schedule_due_day)
+                             VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?)`)
+      .run(run.id, run.userId, cardId, graded.answer, graded.correct ? 1 : 0, now.toISOString(),
+        first.schedule_strength, first.schedule_due_day);
     const stored = db.prepare('SELECT * FROM spelling_attempts WHERE id = ?').get(info.lastInsertRowid);
     return attemptResult(db, run, stored, false);
   }
@@ -185,7 +186,9 @@ function submitInRun(db, run, { cardId, answer, now }) {
                                WHERE run_id = ? AND user_id = ? AND card_id = ? AND first_attempt = 1`).get(run.id, run.userId, cardId);
     return attemptResult(db, run, stored, true);
   }
-  applyFirstAttempt(db, { userId: run.userId, cardId, correct: graded.correct, now });
+  const schedule = applyFirstAttempt(db, { userId: run.userId, cardId, correct: graded.correct, now });
+  db.prepare('UPDATE spelling_attempts SET schedule_strength = ?, schedule_due_day = ? WHERE id = ?')
+    .run(schedule.strength, schedule.dueDay, info.lastInsertRowid);
   const stored = db.prepare('SELECT * FROM spelling_attempts WHERE id = ?').get(info.lastInsertRowid);
   return attemptResult(db, run, stored, false);
 }

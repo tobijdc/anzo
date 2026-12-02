@@ -1,8 +1,6 @@
 // Pure spelling-round composition and replay. The database side is runs.js; this file has no I/O.
-// A round targets 10 cards; due reviews come first (oldest due day, then card id). When fewer than six
-// reviews are due, fresh words fill the six-card minimum (up to six); otherwise new words fill the
-// remaining room up to 3 and never beyond a third of the selected cards. The hard ceiling is 12, and
-// a pool smaller than 6 yields every available card without padding with reviews that are not due.
+// Round-selection policy and its current edge cases are documented in docs/developer/data-model.md.
+// A round targets 10 cards, reviews first; see that owner for new-word limits and the six-card floor.
 
 export const ROUND_SIZE = 10;
 export const ROUND_MIN = 6;

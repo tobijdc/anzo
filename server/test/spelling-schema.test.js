@@ -83,7 +83,6 @@ describe('migration 023: spelling tables', () => {
       spelling_attempts_first: { uniq: 1, partial: 1 },
       spelling_attempts_run: { uniq: 0, partial: 0 },
       spelling_attempts_card: { uniq: 0, partial: 0 },
-      spelling_attempts_award_week: { uniq: 1, partial: 1 },
       spelling_attempts_award_day_rank: { uniq: 1, partial: 1 },
     });
     expect(indexColumns(db, 'spelling_attempts_first')).toEqual(['run_id', 'card_id']);

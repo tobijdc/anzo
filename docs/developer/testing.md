@@ -101,9 +101,10 @@ part covers, and what trips them.
   `answerB2(page, byId)` from `helpers.js`, which answers any B2, text or vocabulary exercise from the pack on disk. Unit side:
   `server/test/b2.test.js` (rules, grading, branch packs, `transformsFirst` order of en-b2 and fr-b2).
 - **Spec 40 (family board)**: kid1's Home card (everyone up to five; a family of seven mocked with `page.route`: the top five
-  and "+2 meer") and the full board (sorted by XP, the goal bar is the sum, 7 day dots with today marked), the Settings switch
-  off and on, the admin's goal form (an invalid goal, then 200) and hiding kid2 in Admin → Users (desktop only), and that the
-  former Audio lab is gone (`/api/admin/lab` 404). It restores the goal (500) and every account on the board. The crown needs
+  and "+2 meer") and the full board (sorted by XP, the goal bar is the sum, 7 day dots with today marked); switches between
+  the course and spelling views and back; the Settings switch off and on, the admin's goal form (an invalid goal, then 200)
+  and hiding kid2 in Admin → Users (desktop only), and that the former Audio lab is gone (`/api/admin/lab` 404). It restores
+  the goal (500) and every account on the board. The crown needs
   last week's XP, which a spec cannot write: its rules are unit-tested (`server/test/family.test.js`, also both DST weeks); a
   screenshot sets one member's `crown` with `page.route` (and checks the crown's label and the legend under the list, which shows only while someone wears a crown).
 - **Spec 41 (Listen check)**: OK, then Bad with a reason and a note (the fix queue counts it), the state survives a reload, the

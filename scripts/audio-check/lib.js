@@ -254,14 +254,15 @@ export function flagClip(clip, stats, t = THRESHOLDS) {
   let z = null;
   let expectedMs = null;
   const uncertain = [];
+  const recognitionSkipped = Boolean(m.recognitionSkipped);
   const extraHeard = hyp.length > ref.length;
   if (!m.voicedMs) flags.push('silent');
   else if (g && l) {
     z = (Math.log(m.voicedMs / l) - g.medLog) / (1.4826 * g.mad);
     expectedMs = Math.round(g.medPerLetter * l);
     if (z > t.zLong && m.voicedMs - expectedMs > t.longExtraMs) {
-      if (single || extraHeard || errs.wer >= t.phraseLongWer) flags.push('long');
-      else uncertain.push('long-clean'); // pauses at punctuation, every word heard
+      if (single || (!recognitionSkipped && (extraHeard || errs.wer >= t.phraseLongWer))) flags.push('long');
+      else if (!recognitionSkipped) uncertain.push('long-clean'); // pauses at punctuation, every word heard
     }
     if (z < t.zShort) flags.push('short');
     const wordEnd = (m.voicedStartMs ?? 0) + t.tailFactor * expectedMs;
@@ -275,10 +276,10 @@ export function flagClip(clip, stats, t = THRESHOLDS) {
   // a single word that goes on after a pause ("old … old", "is … hă"): more voiced spans than its closures explain
   const spans = single && m.voicedMs ? extraSpans(m.segments, info, t) : 0;
   if (spans > 0) flags.push('second');
-  if (hyp.length - ref.length >= t.babbleExtraWords && hyp.length >= t.babbleRatio * ref.length) {
+  if (!recognitionSkipped && hyp.length - ref.length >= t.babbleExtraWords && hyp.length >= t.babbleRatio * ref.length) {
     if (z === null || z >= t.babbleMinZ) flags.push('extra-words');
     else uncertain.push('extra-words-normal-length');
-  } else if (single && extraHeard && (m.segments?.length ?? 0) > 1) flags.push('extra-words'); // heard more, and a second span
+  } else if (!recognitionSkipped && single && extraHeard && (m.segments?.length ?? 0) > 1) flags.push('extra-words'); // heard more, and a second span
   if (short && m.voicedMs && m.onsetMs !== undefined) {
     // the first sound clipped: voice right at the cut, a voiceless fricative with nothing of it before the vowel, or a carrier
     // cut that kept too little silence
@@ -303,7 +304,7 @@ export function flagClip(clip, stats, t = THRESHOLDS) {
   // pronunciation: espeak's intrusive r, or a clip rendered before the lexicon entry that now applies to it
   if ((clip.track === 'en' && clip.phonemes && intrusiveR(clip.text, clip.phonemes).length)
     || (clip.expectedSaid !== undefined && clip.expectedSaid !== (clip.said ?? clip.text))) flags.push('pronunciation');
-  if (ref.length >= t.phraseMinWords && errs.wer >= t.phraseWer) {
+  if (!recognitionSkipped && ref.length >= t.phraseMinWords && errs.wer >= t.phraseWer) {
     if (z === null || Math.abs(z) >= t.werMinAbsZ) flags.push('wer');
     else uncertain.push('wer-normal-length');
   }
@@ -321,6 +322,14 @@ export function severity(row) {
  * same content-hash names, so the cache keys on the name *and* a stamp (size + mtime). An entry without a stamp (an older
  * cache) is adopted with the file's current stamp. Returns the clips to analyse; sets the stamp of adopted entries.
  */
+export function unsupportedTracks(clips, recognizers, report = console.log) {
+  const unsupported = new Set(clips.map((clip) => clip.track).filter((track) => !recognizers[track]));
+  for (const track of unsupported) {
+    report(`audio:check — skipping recognition for ${track}: no Vosk recognizer configured; add it to tools/vosk-models.json and regenerate models/manifest.json to enable machine recognition`);
+  }
+  return unsupported;
+}
+
 export function staleClips(clips, results, stampOf) {
   return clips.filter((c) => {
     const r = results[c.file];

@@ -25,9 +25,9 @@ stop gives the order away; the sentence's final mark appears after the built sen
 listening exercises (hear a word or sentence and pick or type it). Words placed in the wrong order are put right without
 starting again: tap a placed word to select it, then tap another word to swap the two or a small line between words to move
 it there (tap it once more to send it back), or drag it to its place with a finger or the mouse — the same works for
-paragraphs to put in order and for the words in a text with gaps. Every English, French or Dutch word a learner sees can be
-tapped to hear it, and every sentence has a normal and a slow (turtle) recording. Wrong answers come back at the end of the
-lesson until they are right. At the end of a lesson *Verder* (*Continue*) goes back to the path, at the next lesson; *Nog
+paragraphs to put in order and for the words in a text with gaps. Every English, French or Dutch course word a learner sees
+can be tapped to hear it; imported German spelling-bank words can also be heard. Sentences have normal and slow (turtle)
+recordings. Wrong answers come back at the end of the lesson until they are right. At the end of a lesson *Verder* (*Continue*) goes back to the path, at the next lesson; *Nog
 een keer* (*Once more*) plays it again, and with less than 60 % right on the first try a short line suggests doing just that.
 English and French units end with an optional *Extra oefening*: every example sentence of the unit that no other exercise
 uses, built, heard or filled in once more; it is never required to move on. On the path it is a star; once done, a green star
@@ -738,8 +738,8 @@ Every word and sentence in the lessons is recorded in advance with [Piper](https
 synthesizer that runs locally on the server. Nothing is synthesized while learners use the app: the service only sends MP3
 files. The details: `docs/developer/audio.md`.
 
-- **What gets recorded:** every English, French or Dutch word visible in a lesson, plus every vocabulary item and sentence at
-  normal and slow speed (the turtle button).
+- **What gets recorded:** every English, French or Dutch course word visible in a lesson, plus every vocabulary item and
+  sentence at normal and slow speed (the turtle button). German spelling-bank entries are recorded too when imported.
 - **How recordings are made:** a single word or short phrase is said after a short carrier sentence (*The word, …*) and cut
   out, so it sounds as it would in speech; a pronunciation list (`content/src/<language>/pronunciations.yaml`) fixes words
   the speech tools read wrongly (English loanwords in Dutch, French words read as English, the British "r" between two
@@ -748,10 +748,12 @@ files. The details: `docs/developer/audio.md`.
   them. Each recording's randomness comes from a number derived from the recording itself, so making it again gives the same
   file. A change that would affect many recordings is first heard on a sample (*Before release* in the Listen check); a wrong
   pronunciation is fixed in the pronunciation list, never by picking another take.
-- **Checking the recordings:** `npm run audio:check` listens to every recording with an offline speech recognizer (Vosk, on
-  the server) and measures it: a recording much longer than its word (the voice running on into babble after *good*), extra
-  or missing words, a long silence at the start, a clipped first sound, clipping. The first run of everything takes about 7
-  hours (about a second per sentence); after that it only checks new recordings. *Admin → System* shows the result (*Audio
+- **Checking the recordings:** `npm run audio:check` measures every recording and uses offline speech recognition (Vosk,
+  on the server) only for languages with a configured recognizer. German spelling-bank recordings currently have no Vosk
+  model, so pronunciation and transcription must be checked by ear; energy and shape checks still apply. The checks detect
+  recordings much longer than their word (the voice running on into babble after *good*), extra or missing recognized words,
+  a long silence at the start, a clipped first sound and clipping. The first run of everything takes about 7 hours (about a
+  second per sentence); after that it only checks new recordings. *Admin → System* shows the result (*Audio
   check: N flagged*). `npm run audio:fix` then records the flagged ones again with adjusted settings (kept in
   `content/audio-overrides.json`) and lists what is left for a person to hear.
 - **After changing lesson content:** `npm run audio:render`, then `sudo systemctl reload anzo` (corrections made in the
@@ -762,13 +764,14 @@ files. The details: `docs/developer/audio.md`.
   behavior, and publication details are documented in [Audio and spelling banks](developer/audio.md).
 - **Voices:** one voice per language, the same for every word and sentence of that language (French for English speakers
   uses the French recordings), named in `content/voices.json` with its speaking speed and a sample sentence: English
-  `en_GB-cori-medium`, French `fr_FR-siwis-medium`, Dutch `nl_BE-rdh-medium` (a Belgian voice). Dialogues use a second voice
-  of the other gender for the second speaker: English `en_GB-vctk-medium` (speaker p258), French `fr_FR-upmc-medium`
+  `en_GB-cori-medium`, French `fr_FR-siwis-medium`, Dutch `nl_BE-rdh-medium` (a Belgian voice), German
+  `de_DE-thorsten-medium` (the voice of the spelling word banks; German has no dialogue voice yet). Dialogues use a second
+  voice of the other gender for the second speaker: English `en_GB-vctk-medium` (speaker p258), French `fr_FR-upmc-medium`
   (speaker *pierre*), Dutch `nl_BE-nathalie-medium` (Belgian). *Admin → Voices* (speaker icon on the admin page; *Beheer →
-  Stemmen* in Dutch) shows both voices of each language with their licence and a sample to play; there is no voice choice in
-  the app. To change a voice: edit `content/voices.json`, run `./scripts/fetch-models.sh` (it also removes voices that are no
-  longer named), `npm run audio:render`, and restart the service.
-- **Disk usage:** the six voices take about 390 MB in `models/piper/`, the Python tools about 130 MB in `tools/piper-venv/`,
+  Stemmen* in Dutch) shows each configured voice with its licence and a sample to play; some languages have no dialogue
+  voice, and there is no voice choice in the app. To change a voice: edit `content/voices.json`, run
+  `./scripts/fetch-models.sh` (it also removes voices that are no longer named), `npm run audio:render`, and restart the service.
+- **Disk usage:** the seven voices take about 450 MB in `models/piper/`, the Python tools about 130 MB in `tools/piper-venv/`,
   the recordings about 850 MB (about 50,000 clips) in `audio/`, the speech recognizers of the audio check about 150 MB in
   `models/vosk/` and their tools about 70 MB in `tools/vosk-venv/`. All of them can be recreated with the commands above and
   are not part of the repository.
@@ -1006,9 +1009,10 @@ Every third-party source, voice and tool with its licence and attribution: [`THI
   installed separately by `scripts/fetch-models.sh`, and is not part of or distributed with Anzo.
 - **Voices** each have their own licence, recorded exactly as the voice publisher states it in `models/manifest.json` (from
   each voice's model card). The main voices are public domain (English, `en_GB-cori-medium`), CC BY 4.0 (French,
-  `fr_FR-siwis-medium`) and CC0 (Dutch, `nl_BE-rdh-medium`); the dialogue voices CC BY 4.0 (`en_GB-vctk-medium`, the VCTK
-  corpus), CC BY-SA 4.0 (`fr_FR-upmc-medium`, the UPMC Pierre recordings: recordings made with it are shared under the same
-  licence, with attribution) and CC0 (`nl_BE-nathalie-medium`).
+  `fr_FR-siwis-medium`), CC0 (Dutch, `nl_BE-rdh-medium`) and CC0 (German, `de_DE-thorsten-medium`, the Thorsten-Voice
+  corpus); the dialogue voices CC BY 4.0 (`en_GB-vctk-medium`, the VCTK corpus), CC BY-SA 4.0 (`fr_FR-upmc-medium`, the
+  UPMC Pierre recordings: recordings made with it are shared under the same licence, with attribution) and CC0
+  (`nl_BE-nathalie-medium`).
 - **Speech recognizers** for the audio check (Vosk small models, Apache 2.0) are listed in `models/manifest.json` too; they
   run only on the server while checking recordings.
 - **Recordings** made from the voices are generated on the server and are not in the repository; the published recordings

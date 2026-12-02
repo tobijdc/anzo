@@ -75,5 +75,23 @@
       "slowLengthScale": 1.6,
       "sample": "Heb je al bij het immokantoor in de Kerkstraat gekeken?"
     }
+  },
+  "de": {
+    "voice": "de_DE-thorsten-medium",
+    "speaker": null,
+    "lengthScale": 1.1,
+    "slowLengthScale": 1.6,
+    "sample": "Hallo! Ich heiße Thorsten. Wollen wir zusammen Deutsch lernen?",
+    "carrier": {
+      "text": "Das Wort,",
+      "kinds": [
+        "word",
+        "short"
+      ],
+      "alternatives": [
+        "Das Wort:",
+        "Das nächste Wort,"
+      ]
+    }
   }
 }

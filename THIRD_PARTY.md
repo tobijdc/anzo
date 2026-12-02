@@ -46,14 +46,16 @@ spoke it:
 | `fr_FR-upmc-medium` (speaker *pierre*) | French dialogues, second voice | CC BY-SA 4.0 | UPMC Pierre recordings, MaryTTS (https://github.com/marytts/upmc-pierre-data); recordings made with it are shared under the same licence, with attribution |
 | `nl_BE-rdh-medium` | Dutch | CC0 1.0 | dutch-vl-tts (https://github.com/r-dh/dutch-vl-tts) |
 | `nl_BE-nathalie-medium` | Dutch dialogues, second voice | CC0 | dataset-voice-nathalie (https://github.com/rhasspy/dataset-voice-nathalie) |
+| `de_DE-thorsten-medium` | German (spelling banks; no dialogue voice yet) | CC0 1.0 | Thorsten-Voice, the German speech corpus of Thorsten Müller (https://github.com/thorstenMueller/Thorsten-Voice) |
 
 **Attribution for the recordings archive:** the English recordings (cori) are public domain and the Dutch ones (rdh,
-nathalie) CC0; the English dialogue recordings of the second voice are made with the VCTK voice (CC BY 4.0, CSTR VCTK
-Corpus, University of Edinburgh), the French recordings with the SIWIS voice (CC BY 4.0, SIWIS French Speech Synthesis
-Database, University of Edinburgh), and the **French dialogue recordings of the second voice with *upmc pierre*: CC BY-SA
-4.0** (UPMC Pierre recordings, MaryTTS) — those recordings are shared under CC BY-SA 4.0 too, with this attribution. All
-were spoken by the Piper speech synthesizer (https://github.com/rhasspy/piper). The archive's `manifest.json` names the
-voices of each language and lists the second voice's recordings under `dialogue-normal` and `dialogue-slow`.
+nathalie) and the German ones (thorsten) CC0; the English dialogue recordings of the second voice are made with the VCTK
+voice (CC BY 4.0, CSTR VCTK Corpus, University of Edinburgh), the French recordings with the SIWIS voice (CC BY 4.0,
+SIWIS French Speech Synthesis Database, University of Edinburgh), and the **French dialogue recordings of the second voice
+with *upmc pierre*: CC BY-SA 4.0** (UPMC Pierre recordings, MaryTTS) — those recordings are shared under CC BY-SA 4.0 too,
+with this attribution. All were spoken by the Piper speech synthesizer (https://github.com/rhasspy/piper). The
+archive's `manifest.json` names the voices of each language and lists the second voice's recordings under
+`dialogue-normal` and `dialogue-slow`.
 
 ## Authoring tools (run on the server only, never shipped with Anzo)
 

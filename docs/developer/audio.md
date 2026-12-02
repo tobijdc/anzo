@@ -51,8 +51,9 @@ publicPack(): audio/audioSlow/wordAudio URLs   ·   /audio static (immutable, ra
   restart. Defaults: en `en_GB-cori-medium` (public domain), fr `fr_FR-siwis-medium`
   (CC-BY 4.0), nl `nl_BE-rdh-medium` (Belgian Dutch, CC0 1.0; chosen over `nl_BE-nathalie-medium` because none of 50 sample
   clips ended with less than 38 ms of trailing silence, against 11 clips under 20 ms for nathalie, which clipped final
-  consonants). Only voices whose MODEL_CARD licence is assessed `permissive` may be defaults
-  (`models-manifest.js` warns otherwise).
+  consonants), de `de_DE-thorsten-medium` (German from Germany, CC0 1.0, the spelling banks' voice: `de` has no dialogue
+  voice yet, so `content/voices.json` gives it no `dialogue` block). Only voices whose MODEL_CARD licence is assessed
+  `permissive` may be defaults (`models-manifest.js` warns otherwise).
 - Client: `client/src/audio/player.js` wraps one hidden `<audio id="anzo-audio">`. `unlock()` (silent
   `/silence.mp3`) runs inside the tap that opens a lesson (Home node, "Nog een keer") and on the first
   pointer/key event in a lesson — iOS only allows later programmatic `play()` after that. Starting a clip
@@ -76,7 +77,7 @@ publicPack(): audio/audioSlow/wordAudio URLs   ·   /audio static (immutable, ra
   65 ms; several VCTK speakers clip their final consonants), French `fr_FR-upmc-medium` "pierre" (id 1; male 140 Hz; CC BY-SA
   4.0 — share-alike is clear and allows commercial use; WER 0.12; every male `fr_FR-mls` speaker scored WER > 1), Dutch
   `nl_BE-nathalie-medium` (female 156 Hz, Belgian; CC0; WER 0.13; it clips some single words, but not dialogue sentences;
-  the audio check watches its clips). The main voices: *cori* female 212 Hz, *siwis* female 200 Hz, *rdh* male 114 Hz.
+  the audio check watches its clips). The main voices: *cori* female 212 Hz, *siwis* female 200 Hz, *rdh* male 114 Hz, *thorsten* (German; no dialogue role).
 - **Long texts (B2)**: still one clip per sentence (normal + slow) and per turn; `playSequence` plays them with ⏸ / ▶ and
   "3 / 24" (`TextPlayButtons`); a clip that fails is skipped. Extra sentences of a gapped text and the B2 statements are shown,
   never played (no clips).
@@ -111,8 +112,10 @@ badly. Listeners preferred the carrier clips to bare ones (720 compared: 490 bet
 noise (`noise_scale` 0.667, `noise_w` 0.8 — a lower 0.333 / 0.333 sounded clearly worse and is never used).
 
 - **Carrier** (`content/voices.json` → `<track>.carrier`: `text`, `kinds`, `alternatives`): en `The word,`, fr `Le mot :`,
-  nl `Het woord is:` — chosen by the silence they leave before the word (60 random words × 2 speeds: < 40 ms of silence in 4,
-  0 and 1 of 60; the Dutch voice barely pauses at a comma — `Het woord,` 37 of 60 — and the English one not at a colon).
+  nl `Het woord is:`, de `Das Wort,` — chosen by the silence they leave before the word (60 random words × 2 speeds: < 40 ms
+  of silence in 4, 0 and 1 of 60; the Dutch voice barely pauses at a comma — `Het woord,` 37 of 60 — and the English one
+  not at a colon; the German one was not measured on 60 words, only on the 8 spelling-bank words of its first render:
+  50–85 ms).
   `synth.py` says `"<carrier> <text>."` as one sentence (a final full stop when the text has none; the word ends the
   sentence), with Piper's phoneme alignments (`PiperVoice.load(…, include_alignments=True)`: the model is patched in memory,
   which needs the `onnx` package pinned in `tools/requirements.txt`).
@@ -194,7 +197,9 @@ noise (`noise_scale` 0.667, `noise_w` 0.8 — a lower 0.333 / 0.333 sounded clea
 ## Audio check (`npm run audio:check`) and overrides (`npm run audio:fix`)
 
 `audio:check` runs after every render and for every *Record again* (one clip), and feeds the Listen check's fix queue and the
-System tile. It is a script (energy measures + the offline recognizer Vosk), not an AI.
+System tile. Energy and shape checks still run for every clip; recognition checks run only for tracks with configured
+recognizers. German has no recognizer, so its clips' pronunciation and transcription are verified by ear instead. It is a
+script (energy measures + the offline recognizer Vosk), not an AI.
 
 Piper samples noise, so a render can go wrong: a short bare word (*good*, *red*, *bad*) sometimes runs on into seconds of
 babble after the word ("good rewerwer…"). `npm run audio:check` checks every clip the content needs:
@@ -258,13 +263,14 @@ recognise …* slow: `[[ ˈaɪ ]]`; 4 of 6 renders left ≥ 970 ms after an unst
 ['normal'] }` explains only those speeds (a plain reason: every speed and voice of the text). `pins` — see *Short clips*.
 
 `npm run audio:fix` repairs the flagged clips of the last full check, per clip and speed: a carrier clip first gets the
-track's first alternative carrier (another pause mark: en `The word;`, fr `Le mot,`, nl `Hier is het woord:`), then the
-second (another carrier word: `The next word,`, `Le mot suivant :`, `Het volgende woord is:`), then takes 2–4 of that; a
-sentence gets takes 2–4. It never lowers the noise (it sounds clearly worse) and never says a word twice and cuts (that
-leaves *old old*); a pinned clip is never touched; a clip heard Bad for its pronunciation gets no take (it is listed for a
-lexicon entry); a round that would render more than 50 clips stops unless `--bulk` (rule 1). Each round renders and
-re-checks (`-- --keep-orphans` and `-- --workers N` are passed to the render: without `--keep-orphans` a round deletes the
-files a rollback needs); what is left is listed for a human decision. Pack content and ids never change for audio. Clips
+track's first alternative carrier (another pause mark: en `The word;`, fr `Le mot,`, nl `Hier is het woord:`, de
+`Das Wort:`), then the second (another carrier word: `The next word,`, `Le mot suivant :`, `Het volgende woord is:`,
+`Das nächste Wort,`), then takes 2–4 of that; a sentence gets takes 2–4. It never lowers the noise (it sounds clearly
+worse) and never says a word twice and cuts (that leaves *old old*); a pinned clip is never touched; a clip heard Bad for its
+pronunciation gets no take (it is listed for a lexicon entry); a round that would render more than 50 clips stops
+unless `--bulk` (rule 1). Each round renders and re-checks (`-- --keep-orphans` and `-- --workers N` are passed to the
+render: without `--keep-orphans` a round deletes the files a rollback needs); what is left is listed for a human
+decision. Pack content and ids never change for audio. Clips
 still flagged after the rounds and heard fine — mostly a long sentence-final Dutch *r/s/t* (`coda`) and English clips with
 < 40 ms of silence (`onset`) — are explained in `accepted`.
 
@@ -310,7 +316,7 @@ admin and row). Nothing changes until a session reads the votes and releases (or
 | Path | Owner (`ANZO_DEV_USER`) | Git | Recreate with |
 |---|---|---|---|
 | `tools/piper-venv/` | developer account | ignored | `scripts/fetch-models.sh` (from `tools/requirements.txt`, piper-tts 1.8.0 + onnx 1.23.2 for alignments) |
-| `models/piper/*.onnx(.json)`, `*.MODEL_CARD` | developer account | ignored | `scripts/fetch-models.sh` (every voice in `voices.json`, main and dialogue, idempotent; ≈ 390 MB) |
+| `models/piper/*.onnx(.json)`, `*.MODEL_CARD` | developer account | ignored | `scripts/fetch-models.sh` (every voice in `voices.json`, main and dialogue, idempotent; ≈ 450 MB) |
 | `models/manifest.json` | developer account | committed | written by `fetch-models.sh` via `scripts/models-manifest.js` |
 | `tools/vosk-venv/` | developer account | ignored | `scripts/fetch-models.sh` (from `tools/requirements-vosk.txt`, vosk 0.3.45) |
 | `models/vosk/<model>/` | developer account | ignored | `scripts/fetch-models.sh` (every model in `tools/vosk-models.json`; ≈ 150 MB) |

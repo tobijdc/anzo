@@ -2,6 +2,33 @@
   "piperVoicesIndex": "https://huggingface.co/rhasspy/piper-voices",
   "voices": [
     {
+      "name": "de_DE-thorsten-medium",
+      "language": "de_DE",
+      "quality": "medium",
+      "sampleRate": 22050,
+      "speakers": 1,
+      "licence": "CC0",
+      "licenceAssessment": "permissive",
+      "dataset": "https://github.com/thorstenMueller/Thorsten-Voice",
+      "defaultFor": [
+        "de"
+      ],
+      "files": {
+        "onnx": {
+          "size": 63221984,
+          "sha256": "fd270eb3d1ebf91d763f8a0f949b1b1bebdfefaea18c3aaf8577dd34536e064f"
+        },
+        "config": {
+          "size": 6455,
+          "sha256": "e5bb7410dcbbcc0be6f4544f6bc66612b315ab5cb3099ec44bb46d860bc7cca9"
+        },
+        "modelCard": {
+          "size": 427,
+          "sha256": "c638118fb06eb07d59e60270097c250cf2de81a037320a8a6306fec652ad13b0"
+        }
+      }
+    },
+    {
       "name": "en_GB-cori-medium",
       "language": "en_GB",
       "quality": "medium",

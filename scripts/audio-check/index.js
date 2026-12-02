@@ -23,11 +23,11 @@ import { collectClips, readVoices, ROOT } from '../render-audio/collect.js';
 import { applyLexicon, overrideFor, readAudioOverrides, readPronunciations } from '../../server/src/audio/clips.js';
 import { writeStatus } from '../../server/src/ops/spool.js';
 import { workersFor } from '../lib/machine.js';
-import { acceptedFor, flagClip, groupStats, severity, staleClips, THRESHOLDS } from './lib.js';
+import { acceptedFor, flagClip, groupStats, severity, staleClips, THRESHOLDS, unsupportedTracks } from './lib.js';
 import { readListenBad } from './listen.js';
 import { compileLexicon } from '../render-audio/lexicon.js';
 
-const CHECK_VERSION = 1; // bump when analyze.py measures differently: the cache is then ignored
+const CHECK_VERSION = 2; // bump when analyze.py measures differently: the cache is then ignored
 const args = process.argv.slice(2);
 const arg = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
 const audioDir = path.resolve(process.env.ANZO_AUDIO_DIR || path.join(ROOT, 'audio'));
@@ -64,6 +64,7 @@ function manifestClips(file) {
   return [...out.values()];
 }
 const manifestArg = arg('--manifest');
+const recognizers = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools', 'vosk-models.json'), 'utf8')).models;
 let clips = (manifestArg ? manifestClips(path.resolve(manifestArg)) : collectClips({ voices }))
   .filter((c) => fs.existsSync(path.join(audioDir, c.file)));
 // the carrier gap synth.py measured (audio/manifest.json → files[file].gapMs)
@@ -85,6 +86,7 @@ if (arg('--sample')) {
   const step = Math.max(1, Math.floor(clips.length / n));
   clips = clips.filter((_, i) => i % step === 0).slice(0, n);
 }
+const noRecognizer = unsupportedTracks(clips, recognizers);
 
 let cache = { version: CHECK_VERSION, results: {} };
 if (!args.includes('--no-cache') && fs.existsSync(cacheFile)) {
@@ -219,6 +221,7 @@ for (const r of okRows) {
 
 const brief = (r) => ({
   file: r.file, track: r.track, speed: r.speed, text: r.text, flags: r.check.flags, durationMs: r.m.durationMs, voicedMs: r.m.voicedMs,
+  ...(r.m.recognitionSkipped ? { recognitionSkipped: true } : {}),
   expectedMs: r.check.expectedMs, z: r.check.z, leadMs: r.m.leadMs, trailMs: r.m.trailMs, clipped: r.m.clipped,
   heard: r.m.transcript, wer: r.check.wer, segments: r.m.segments, ...(r.override ? { override: r.override } : {}),
   ...(r.phonemes ? { phonemes: r.phonemes } : {}), ...(r.gapMs !== undefined ? { gapMs: r.gapMs, wordDb: r.wordDb } : {}),
@@ -237,7 +240,8 @@ const cpu = process.cpuUsage(cpu0);
 const summary = {
   checkedAt: new Date().toISOString(), clips: rows.length, analysed: todo.length, failed: failed.length, flagged: flagged.length,
   explained: explained.length, uncertain: uncertainAll.length, byTrack, wallSeconds: Math.round((Date.now() - started) / 1000), thresholds: THRESHOLDS,
-  sample: Boolean(arg('--sample') || arg('--track') || manifestArg || only), ...(only ? { only: [...only] } : {}), ...(manifestArg ? { manifest: manifestArg } : {}),
+  sample: Boolean(arg('--sample') || arg('--track') || manifestArg || only), recognitionSkippedTracks: [...noRecognizer],
+  ...(only ? { only: [...only] } : {}), ...(manifestArg ? { manifest: manifestArg } : {}),
 };
 fs.writeFileSync(reportFile, `${JSON.stringify({ ...summary, flaggedClips: worst.map(brief), explainedClips: explained.map(brief),
   uncertainClips: uncertainAll.map((r) => ({ ...brief(r), uncertain: r.check.uncertain })),

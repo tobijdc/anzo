@@ -76,7 +76,8 @@ export function badgeFacts(db, content, userId) {
     unitsComplete: units.length,
     levelsComplete: levels,
     wordsLearned: wordsLearned(db, content, userId),
-    goalRun: longestDayRun(db.prepare('SELECT day FROM daily_goal_days WHERE user_id = ?').pluck().all(userId)),
+    goalRun: longestDayRun(db.prepare('SELECT day FROM daily_goal_days WHERE user_id = ? AND spelling_only = 0')
+      .pluck().all(userId)),
     reportsFixed: db.prepare("SELECT COUNT(*) FROM content_reports WHERE user_id = ? AND resolution = 'fixed'").pluck().get(userId),
   };
 }

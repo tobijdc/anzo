@@ -1,6 +1,6 @@
 // XP and time per calendar day (Europe/Amsterdam), today's XP against the daily goal, and the days the goal was
 // reached. SQLite has no time zones: rows are read by instant and grouped by amsterdamDate() here.
-import { amsterdamDate, effectiveDailyGoal, previousDate } from './gamification.js';
+import { amsterdamDate, effectiveDailyGoal, previousDate, XP_SPELLING_DUE } from './gamification.js';
 
 const DAY_MS = 86_400_000;
 
@@ -22,10 +22,21 @@ export function activityRows(db, userId, fromDay) {
   ].map((r) => ({ ...r, day: amsterdamDate(new Date(r.at)) })).filter((r) => r.day >= fromDay);
 }
 
-/** XP earned on the Amsterdam day of `now` (lessons + practice). */
+/** Spelling points earned on an Amsterdam day: five per awarded due word. */
+export function spellingXpOnDay(db, userId, day) {
+  const awarded = db.prepare('SELECT COUNT(*) FROM spelling_attempts WHERE user_id = ? AND awarded_day = ?')
+    .pluck().get(userId, day);
+  return awarded * XP_SPELLING_DUE;
+}
+
+function courseXpOnDay(db, userId, day) {
+  return activityRows(db, userId, day).filter((r) => r.day === day).reduce((s, r) => s + r.xp, 0);
+}
+
+/** XP for the daily goal on the Amsterdam day of `now`: lessons + practice + awarded spelling words. */
 export function todayXp(db, userId, now = new Date()) {
   const today = amsterdamDate(now);
-  return activityRows(db, userId, today).filter((r) => r.day === today).reduce((s, r) => s + r.xp, 0);
+  return courseXpOnDay(db, userId, today) + spellingXpOnDay(db, userId, today);
 }
 
 /** The last `n` Amsterdam days up to today, oldest first. */
@@ -43,17 +54,51 @@ export function dailyGoalToday(db, user, now = new Date()) {
 }
 
 /**
+ * Write the goal row of one day. A day reached without course work stays spelling_only, so the goal-week badge ignores it.
+ * Returns reachedNow: true exactly when this write is the day's first reach of the goal.
+ */
+function writeGoalDay(db, { userId, day, goal, xp, reached, courseReached, now }) {
+  const existing = db.prepare('SELECT xp FROM daily_goal_days WHERE user_id = ? AND day = ?').get(userId, day);
+  if (!existing) {
+    db.prepare(`INSERT INTO daily_goal_days (user_id, day, goal, xp, reached_at, spelling_only)
+                VALUES (?, ?, ?, ?, ?, ?)`)
+      .run(userId, day, goal, xp, now.toISOString(), courseReached ? 0 : 1);
+    return reached;
+  }
+  const reachedNow = reached && existing.xp < goal;
+  db.prepare(`UPDATE daily_goal_days
+              SET xp = ?, spelling_only = CASE WHEN ? = 1 THEN 0 ELSE spelling_only END,
+                  reached_at = CASE WHEN ? = 1 THEN ? ELSE reached_at END
+              WHERE user_id = ? AND day = ?`)
+    .run(xp, courseReached ? 1 : 0, reachedNow ? 1 : 0, now.toISOString(), userId, day);
+  return reachedNow;
+}
+
+/**
  * After XP was earned: if today's XP reaches the goal and today is not recorded yet, record it.
  * Returns { goal, xp, reached, reachedNow } (reachedNow: true exactly once per day, for the celebration).
  */
 export function recordDailyGoal(db, user, now = new Date()) {
-  const today = dailyGoalToday(db, user, now);
-  let reachedNow = false;
-  if (today.reached) {
-    reachedNow = db.prepare('INSERT OR IGNORE INTO daily_goal_days (user_id, day, goal, xp, reached_at) VALUES (?, ?, ?, ?, ?)')
-      .run(user.id, amsterdamDate(now), today.goal, today.xp, now.toISOString()).changes === 1;
-  }
-  return { goal: today.goal, xp: today.xp, reached: today.reached, reachedNow };
+  const day = amsterdamDate(now);
+  const goal = effectiveDailyGoal(user.daily_goal);
+  const xp = todayXp(db, user.id, now);
+  const reached = xp >= goal;
+  const courseReached = courseXpOnDay(db, user.id, day) >= goal;
+  const reachedNow = reached
+    ? writeGoalDay(db, { userId: user.id, day, goal, xp, reached, courseReached, now })
+    : false;
+  return { goal, xp, reached, reachedNow };
+}
+
+/** A completed spelling round is a spelling practice day, even when it awards nothing. An open or early-ended run is not. */
+export function recordSpellingDay(db, user, now = new Date()) {
+  const day = amsterdamDate(now);
+  const goal = effectiveDailyGoal(user.daily_goal);
+  const xp = todayXp(db, user.id, now);
+  const reached = xp >= goal;
+  const courseReached = courseXpOnDay(db, user.id, day) >= goal;
+  const reachedNow = writeGoalDay(db, { userId: user.id, day, goal, xp, reached, courseReached, now });
+  return { goal, xp, reached, reachedNow, practised: true };
 }
 
 /** The last 7 days: [{ day, xp, reached }] (reached = the goal was reached that day, by the goal of that day). */
@@ -61,6 +106,12 @@ export function goalWeek(db, user, now = new Date()) {
   const days = lastDays(7, now);
   const xp = new Map(days.map((d) => [d, 0]));
   for (const r of activityRows(db, user.id, days[0])) if (xp.has(r.day)) xp.set(r.day, xp.get(r.day) + r.xp);
-  const reached = new Set(db.prepare('SELECT day FROM daily_goal_days WHERE user_id = ? AND day >= ?').pluck().all(user.id, days[0]));
-  return days.map((d) => ({ day: d, xp: xp.get(d), reached: reached.has(d) }));
+  const records = new Map(db.prepare('SELECT day, goal, spelling_only FROM daily_goal_days WHERE user_id = ? AND day >= ?')
+    .all(user.id, days[0]).map((r) => [r.day, r]));
+  return days.map((d) => {
+    const dayXp = xp.get(d) + spellingXpOnDay(db, user.id, d);
+    const record = records.get(d);
+    const reached = Boolean(record) && (record.spelling_only === 0 || dayXp >= record.goal);
+    return { day: d, xp: dayXp, reached };
+  });
 }

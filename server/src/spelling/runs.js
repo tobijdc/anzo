@@ -2,9 +2,11 @@
 // finishing it. Selection and replay are pure in queue.js; the schedule is in progress.js.
 import { createHash } from 'node:crypto';
 import { amsterdamDate } from '../lib/gamification.js';
+import { recordSpellingDay } from '../lib/activity.js';
 import { gradeSpelling } from './grading.js';
 import { selectRound, roundQueue } from './queue.js';
 import { applyFirstAttempt } from './progress.js';
+import { completionResult, settleRunAwards } from './scoring.js';
 
 export class SpellingError extends Error {
   constructor(code, status = 400) {
@@ -149,6 +151,8 @@ function attemptResult(db, run, attempt, replayed) {
     replayed,
     strength: attempt.schedule_strength ?? null,
     dueDay: attempt.schedule_due_day ?? null,
+    eligible: attempt.eligible === 1,
+    awardedDay: attempt.awarded_day ?? null,
     queue: roundQueue(run.cardIds, attempts),
   };
 }
@@ -210,8 +214,8 @@ function submitInRun(db, run, { cardId, answer, now }) {
     return attemptResult(db, run, stored, true);
   }
   const schedule = applyFirstAttempt(db, { userId: run.userId, cardId, correct: graded.correct, now });
-  db.prepare('UPDATE spelling_attempts SET schedule_strength = ?, schedule_due_day = ? WHERE id = ?')
-    .run(schedule.strength, schedule.dueDay, info.lastInsertRowid);
+  db.prepare('UPDATE spelling_attempts SET schedule_strength = ?, schedule_due_day = ?, eligible = ? WHERE id = ?')
+    .run(schedule.strength, schedule.dueDay, schedule.eligible ? 1 : 0, info.lastInsertRowid);
   const stored = db.prepare('SELECT * FROM spelling_attempts WHERE id = ?').get(info.lastInsertRowid);
   return attemptResult(db, run, stored, false);
 }
@@ -237,16 +241,24 @@ export function submitAttempt(db, user, { runId, cardId, answer, now = new Date(
 
 /**
  * Finish a run as 'completed' or 'ended_early'. The first finishing call wins; repeats return that
- * same row without writing, and an ended or completed run never changes outcome afterwards.
+ * same stored result without writing, and an ended or completed run never changes outcome afterwards.
+ * A completed run settles its spelling awards and records its spelling practice day in the same transaction.
  */
 export function finishRun(db, user, runId, outcome, { now = new Date() } = {}) {
   if (!['completed', 'ended_early'].includes(outcome)) throw new SpellingError('invalid_outcome', 400);
-  const run = getRun(db, user, runId);
-  if (run.finishedAt) return run;
-  db.prepare(`UPDATE spelling_runs SET finished_at = ?, outcome = ?
-              WHERE id = ? AND user_id = ? AND finished_at IS NULL`)
-    .run(now.toISOString(), outcome, run.id, run.userId);
-  return getRun(db, user, runId);
+  return db.transaction(() => {
+    const run = getRun(db, user, runId);
+    if (run.finishedAt) return completionResult(db, run);
+    const info = db.prepare(`UPDATE spelling_runs SET finished_at = ?, outcome = ?
+                             WHERE id = ? AND user_id = ? AND finished_at IS NULL`)
+      .run(now.toISOString(), outcome, run.id, run.userId);
+    if (info.changes === 0) return completionResult(db, getRun(db, user, runId));
+    if (outcome === 'completed') {
+      settleRunAwards(db, run, { now });
+      recordSpellingDay(db, userOf(user), now);
+    }
+    return completionResult(db, getRun(db, user, runId));
+  })();
 }
 
 export const completeRun = (db, user, runId, options) => finishRun(db, user, runId, 'completed', options);

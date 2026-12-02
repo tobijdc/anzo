@@ -1,10 +1,16 @@
-// Migration 023: the spelling mode's own tables, card revisions, per-user progress, runs and idempotent first attempts.
+// Migrations 023 and 025: the spelling mode's own tables, card revisions, per-user progress, runs, idempotent first attempts and scoring.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import { openMemoryDb, runMigrations } from '../src/db/index.js';
 import { deleteUser, seedUsers, USER_TABLES } from '../src/lib/users.js';
 import { spellingCardId } from '../src/spelling/cards.js';
 
 const TABLES = ['spelling_attempts', 'spelling_cards', 'spelling_progress', 'spelling_runs'];
+const MIGRATIONS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../src/db/migrations');
 const idOf = (db, username) => db.prepare('SELECT id FROM users WHERE username = ?').pluck().get(username);
 const count = (db, table, where = '1 = 1', ...args) => db.prepare(`SELECT COUNT(*) FROM ${table} WHERE ${where}`).pluck().get(...args);
 
@@ -53,7 +59,7 @@ describe('migration 023: spelling tables', () => {
     ]);
     expect(columnNames(db, 'spelling_attempts')).toEqual([
       'id', 'run_id', 'user_id', 'card_id', 'first_attempt', 'submitted_text', 'correct', 'submitted_at',
-      'schedule_strength', 'schedule_due_day',
+      'schedule_strength', 'schedule_due_day', 'eligible', 'awarded_day', 'award_rank',
     ]);
 
     expect(indexList(db, 'spelling_cards')).toMatchObject({
@@ -77,8 +83,10 @@ describe('migration 023: spelling tables', () => {
       spelling_attempts_first: { uniq: 1, partial: 1 },
       spelling_attempts_run: { uniq: 0, partial: 0 },
       spelling_attempts_card: { uniq: 0, partial: 0 },
+      spelling_attempts_award_day_rank: { uniq: 1, partial: 1 },
     });
     expect(indexColumns(db, 'spelling_attempts_first')).toEqual(['run_id', 'card_id']);
+    expect(columnNames(db, 'daily_goal_days')).toContain('spelling_only');
   });
 
   it('enforces one live card id, one progress row per user and card, and one first attempt per run and card', () => {
@@ -158,5 +166,29 @@ describe('migration 023: spelling tables', () => {
     expect(count(db, 'spelling_progress', 'user_id = ?', kid2)).toBe(1);
     expect(count(db, 'spelling_progress', 'user_id NOT IN (SELECT id FROM users)')).toBe(0);
     expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
+  });
+
+  it('migration 025 leaves existing attempts and goal days without a retroactive award', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'anzo-mig-025-'));
+    try {
+      for (const f of fs.readdirSync(MIGRATIONS).filter((x) => parseInt(x, 10) <= 24)) fs.copyFileSync(path.join(MIGRATIONS, f), path.join(dir, f));
+      const db = new Database(':memory:');
+      db.pragma('foreign_keys = ON');
+      runMigrations(db, dir);
+      seedUsers(db);
+      const kid1 = idOf(db, 'kid1');
+      const { cardId } = insertCard(db);
+      insertProgress(db, kid1, cardId);
+      const runId = insertRun(db, kid1);
+      insertAttempt(db, runId, kid1, cardId, { first: true });
+      db.prepare("INSERT INTO daily_goal_days (user_id, day, goal, xp, reached_at) VALUES (?, '2026-09-01', 20, 30, 'x')").run(kid1);
+
+      expect(runMigrations(db)).toEqual(['025_spelling_scoring.sql']);
+      expect(db.prepare('SELECT eligible, awarded_day, award_rank FROM spelling_attempts').get())
+        .toEqual({ eligible: 0, awarded_day: null, award_rank: null });
+      expect(db.prepare('SELECT spelling_only FROM daily_goal_days').pluck().get()).toBe(0);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

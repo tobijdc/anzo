@@ -49,7 +49,7 @@ describe('migration 023: spelling tables', () => {
       'user_id', 'card_id', 'strength', 'due_day', 'created_at', 'updated_at',
     ]);
     expect(columnNames(db, 'spelling_runs')).toEqual([
-      'id', 'user_id', 'bank_revision', 'card_ids', 'started_at', 'finished_at', 'outcome',
+      'id', 'user_id', 'bank_revision', 'card_ids', 'started_at', 'finished_at', 'outcome', 'pinned_cards',
     ]);
     expect(columnNames(db, 'spelling_attempts')).toEqual([
       'id', 'run_id', 'user_id', 'card_id', 'first_attempt', 'submitted_text', 'correct', 'submitted_at',

@@ -48,6 +48,27 @@ GET  /api/practice/summary                                 { unlocked, due (voca
 POST /api/practice/start {mode: 'due'|'mistakes'}          201 { session: { id, mode, exercises: [{id, lessonId, packId}] } } | 409 practice_locked | no_mistakes
 POST /api/practice/:id/attempt {exerciseId,answer}         like a lesson attempt; the exercise must be in that session; first_try computed server-side
 POST /api/practice/:id/complete {startedAt?}               { xpEarned, score, firstTryCorrect, total, stats, dailyGoal, badges } | 400 practice_incomplete | 409 practice_finished
+GET  /api/spelling/summary                                 learner: can this child practise spelling now? { bank: {published, words}, due (words due today),
+                                                           fresh (never seen), openRun: {id, startedAt} | null, canStart, reason: null | no_bank | nothing_due |
+                                                           no_cards }. Spelling is no course: it only reads the spelling bank and this learner's words; an open run
+                                                           remains resumable across bank changes and card removal, using the card text pinned when it started
+POST /api/spelling/runs                                    learner, empty body: start a round, or resume this learner's unfinished run, even across bank changes →
+                                                           201 { created: true, state } | 200 { created: false, state } (a second tab converges on the same
+                                                           run) | 409 no_bank / nothing_due / no_cards (only when no run is open)
+GET  /api/spelling/runs/:id                                learner: a round's state, and reading starts, changes and extends nothing: { run: {id, startedAt,
+                                                           finishedAt, outcome, finished}, answered, finished, current: {promptId, word, sentence} | null,
+                                                           promptError: 'audio_missing' | 'card_missing' | null, result } | 404 run_not_found (another learner's run is that
+                                                           same 404). word and sentence are {audio, audioSlow} clip URLs from the published manifest; a
+                                                           missing clip is promptError instead of typed text or another word's audio
+POST /api/spelling/runs/:id/attempt {promptId, answer}     learner: { attempt: {attemptId, promptId, firstAttempt, correct, answer, expected (only when
+                                                           wrong), firstDifference, differences, strength, dueDay, replayed}, state } — state is the round as it
+                                                           stands now, so its current prompt is the next one to answer. 409 prompt_stale (that prompt is no
+                                                           longer current: read the state and answer what it names; nothing was stored) | run_finished |
+                                                           400 invalid_prompt / invalid_answer. A replay of the same answer to the same prompt returns the same
+                                                           verdict and stores nothing
+POST /api/spelling/runs/:id/complete                       learner: { result: {runId, outcome, startedAt, finishedAt, answered, correct}, replayed } | 409
+                                                           run_incomplete (the engine still requires an answer) | 404 run_not_found. An open run closes only by finishing or
+                                                           ending explicitly. Finishing is one-way: a repeat answers with the stored result and awards nothing
 GET  /api/profile                                          { user, stats, wordsLearned (active course), courses: [{track, xp, wordsLearned, lessonsDone}], dailyGoal,
                                                            goalWeek: [{day, xp, reached}], badges: [... track? (level badges), earnedAt|null, count?] }
 POST /api/progress/reset {scope:'track'|'pack',track?,packId?,password,confirm}   self-service, a course the learner sees (track default = active):
@@ -134,6 +155,14 @@ POST /api/admin/preview/attempt {exerciseId, answer}       admin: grades any loa
 `/audio/<track>/<16 hex>.mp3` are the only files served from
 `audio/` (`audio/mpeg`, `Accept-Ranges`, clips `immutable` for a year). Everything else under
 `/audio`, notably `manifest.json`, is 404: it maps text to files and would reveal listening answers.
+
+Spelling answers never leave the server before they are earned: `summary`, `runs` and the state of a round carry no
+word, example sentence, queue or remaining card list, only opaque clip URLs and a `promptId` that names one *occurrence*
+in a round rather than the word — the delayed retry of a missed word comes back under a new `promptId` (its audio is the
+same clip), so a client always sends back the `promptId` it was given and never a card id, a word or a position. An
+open run's card text is pinned at start, so later bank edits do not change its prompts or grading; the API still exposes
+only that run's clips. An answer the child typed is graded the moment it arrives, so its own response may name that word; a retry the engine
+counts as a replay of the first attempt (the same wrong text again) returns that verdict and leaves the retry current.
 
 `stats` = `{ xp, streak, streakBest, lastActiveDate, activeToday }`. `streak` is the
 *effective* streak: 0 if the last lesson was before yesterday (Amsterdam date).

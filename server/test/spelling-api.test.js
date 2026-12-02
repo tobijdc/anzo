@@ -1,0 +1,664 @@
+// The spelling API: summary, start/resume, read, attempt and complete over HTTP, with the answers never leaving the
+// server. A temporary audio directory holds one dummy clip per needs (no rendering), and the database is in memory.
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import pino from 'pino';
+import request from 'supertest';
+import { afterAll, describe, expect, it } from 'vitest';
+import { createApp } from '../src/app.js';
+import { normalizeText } from '../src/audio/clips.js';
+import { loadAudio } from '../src/audio/manifest.js';
+import { loadContent } from '../src/content/loader.js';
+import { openMemoryDb } from '../src/db/index.js';
+import { seedUsers } from '../src/lib/users.js';
+import { spellingCardId } from '../src/spelling/cards.js';
+import { buildManifest } from '../../scripts/render-audio/render.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const CONTENT_DIR = path.resolve(here, '../../content');
+const content = loadContent({ contentDir: CONTENT_DIR });
+const STAMP = '2026-09-01T08:00:00.000Z';
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'anzo-spelling-api-'));
+afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+let fixtures = 0;
+
+/** A fake rendered audio directory: one 1 KB file per word / example sentence, normal and slow, plus the manifest. */
+function audioFixture(cards) {
+  const dir = path.join(tmp, `audio-${(fixtures += 1)}`);
+  fs.mkdirSync(dir, { recursive: true });
+  const clips = [];
+  const add = (speed, text) => {
+    const said = normalizeText(text);
+    const file = `de/${createHash('sha1').update(`${speed}\u0000${said}`).digest('hex').slice(0, 16)}.mp3`;
+    fs.mkdirSync(path.join(dir, 'de'), { recursive: true });
+    fs.writeFileSync(path.join(dir, file), Buffer.alloc(1000, 7));
+    clips.push({ track: 'de', speed, text: said, file });
+  };
+  for (const card of cards) {
+    for (const speed of ['normal', 'slow']) {
+      add(speed, card.word);
+      if (card.exampleSentence) add(speed, card.exampleSentence);
+    }
+  }
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(buildManifest(clips, {}, {})));
+  return dir;
+}
+
+const card = (word, exampleSentence = `Ein Satz mit ${word}.`) => ({ word, exampleSentence });
+
+/** The app over an in-memory database with these cards in the live bank (and their clips 'rendered'). */
+function makeApp(cards, { rendered = cards } = {}) {
+  const db = openMemoryDb();
+  seedUsers(db);
+  const audioDir = audioFixture(rendered);
+  const config = {
+    version: 'test', sessionSecret: 'x'.repeat(48), dataDir: tmp, audioDir, modelsDir: tmp, contentDir: CONTENT_DIR,
+    clientDist: path.join(tmp, 'no-dist'), loginRateLimit: 10,
+  };
+  // only the spelling clips are needed here, so the loader is not asked to check every pack clip
+  const audio = loadAudio({ audioDir, contentDir: CONTENT_DIR, content: { packs: new Map() } });
+  const app = createApp({ db, content, audio, config, logger: pino({ level: 'silent' }) });
+  const words = new Map();
+  for (const entry of cards) words.set(addCard(db, entry), entry.word);
+  return { db, app, words };
+}
+
+function addCard(db, { word, locale = 'de-AT', exampleSentence = null, category = 'Nomen' }) {
+  const cardId = spellingCardId({ locale, word });
+  db.prepare(`INSERT INTO spelling_cards
+              (card_id, locale, word, example_sentence, category, archived, created_at, archived_at)
+              VALUES (?, ?, ?, ?, ?, 0, ?, NULL)`)
+    .run(cardId, locale, word, exampleSentence, category, STAMP);
+  return cardId;
+}
+
+/** A learner with no course at all (spelling must not depend on the lesson programme). */
+function withoutCourses(db, username) {
+  const id = db.prepare('SELECT id FROM users WHERE username = ?').pluck().get(username);
+  db.prepare('DELETE FROM user_courses WHERE user_id = ?').run(id);
+  db.prepare('UPDATE users SET active_track = NULL WHERE id = ?').run(id);
+  return id;
+}
+
+async function login(app, username) {
+  const agent = request.agent(app);
+  const res = await agent.post('/api/auth/login').send({ username, password: username });
+  expect(res.status).toBe(200);
+  return agent;
+}
+
+const runCardIds = (db, runId) => JSON.parse(db.prepare('SELECT card_ids FROM spelling_runs WHERE id = ?').pluck().get(runId));
+const attemptCount = (db, runId) => db.prepare('SELECT COUNT(*) FROM spelling_attempts WHERE run_id = ?').pluck().get(runId);
+const runCount = (db) => db.prepare('SELECT COUNT(*) FROM spelling_runs').pluck().get();
+const progressOf = (db, userId, cardId) => db.prepare('SELECT strength, due_day FROM spelling_progress WHERE user_id = ? AND card_id = ?')
+  .get(userId, cardId);
+
+/** Assert that none of the bank's words or example sentences occurs anywhere in a serialized response body. */
+function expectNoAnswer(body, cards) {
+  const json = JSON.stringify(body);
+  const leaked = cards.flatMap((entry) => [entry.word, entry.exampleSentence ?? '']).filter((text) => text && json.includes(text));
+  expect(leaked).toEqual([]);
+}
+
+describe('spelling API', () => {
+  it('without a bank the summary says no_bank and a round is refused', async () => {
+    const { app } = makeApp([]);
+    const kid = await login(app, 'kid1');
+
+    const summary = await kid.get('/api/spelling/summary');
+    expect(summary.status).toBe(200);
+    expect(summary.body).toEqual({
+      bank: { published: false, words: 0 }, due: 0, fresh: 0, openRun: null, canStart: false, reason: 'no_bank',
+    });
+    expect((await kid.post('/api/spelling/runs')).body).toEqual({ error: 'no_bank' });
+    expect((await kid.post('/api/spelling/runs')).status).toBe(409);
+  });
+
+  it('plays a whole round on a fresh profile with no course: start, hear, answer, finish', async () => {
+    const cards = [card('Haus'), card('Schule'), card('Berg')];
+    const { db, app, words } = makeApp(cards);
+    const userId = withoutCourses(db, 'kid1');
+    const kid = await login(app, 'kid1');
+
+    const summary = await kid.get('/api/spelling/summary');
+    expect(summary.status).toBe(200);
+    expect(summary.body).toMatchObject({ bank: { published: true, words: 3 }, fresh: 3, due: 0, openRun: null, canStart: true, reason: null });
+
+    const started = await kid.post('/api/spelling/runs');
+    expect(started.status).toBe(201);
+    expect(started.body.created).toBe(true);
+    const { run, answered, finished, current, promptError, result } = started.body.state;
+    expect(run.finished).toBe(false);
+    expect(answered).toBe(0);
+    expect(finished).toBe(false);
+    expect(promptError).toBeNull();
+    expect(result).toBeNull();
+    expect(typeof current.promptId).toBe('string');
+    expect(Object.keys(current).sort()).toEqual(['promptId', 'sentence', 'word']);
+    for (const pair of [current.word, current.sentence]) {
+      expect(pair.audio).toMatch(/^\/audio\/de\/[0-9a-f]{16}\.mp3$/);
+      expect(pair.audioSlow).toMatch(/^\/audio\/de\/[0-9a-f]{16}\.mp3$/);
+      expect(pair.audio).not.toBe(pair.audioSlow);
+    }
+    // the clip is really served by the existing audio path
+    const clip = await kid.get(current.word.audio);
+    expect(clip.status).toBe(200);
+    expect(clip.headers['content-type']).toBe('audio/mpeg');
+    // no answer yet: no word, no example sentence, nothing to read the word from
+    expectNoAnswer(started.body, cards);
+
+    const runId = run.id;
+    expect(runCardIds(db, runId)).toHaveLength(3);
+    expect(summary.body.bank.words).toBe(3);
+
+    // answer every prompt correctly, reading each word from the pinned card set (the test's own knowledge)
+    let prompt = current;
+    const order = runCardIds(db, runId).map((cardId) => words.get(cardId));
+    for (const [index, word] of order.entries()) {
+      const stateBefore = (await kid.get(`/api/spelling/runs/${runId}`)).body;
+      expect(stateBefore.current.promptId).toBe(prompt.promptId);
+      expectNoAnswer(stateBefore, cards.filter((entry) => entry.word !== word));
+
+      const attempt = await kid.post(`/api/spelling/runs/${runId}/attempt`).send({ promptId: prompt.promptId, answer: word });
+      expect(attempt.status).toBe(200);
+      expect(attempt.body.attempt).toMatchObject({
+        promptId: prompt.promptId, correct: true, expected: null, differences: [], replayed: false, firstAttempt: true,
+      });
+      expect(attempt.body.state.answered).toBe(index + 1);
+      prompt = attempt.body.state.current;
+    }
+
+    expect(prompt).toBeNull();
+    expect((await kid.get(`/api/spelling/runs/${runId}`)).body.current).toBeNull();
+    expect((await kid.get(`/api/spelling/runs/${runId}`)).body.finished).toBe(false);
+
+    const completed = await kid.post(`/api/spelling/runs/${runId}/complete`);
+    expect(completed.status).toBe(200);
+    expect(completed.body).toMatchObject({
+      replayed: false,
+      result: { runId, outcome: 'completed', answered: 3, correct: 3 },
+    });
+    expect(completed.body.result.finishedAt).toEqual(expect.any(String));
+
+    // a one-way door: the same stored result, nothing awarded again
+    const again = await kid.post(`/api/spelling/runs/${runId}/complete`);
+    expect(again.status).toBe(200);
+    expect(again.body).toEqual({ ...completed.body, replayed: true });
+
+    const stateAfter = (await kid.get(`/api/spelling/runs/${runId}`)).body;
+    expect(stateAfter).toMatchObject({ finished: true, current: null, answered: 3 });
+    expect(stateAfter.result).toEqual(completed.body.result);
+    expectNoAnswer(stateAfter, cards);
+
+    // a completed round takes no attempts and cannot be revived
+    const late = await kid.post(`/api/spelling/runs/${runId}/attempt`).send({ promptId: 'whatever', answer: 'Haus' });
+    expect(late.status).toBe(409);
+    expect(late.body).toEqual({ error: 'run_finished' });
+
+    // the schedule moved once per word, and reading the state changed nothing
+    expect(attemptCount(db, runId)).toBe(3);
+    expect(progressOf(db, userId, [...words.keys()][0])).toMatchObject({ strength: 1 });
+  });
+
+  it('resumes the same open round at the same prompt after a refresh, and concurrent starts converge on it', async () => {
+    const cards = [card('Haus'), card('Schule'), card('Berg')];
+    const { db, app } = makeApp(cards);
+    const kid = await login(app, 'kid1');
+
+    const first = await kid.post('/api/spelling/runs');
+    expect(first.status).toBe(201);
+    const runId = first.body.state.run.id;
+
+    const resumed = await kid.post('/api/spelling/runs');
+    expect(resumed.status).toBe(200);
+    expect(resumed.body.created).toBe(false);
+    expect(resumed.body.state.run.id).toBe(runId);
+    expect(resumed.body.state.current.promptId).toBe(first.body.state.current.promptId);
+
+    // reading twice neither starts nor moves anything
+    const read = await kid.get(`/api/spelling/runs/${runId}`);
+    expect(read.body).toEqual(resumed.body.state);
+    expect(runCount(db)).toBe(1);
+    expect(attemptCount(db, runId)).toBe(0);
+
+    // the open run is offered in the summary and can be resumed
+    const summary = await kid.get('/api/spelling/summary');
+    expect(summary.body.openRun).toEqual({ id: runId, startedAt: read.body.run.startedAt });
+    expect(summary.body.canStart).toBe(true);
+
+    // a second tab at the same moment: one round, every caller answers it
+    const cardIds = [card('Nacht'), card('Anker')];
+    const other = makeApp(cardIds);
+    const kid2 = await login(other.app, 'kid2');
+    const calls = await Promise.all(Array.from({ length: 5 }, () => kid2.post('/api/spelling/runs')));
+    expect(calls.filter((res) => res.body.created === true)).toHaveLength(1);
+    expect(new Set(calls.map((res) => res.body.state.run.id)).size).toBe(1);
+    expect(runCount(other.db)).toBe(1);
+  });
+
+  it('returns the same verdict for a replayed attempt and stores nothing twice', async () => {
+    const cards = [card('Haus'), card('Schule'), card('Berg')];
+    const { db, app, words } = makeApp(cards);
+    const userId = withoutCourses(db, 'kid1');
+    const kid = await login(app, 'kid1');
+
+    const { body } = await kid.post('/api/spelling/runs');
+    const runId = body.state.run.id;
+    const prompt = body.state.current;
+    const order = runCardIds(db, runId);
+    const answer = words.get(order[0]);
+
+    const first = await kid.post(`/api/spelling/runs/${runId}/attempt`).send({ promptId: prompt.promptId, answer });
+    expect(first.status).toBe(200);
+    expect(first.body.attempt.correct).toBe(true);
+    const afterFirst = progressOf(db, userId, order[0]);
+
+    const replay = await kid.post(`/api/spelling/runs/${runId}/attempt`).send({ promptId: prompt.promptId, answer });
+    expect(replay.status).toBe(200);
+    expect(replay.body.attempt).toEqual({ ...first.body.attempt, replayed: true });
+    expect(replay.body.state).toEqual(first.body.state);
+    expect(attemptCount(db, runId)).toBe(1);
+    expect(progressOf(db, userId, order[0])).toEqual(afterFirst);
+
+    // a wrong answer names the expected spelling and the differing characters, once
+    const next = first.body.state.current;
+    const nextWord = words.get(runCardIds(db, runId)[1]);
+    const wrong = await kid.post(`/api/spelling/runs/${runId}/attempt`).send({ promptId: next.promptId, answer: `${nextWord}x` });
+    expect(wrong.status).toBe(200);
+    expect(wrong.body.attempt).toMatchObject({ correct: false, expected: nextWord, replayed: false });
+    expect(wrong.body.attempt.differences).toEqual([nextWord.length]);
+    expect(wrong.body.attempt.firstDifference).toBe(nextWord.length);
+    expect(attemptCount(db, runId)).toBe(2);
+    const replayWrong = await kid.post(`/api/spelling/runs/${runId}/attempt`).send({ promptId: next.promptId, answer: `${nextWord}x` });
+    expect(replayWrong.body.attempt).toEqual({ ...wrong.body.attempt, replayed: true });
+    expect(attemptCount(db, runId)).toBe(2);
+  });
+
+  it('refuses a submission for a prompt that is no longer current, and does not spend its retry', async () => {
+    const cards = ['Haus', 'Schule', 'Berg', 'Nacht', 'Anker', 'Balken'].map((word) => card(word));
+    const { db, app, words } = makeApp(cards);
+    const kid = await login(app, 'kid1');
+
+    const { body } = await kid.post('/api/spelling/runs');
+    const runId = body.state.run.id;
+    const order = runCardIds(db, runId);
+    const prompt = body.state.current;
+
+    // a miss on the first card: the retry is scheduled further down the round
+    const missed = words.get(order[0]);
+    const wrong = await kid.post(`/api/spelling/runs/${runId}/attempt`).send({ promptId: prompt.promptId, answer: 'falsch' });
+    expect(wrong.status).toBe(200);
+    expect(wrong.body.attempt).toMatchObject({ correct: false, expected: missed });
+    expect(wrong.body.state.current.promptId).not.toBe(prompt.promptId);
+    expect(attemptCount(db, runId)).toBe(1);
+
+    // the answered prompt is stale for a different answer, and the retry of the missed word is not consumed
+    const stale = await kid.post(`/api/spelling/runs/${runId}/attempt`).send({ promptId: prompt.promptId, answer: missed });
+    expect(stale.status).toBe(409);
+    expect(stale.body).toEqual({ error: 'prompt_stale' });
+    expect(attemptCount(db, runId)).toBe(1);
+
+    // an unknown prompt id is stale too, and changes nothing
+    const unknown = await kid.post(`/api/spelling/runs/${runId}/attempt`).send({ promptId: 'deadbeefdeadbeef', answer: 'Haus' });
+    expect(unknown.status).toBe(409);
+    expect(unknown.body).toEqual({ error: 'prompt_stale' });
+    expect(attemptCount(db, runId)).toBe(1);
+
+    // the caller re-reads the state and answers what it names
+    const reread = await kid.get(`/api/spelling/runs/${runId}`);
+    expect(reread.status).toBe(200);
+    const word = words.get(runCardIds(db, runId).find((cardId) => cardId !== order[0]));
+    const answered = await kid.post(`/api/spelling/runs/${runId}/attempt`)
+      .send({ promptId: reread.body.current.promptId, answer: word });
+    expect(answered.status).toBe(200);
+    expect(answered.body.attempt.correct).toBe(true);
+  });
+
+  it('brings a missed word back as a delayed retry with a new prompt id, and completes after it', async () => {
+    const cards = ['Haus', 'Schule', 'Berg', 'Nacht', 'Anker', 'Balken'].map((word) => card(word));
+    const { db, app, words } = makeApp(cards);
+    const kid = await login(app, 'kid1');
+
+    const { body } = await kid.post('/api/spelling/runs');
+    const runId = body.state.run.id;
+    const order = runCardIds(db, runId);
+    expect(order).toHaveLength(6);
+    const first = body.state.current;
+    const missed = words.get(order[0]);
+
+    const wrong = await kid.post(`/api/spelling/runs/${runId}/attempt`).send({ promptId: first.promptId, answer: 'falsch' });
+    expect(wrong.status).toBe(200);
+    let prompt = wrong.body.state.current;
+
+    // the five cards that come before the retry are answered correctly
+    for (let i = 1; i < 6; i += 1) {
+      const word = words.get(runCardIds(db, runId)[i]);
+      const attempt = await kid.post(`/api/spelling/runs/${runId}/attempt`).send({ promptId: prompt.promptId, answer: word });
+      expect(attempt.status).toBe(200);
+      prompt = attempt.body.state.current;
+    }
+
+    // the retry is the same word with the same audio, under a new per-occurrence prompt id
+    expect(prompt.promptId).not.toBe(first.promptId);
+    expect(prompt.word).toEqual(first.word);
+    expect(prompt.sentence).toEqual(first.sentence);
+    expect((await kid.get(`/api/spelling/runs/${runId}`)).body.answered).toBe(6);
+
+    const retried = await kid.post(`/api/spelling/runs/${runId}/attempt`).send({ promptId: prompt.promptId, answer: missed });
+    expect(retried.status).toBe(200);
+    // the retry is unscored: it carries the first attempt's schedule and moves nothing
+    expect(retried.body.attempt).toMatchObject({
+      correct: true, firstAttempt: false, replayed: false, expected: null, answer: missed,
+      strength: wrong.body.attempt.strength, dueDay: wrong.body.attempt.dueDay,
+    });
+    expect(retried.body.state.current).toBeNull();
+    expect(attemptCount(db, runId)).toBe(7);
+
+    const completed = await kid.post(`/api/spelling/runs/${runId}/complete`);
+    expect(completed.status).toBe(200);
+    expect(completed.body.result).toMatchObject({ outcome: 'completed', answered: 7, correct: 6 });
+
+    // the schedule followed the first attempt only: the miss is due tomorrow, not sooner or later
+    const progress = progressOf(db, db.prepare('SELECT id FROM users WHERE username = ?').pluck().get('kid1'), order[0]);
+    expect(progress.strength).toBe(1);
+  });
+
+  it('cannot complete a round the engine still requires an answer for', async () => {
+    const { app } = makeApp([card('Haus'), card('Schule')]);
+    const kid = await login(app, 'kid1');
+    const { body } = await kid.post('/api/spelling/runs');
+    const incomplete = await kid.post(`/api/spelling/runs/${body.state.run.id}/complete`);
+    expect(incomplete.status).toBe(409);
+    expect(incomplete.body).toEqual({ error: 'run_incomplete' });
+  });
+
+  it('keeps another learner\'s run and an unknown run indistinguishable', async () => {
+    const { db, app } = makeApp([card('Haus'), card('Schule')]);
+    const kid1 = await login(app, 'kid1');
+    const kid2 = await login(app, 'kid2');
+    const { body } = await kid1.post('/api/spelling/runs');
+    const runId = body.state.run.id;
+    const promptId = body.state.current.promptId;
+
+    const foreign = [
+      await kid2.get(`/api/spelling/runs/${runId}`),
+      await kid2.post(`/api/spelling/runs/${runId}/attempt`).send({ promptId, answer: 'Haus' }),
+      await kid2.post(`/api/spelling/runs/${runId}/complete`),
+    ];
+    const unknown = [
+      await kid2.get('/api/spelling/runs/999999'),
+      await kid2.post('/api/spelling/runs/999999/attempt').send({ promptId, answer: 'Haus' }),
+      await kid2.post('/api/spelling/runs/999999/complete'),
+    ];
+    for (const [index, res] of foreign.entries()) {
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({ error: 'run_not_found' });
+      expect(res.body).toEqual(unknown[index].body);
+      expect(unknown[index].status).toBe(404);
+    }
+    // the foreign calls changed nothing
+    expect(attemptCount(db, runId)).toBe(0);
+    expect(db.prepare('SELECT finished_at FROM spelling_runs WHERE id = ?').pluck().get(runId)).toBeNull();
+  });
+
+  it('refuses unauthenticated and malformed requests with the existing answers', async () => {
+    const { db, app } = makeApp([card('Haus'), card('Schule')]);
+    const anonymous = request(app);
+    expect((await anonymous.get('/api/spelling/summary')).status).toBe(401);
+    expect((await anonymous.get('/api/spelling/summary')).body).toEqual({ error: 'unauthenticated' });
+    expect((await anonymous.post('/api/spelling/runs')).body).toEqual({ error: 'unauthenticated' });
+    expect((await anonymous.get('/api/spelling/runs/1')).status).toBe(401);
+    expect((await anonymous.post('/api/spelling/runs/1/attempt').send({ promptId: 'x', answer: 'y' })).status).toBe(401);
+    expect((await anonymous.post('/api/spelling/runs/1/complete')).status).toBe(401);
+
+    const kid = await login(app, 'kid1');
+    const { body } = await kid.post('/api/spelling/runs');
+    const runId = body.state.run.id;
+    const promptId = body.state.current.promptId;
+
+    const cases = [
+      [{ answer: 'Haus' }, 'invalid_prompt'],
+      [{ promptId: '', answer: 'Haus' }, 'invalid_prompt'],
+      [{ promptId: 42, answer: 'Haus' }, 'invalid_prompt'],
+      [{ promptId, answer: 42 }, 'invalid_answer'],
+      [{ promptId, answer: 'x'.repeat(401) }, 'invalid_answer'],
+      [{ promptId }, 'invalid_answer'],
+    ];
+    for (const [payload, error] of cases) {
+      const res = await kid.post(`/api/spelling/runs/${runId}/attempt`).send(payload);
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({ error });
+    }
+    // a broken JSON body is the app's existing validation answer
+    const broken = await kid.post(`/api/spelling/runs/${runId}/attempt`).set('Content-Type', 'application/json').send('{"promptId":');
+    expect(broken.status).toBe(400);
+    expect(broken.body).toEqual({ error: 'invalid_json' });
+    expect(attemptCount(db, runId)).toBe(0);
+  });
+
+  it('never names an unanswered word in any ungraded response', async () => {
+    const cards = [card('Haus'), card('Schule'), card('Berg'), card('Nacht')];
+    const { db, app, words } = makeApp(cards);
+    const kid = await login(app, 'kid1');
+
+    const ungraded = [await kid.get('/api/spelling/summary'), await kid.post('/api/spelling/runs')];
+    const runId = ungraded[1].body.state.run.id;
+    expectNoAnswer(ungraded[0].body, cards);
+    expectNoAnswer(ungraded[1].body, cards);
+
+    ungraded.push(await kid.get(`/api/spelling/runs/${runId}`));
+    expectNoAnswer(ungraded.at(-1).body, cards);
+
+    // a wrong answer earns its own word, but the state it advances to names no other one
+    const prompt = ungraded[1].body.state.current;
+    const missed = words.get(runCardIds(db, runId)[0]);
+    const wrong = await kid.post(`/api/spelling/runs/${runId}/attempt`).send({ promptId: prompt.promptId, answer: 'falsch' });
+    expectNoAnswer(wrong.body.state, cards.filter((entry) => entry.word !== missed));
+
+    // the raw text of the words and sentences is nowhere in the ungraded responses
+    for (const res of ungraded) {
+      const json = JSON.stringify(res.body);
+      for (const entry of cards) {
+        expect(json).not.toContain(entry.word);
+        expect(json).not.toContain(entry.exampleSentence);
+      }
+    }
+  });
+
+  it('reports a missing clip as a prompt error instead of falling back to the typed word', async () => {
+    const cards = [card('Haus'), card('Schule')];
+    const { app } = makeApp(cards, { rendered: [] });
+    const kid = await login(app, 'kid1');
+
+    const started = await kid.post('/api/spelling/runs');
+    expect(started.status).toBe(201);
+    expect(started.body.state).toMatchObject({ current: null, promptError: 'audio_missing', finished: false });
+    expectNoAnswer(started.body, cards);
+
+    const state = await kid.get(`/api/spelling/runs/${started.body.state.run.id}`);
+    expect(state.body).toMatchObject({ current: null, promptError: 'audio_missing' });
+    const attempt = await kid.post(`/api/spelling/runs/${started.body.state.run.id}/attempt`).send({ promptId: 'deadbeefdeadbeef', answer: 'Haus' });
+    expect(attempt.body).toEqual({ error: 'prompt_stale' });
+  });
+
+  it('replays an exact empty answer after finish without changing settlement', async () => {
+    const cards = ['Haus', 'Schule', 'Berg', 'Baum', 'Wasser', 'Sonne', 'Blume'].map((word) => card(word));
+    const { db, app, words } = makeApp(cards);
+    const userId = withoutCourses(db, 'kid1');
+    const kid = await login(app, 'kid1');
+    const started = await kid.post('/api/spelling/runs');
+    const runId = started.body.state.run.id;
+    const order = runCardIds(db, runId);
+    const firstPrompt = started.body.state.current;
+
+    const empty = await kid.post(`/api/spelling/runs/${runId}/attempt`)
+      .send({ promptId: firstPrompt.promptId, answer: '' });
+    expect(empty.status).toBe(200);
+    expect(empty.body.attempt).toMatchObject({ correct: false, answer: '', replayed: false });
+
+    let state = empty.body.state;
+    for (const cardId of order.slice(1)) {
+      const answer = await kid.post(`/api/spelling/runs/${runId}/attempt`)
+        .send({ promptId: state.current.promptId, answer: words.get(cardId) });
+      expect(answer.status).toBe(200);
+      state = answer.body.state;
+    }
+    const retryPrompt = state.current;
+    expect(retryPrompt.promptId).not.toBe(firstPrompt.promptId);
+    const retry = await kid.post(`/api/spelling/runs/${runId}/attempt`)
+      .send({ promptId: retryPrompt.promptId, answer: words.get(order[0]) });
+    expect(retry.status).toBe(200);
+    expect(retry.body.state.current).toBeNull();
+    expect((await kid.post(`/api/spelling/runs/${runId}/complete`)).body.replayed).toBe(false);
+
+    const before = {
+      attempts: attemptCount(db, runId),
+      progress: db.prepare('SELECT * FROM spelling_progress WHERE user_id = ? ORDER BY card_id').all(userId),
+      stats: db.prepare('SELECT * FROM user_stats WHERE user_id = ?').get(userId),
+      practice: db.prepare('SELECT * FROM practice_sessions WHERE user_id = ? ORDER BY id').all(userId),
+      goalDays: db.prepare('SELECT * FROM daily_goal_days WHERE user_id = ? ORDER BY day').all(userId),
+    };
+    const replay = await kid.post(`/api/spelling/runs/${runId}/attempt`)
+      .send({ promptId: firstPrompt.promptId, answer: '' });
+    expect(replay.status).toBe(200);
+    expect(replay.body.attempt).toEqual({ ...empty.body.attempt, replayed: true });
+    expect(replay.body.state.finished).toBe(true);
+
+    const changed = await kid.post(`/api/spelling/runs/${runId}/attempt`)
+      .send({ promptId: firstPrompt.promptId, answer: 'different' });
+    expect(changed.status).toBe(409);
+    expect(changed.body).toEqual({ error: 'run_finished' });
+    expect({
+      attempts: attemptCount(db, runId),
+      progress: db.prepare('SELECT * FROM spelling_progress WHERE user_id = ? ORDER BY card_id').all(userId),
+      stats: db.prepare('SELECT * FROM user_stats WHERE user_id = ?').get(userId),
+      practice: db.prepare('SELECT * FROM practice_sessions WHERE user_id = ? ORDER BY id').all(userId),
+      goalDays: db.prepare('SELECT * FROM daily_goal_days WHERE user_id = ? ORDER BY day').all(userId),
+    }).toEqual(before);
+  });
+
+  it('resumes a pinned run after its bank cards are archived, and finishes it normally', async () => {
+    const cards = [card('Haus'), card('Schule')];
+    const { db, app, words } = makeApp(cards);
+    const userId = withoutCourses(db, 'kid1');
+    const kid = await login(app, 'kid1');
+
+    for (const cardId of db.prepare('SELECT card_id FROM spelling_cards').pluck().all()) {
+      db.prepare(`INSERT INTO spelling_progress (user_id, card_id, strength, due_day, created_at, updated_at)
+                  VALUES (?, ?, 1, '2999-12-31', ?, ?)`).run(userId, cardId, STAMP, STAMP);
+    }
+    const waiting = await kid.get('/api/spelling/summary');
+    expect(waiting.body).toMatchObject({ bank: { published: true, words: 2 }, due: 0, fresh: 0, canStart: false, reason: 'nothing_due' });
+    expect((await kid.post('/api/spelling/runs')).body).toEqual({ error: 'nothing_due' });
+
+    db.prepare("UPDATE spelling_progress SET due_day = '2020-01-01' WHERE user_id = ?").run(userId);
+    const started = await kid.post('/api/spelling/runs');
+    expect(started.status).toBe(201);
+    const runId = started.body.state.run.id;
+    const promptId = started.body.state.current.promptId;
+    const order = runCardIds(db, runId);
+
+    db.prepare('UPDATE spelling_cards SET archived = 1, archived_at = ? WHERE archived = 0').run(STAMP);
+    const summary = await kid.get('/api/spelling/summary');
+    expect(summary.body).toMatchObject({ bank: { published: false, words: 0 }, canStart: true, reason: null,
+      openRun: { id: runId, startedAt: started.body.state.run.startedAt } });
+    expectNoAnswer(summary.body, cards);
+
+    const resumed = await kid.post('/api/spelling/runs');
+    expect(resumed.status).toBe(200);
+    expect(resumed.body.created).toBe(false);
+    expect(resumed.body.state.run.id).toBe(runId);
+    expect(resumed.body.state.current.promptId).toBe(promptId);
+    expectNoAnswer(resumed.body, cards);
+    const reread = await kid.get(`/api/spelling/runs/${runId}`);
+    expect(reread.body.current.promptId).toBe(promptId);
+    expectNoAnswer(reread.body, cards);
+
+    const first = await kid.post(`/api/spelling/runs/${runId}/attempt`)
+      .send({ promptId, answer: words.get(order[0]) });
+    expect(first.status).toBe(200);
+    expect(first.body.attempt).toMatchObject({ correct: true, answer: words.get(order[0]) });
+    let state = first.body.state;
+    const nextCardId = order.find((id) => id !== order[0]);
+    const next = await kid.post(`/api/spelling/runs/${runId}/attempt`)
+      .send({ promptId: state.current.promptId, answer: words.get(nextCardId) });
+    expect(next.status).toBe(200);
+    expect(next.body.attempt.correct).toBe(true);
+    expect(next.body.state.current).toBeNull();
+    expect(attemptCount(db, runId)).toBe(2);
+    const finished = await kid.post(`/api/spelling/runs/${runId}/complete`);
+    expect(finished.body.replayed).toBe(false);
+    const late = await kid.post(`/api/spelling/runs/${runId}/attempt`).send({ promptId, answer: 'different' });
+    expect(late.status).toBe(409);
+    expect(late.body).toEqual({ error: 'run_finished' });
+  });
+
+  it('keeps card text pinned to an open run while new runs use the updated bank row', async () => {
+    const oldCard = card('Haus', 'Der alte Satz.');
+    const newSentence = 'Der neue Satz.';
+    const { db, app, words } = makeApp([oldCard], { rendered: [oldCard, { ...oldCard, exampleSentence: newSentence }] });
+    const kid1 = await login(app, 'kid1');
+    const kid2 = await login(app, 'kid2');
+    const started = await kid1.post('/api/spelling/runs');
+    expect(started.status).toBe(201);
+    const runId = started.body.state.run.id;
+    const firstPrompt = started.body.state.current;
+    const cardId = runCardIds(db, runId)[0];
+    const originalRevision = db.prepare('SELECT bank_revision FROM spelling_runs WHERE id = ?').pluck().get(runId);
+    db.prepare('UPDATE spelling_cards SET example_sentence = ?, category = ? WHERE card_id = ?')
+      .run(newSentence, 'Updated', cardId);
+
+    const resumed = await kid1.post('/api/spelling/runs');
+    expect(resumed.status).toBe(200);
+    expect(resumed.body.state.run.id).toBe(runId);
+    expect(resumed.body.state.current.promptId).toBe(firstPrompt.promptId);
+    expect(resumed.body.state.current.sentence).toEqual(firstPrompt.sentence);
+    expectNoAnswer(resumed.body, [oldCard, { ...oldCard, exampleSentence: newSentence }]);
+
+    const answer = await kid1.post(`/api/spelling/runs/${runId}/attempt`)
+      .send({ promptId: firstPrompt.promptId, answer: words.get(cardId) });
+    expect(answer.status).toBe(200);
+    expect(answer.body.attempt.correct).toBe(true);
+    expect((await kid1.post(`/api/spelling/runs/${runId}/complete`)).body.replayed).toBe(false);
+
+    const fresh = await kid2.post('/api/spelling/runs');
+    expect(fresh.status).toBe(201);
+    expect(fresh.body.state.current.sentence.audio).not.toBe(firstPrompt.sentence.audio);
+    expect(fresh.body.state.current.sentence.audioSlow).not.toBe(firstPrompt.sentence.audioSlow);
+    expect(db.prepare('SELECT bank_revision FROM spelling_runs WHERE id = ?').pluck().get(fresh.body.state.run.id))
+      .not.toBe(originalRevision);
+    expectNoAnswer(fresh.body, [oldCard, { ...oldCard, exampleSentence: newSentence }]);
+    expect((await kid2.get(fresh.body.state.current.sentence.audio)).status).toBe(200);
+  });
+
+  it('keeps a run resumable and reports a missing pinned card without skipping it', async () => {
+    const cards = [card('Haus'), card('Schule')];
+    const { db, app, words } = makeApp(cards);
+    const kid = await login(app, 'kid1');
+    const started = await kid.post('/api/spelling/runs');
+    const runId = started.body.state.run.id;
+    const cardId = runCardIds(db, runId)[0];
+    const initialPromptId = started.body.state.current.promptId;
+    db.prepare('DELETE FROM spelling_cards WHERE card_id = ?').run(cardId);
+
+    const summary = await kid.get('/api/spelling/summary');
+    expect(summary.body).toMatchObject({ bank: { published: true, words: 1 }, canStart: true, openRun: { id: runId } });
+    const resumed = await kid.post('/api/spelling/runs');
+    expect(resumed.status).toBe(200);
+    expect(resumed.body.state.run.id).toBe(runId);
+    expect(resumed.body.state.current).toBeNull();
+    expect(resumed.body.state.promptError).toBe('card_missing');
+    expectNoAnswer(resumed.body, cards);
+    expect(attemptCount(db, runId)).toBe(0);
+
+    const staleCardSubmission = await kid.post(`/api/spelling/runs/${runId}/attempt`)
+      .send({ promptId: initialPromptId, answer: words.get(cardId) });
+    expect(staleCardSubmission.status).toBe(409);
+    expect(staleCardSubmission.body).toEqual({ error: 'card_not_found' });
+    expect(attemptCount(db, runId)).toBe(0);
+  });
+});

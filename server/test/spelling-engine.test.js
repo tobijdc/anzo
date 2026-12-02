@@ -154,10 +154,12 @@ describe('spelling runs and scheduling', () => {
     const { db, kid1 } = setup();
     const cardId = addDueCard(db, kid1, 'Wolke', { strength: 2, dueDay: TODAY });
     const firstRun = startRun(db, kid1, { now: NOW });
-    addCard(db, 'Regen'); // A bank revision permits a second open run while Wolke is still due.
-    const secondRun = startRun(db, kid1, { now: NOW });
-
     const first = submitAttempt(db, kid1, { runId: firstRun.id, cardId, answer: 'Wolke', now: NOW });
+    completeRun(db, kid1, firstRun.id, { now: NOW });
+
+    addCard(db, 'Regen');
+    db.prepare('UPDATE spelling_progress SET due_day = ? WHERE user_id = ? AND card_id = ?').run(TODAY, kid1, cardId);
+    const secondRun = startRun(db, kid1, { now: NOW });
     const later = submitAttempt(db, kid1, { runId: secondRun.id, cardId, answer: 'Wolke', now: NOW });
     const replay = submitAttempt(db, kid1, { runId: firstRun.id, cardId, answer: 'Wolke', now: NOW });
 
@@ -221,7 +223,7 @@ describe('spelling run ownership and lifecycle', () => {
     expect(db.prepare('SELECT COUNT(*) FROM spelling_progress WHERE user_id = ?').pluck().get(kid1)).toBe(0);
   });
 
-  it('resumes an open run for the same bank and starts a new one when the bank changed', () => {
+  it('resumes the open run after the bank changes', () => {
     const { db, kid1 } = setup();
     addDueCard(db, kid1, 'Stuhl');
     const first = startRun(db, kid1, { now: NOW });
@@ -233,8 +235,9 @@ describe('spelling run ownership and lifecycle', () => {
     addCard(db, 'Lampe');
     expect(currentBankRevision(db)).not.toBe(before);
     const changed = startRun(db, kid1, { now: new Date('2026-09-29T12:00:00Z') });
-    expect(changed.id).not.toBe(first.id);
-    expect(changed.bankRevision).not.toBe(first.bankRevision);
+    expect(changed.id).toBe(first.id);
+    expect(changed.bankRevision).toBe(first.bankRevision);
+    expect(changed.cards).toEqual(first.cards);
   });
 
   it('records a completed run once, even when finishing is repeated', () => {

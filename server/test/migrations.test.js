@@ -32,15 +32,17 @@ const open = () => {
   return db;
 };
 
-/** A migration runner on its own connection in its own thread, ready to start with its sibling. */
-function migrationWorker(dataDir, dir) {
-  const worker = new Worker(new URL('./fixtures/migration-worker.js', import.meta.url), { workerData: { dataDir, dir } });
+/** A migration runner on its own connection in its own thread, waiting with its sibling before either opens SQLite. */
+function migrationWorker(dataDir, dir, barrier) {
+  const worker = new Worker(new URL('./fixtures/migration-worker.js', import.meta.url), {
+    workerData: { dataDir, dir, barrier },
+  });
   const ready = new Promise((resolve, reject) => {
     worker.once('message', (message) => (message.ready ? resolve() : reject(new Error(`unexpected message ${JSON.stringify(message)}`))));
     worker.once('error', reject);
   });
   const finished = new Promise((resolve, reject) => {
-    worker.on('message', (message) => { if (message.ready !== true) resolve(message); });
+    worker.on('message', (message) => { if (message.phase === 'done') resolve(message); });
     worker.once('error', reject);
     worker.once('exit', (code) => { if (code !== 0) reject(new Error(`migration worker exited with ${code}`)); });
   });
@@ -88,14 +90,18 @@ describe('migration runner', () => {
     });
     const dataDir = path.join(tmp, 'concurrent-data');
     fs.mkdirSync(dataDir);
-    const first = migrationWorker(dataDir, dir);
-    const second = migrationWorker(dataDir, dir);
+    // Both workers wait on this barrier immediately before openDb, so the fresh-file WAL switch is contended too,
+    // not only the migration transaction that follows it.
+    const barrier = new Int32Array(new SharedArrayBuffer(4));
+    const first = migrationWorker(dataDir, dir, barrier.buffer);
+    const second = migrationWorker(dataDir, dir, barrier.buffer);
     try {
       await Promise.all([first.ready, second.ready]);
-      first.worker.postMessage('go');
-      second.worker.postMessage('go');
+      Atomics.store(barrier, 0, 2);
+      Atomics.notify(barrier, 0);
       const [a, b] = await Promise.all([first.finished, second.finished]);
       expect([a, b].map((result) => result.error)).toEqual([undefined, undefined]);
+      expect([a, b].map((result) => result.journal)).toEqual(['wal', 'wal']);
 
       const applied = [...a.applied, ...b.applied].sort();
       expect(applied).toEqual(['001_one.sql', '002_two.sql', '003_three.sql']);

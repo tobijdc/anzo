@@ -16,6 +16,10 @@ export function openDb(dataDir) {
   return db;
 }
 
+export function openDbReadOnly(dataDir) {
+  return new Database(path.join(dataDir, 'anzo.sqlite'), { readonly: true, fileMustExist: true });
+}
+
 /** Open an in-memory database with migrations applied (tests). */
 export function openMemoryDb() {
   const db = new Database(':memory:');

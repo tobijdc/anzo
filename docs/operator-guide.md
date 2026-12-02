@@ -758,6 +758,8 @@ files. The details: `docs/developer/audio.md`.
   browser do this by themselves). Only missing recordings are made; recordings nothing uses any more are removed. The command
   prints how many were recorded, reused and removed, and the total size. `npm run content:validate -- --audio` lists lessons
   with missing recordings.
+- **A spelling word bank:** run `npm run spelling:import -- content/spelling/de-at.csv`. The procedure, `--dry-run`
+  behavior, and publication details are documented in [Audio and spelling banks](developer/audio.md).
 - **Voices:** one voice per language, the same for every word and sentence of that language (French for English speakers
   uses the French recordings), named in `content/voices.json` with its speaking speed and a sample sentence: English
   `en_GB-cori-medium`, French `fr_FR-siwis-medium`, Dutch `nl_BE-rdh-medium` (a Belgian voice). Dialogues use a second voice

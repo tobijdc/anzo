@@ -67,7 +67,6 @@ const manifestArg = arg('--manifest');
 const recognizers = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools', 'vosk-models.json'), 'utf8')).models;
 let clips = (manifestArg ? manifestClips(path.resolve(manifestArg)) : collectClips({ voices }))
   .filter((c) => fs.existsSync(path.join(audioDir, c.file)));
-const noRecognizer = unsupportedTracks(clips, recognizers);
 // the carrier gap synth.py measured (audio/manifest.json → files[file].gapMs)
 const liveFiles = (() => {
   try { return JSON.parse(fs.readFileSync(path.join(audioDir, 'manifest.json'), 'utf8')).files ?? {}; } catch { return {}; }
@@ -87,6 +86,7 @@ if (arg('--sample')) {
   const step = Math.max(1, Math.floor(clips.length / n));
   clips = clips.filter((_, i) => i % step === 0).slice(0, n);
 }
+const noRecognizer = unsupportedTracks(clips, recognizers);
 
 let cache = { version: CHECK_VERSION, results: {} };
 if (!args.includes('--no-cache') && fs.existsSync(cacheFile)) {

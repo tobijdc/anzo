@@ -148,6 +148,10 @@ describe('recognizer coverage', () => {
     expect(messages).toEqual([
       'audio:check — skipping recognition for de: no Vosk recognizer configured; add it to tools/vosk-models.json and regenerate models/manifest.json to enable machine recognition',
     ]);
+    const selectedTrackMessages = [];
+    expect(unsupportedTracks([clips[0]], { en: { name: 'vosk-en' } }, (message) => selectedTrackMessages.push(message)))
+      .toEqual(new Set());
+    expect(selectedTrackMessages).toEqual([]);
     const wrongClip = {
       ...clips[0],
       m: { voicedMs: 500, leadMs: 90, clipped: 0, transcript: 'a dog runs' },

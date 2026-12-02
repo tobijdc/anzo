@@ -98,7 +98,7 @@ export function loadAudio({ audioDir, contentDir, content, logger }) {
           clips[track] ??= {};
           clips[track][speed] ??= {};
           clips[track][speed][normalizeText(text)] = relative;
-          files[relative] = manifest.files?.[source] ?? {}; 
+          files[relative] = manifest.files?.[source] ?? {};
         }
       }
       if (installStore) {

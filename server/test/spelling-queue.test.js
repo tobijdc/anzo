@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NEW_MAX, NEW_MAX_NO_REVIEWS, RETRY_GAP, ROUND_MIN, ROUND_SIZE, roundQueue, selectRound } from '../src/spelling/queue.js';
+import { roundQueue, selectRound } from '../src/spelling/queue.js';
 
 const due = (cardId, dueDay) => ({ cardId, dueDay });
 const fresh = (cardId) => ({ cardId });
@@ -20,7 +20,7 @@ describe('spelling round selection', () => {
       fresh: ['n7', 'n4', 'n2', 'n1', 'n3', 'n0', 'n6', 'n5'].map(fresh),
     });
     expect(picked.reviewCount).toBe(0);
-    expect(picked.newCount).toBe(NEW_MAX_NO_REVIEWS);
+    expect(picked.newCount).toBe(6);
     expect(ids(picked.cards)).toEqual(['n0', 'n1', 'n2', 'n3', 'n4', 'n5']);
   });
 
@@ -47,8 +47,8 @@ describe('spelling round selection', () => {
   it('fills a 10-card round with seven reviews and three new words', () => {
     const reviews = Array.from({ length: 7 }, (_, i) => due(`r${i}`, '2026-09-01'));
     const picked = selectRound({ due: reviews, fresh: Array.from({ length: 5 }, (_, i) => fresh(`n${i}`)) });
-    expect(picked.cards).toHaveLength(ROUND_SIZE);
-    expect(picked.newCount).toBe(NEW_MAX);
+    expect(picked.cards).toHaveLength(10);
+    expect(picked.newCount).toBe(3);
   });
 
   it('never makes more than a third of a full enough round new', () => {
@@ -82,14 +82,14 @@ describe('spelling round selection', () => {
 
   it('keeps the six-card floor and the ten-card target when the bank can supply them', () => {
     const six = selectRound({ due: Array.from({ length: 6 }, (_, i) => due(`r${i}`, '2026-09-01')), fresh: [] });
-    expect(six.cards).toHaveLength(ROUND_MIN);
+    expect(six.cards).toHaveLength(6);
     const ten = selectRound({ due: Array.from({ length: 7 }, (_, i) => due(`r${i}`, '2026-09-01')), fresh: [fresh('n1'), fresh('n2'), fresh('n3')] });
-    expect(ten.cards).toHaveLength(ROUND_SIZE);
+    expect(ten.cards).toHaveLength(10);
   });
 
   it('stops when nothing is due and the new quota is used, without padding with future reviews', () => {
     const picked = selectRound({ due: [], fresh: Array.from({ length: 10 }, (_, i) => fresh(`n${i}`)) });
-    expect(picked.cards).toHaveLength(NEW_MAX_NO_REVIEWS);
+    expect(picked.cards).toHaveLength(6);
     expect(selectRound({ due: [], fresh: [] }).cards).toEqual([]);
   });
 });
@@ -101,8 +101,8 @@ describe('spelling retry placement', () => {
 
   it('puts a missed word back after at least five intervening cards', () => {
     const queue = roundQueue(base, [first('c0', false)]);
-    expect(queue).toHaveLength(base.length);
-    expect(queue.indexOf('c0')).toBe(RETRY_GAP);
+    expect(queue).toHaveLength(10);
+    expect(queue.indexOf('c0')).toBe(5);
   });
 
   it('a correct first attempt just leaves the round', () => {

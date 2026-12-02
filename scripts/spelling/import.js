@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // npm run spelling:import -- <bank.csv> [--dry-run]
 // Make a CSV spelling word bank live: validate it (anything wrong prints line-numbered errors and changes nothing),
-// give every word its stable card id, render its clips, then publish the cards, archives and bank revision in one
-// transaction. Words the file no longer names are archived, never deleted, so a child's progress is kept.
+// give every word its stable card id, render its clips into an immutable per-revision store, then publish the cards,
+// archives and the revision pointer in one transaction. Words the file no longer names are archived, never deleted, so a
+// child's progress is kept, and an older store stays for rounds pinned to it.
 // --dry-run reports added / updated / archived / unchanged and the clips that would be rendered, without writing or
 // rendering anything. The live database and audio directory come from .env / the environment (ANZO_DATA_DIR,
 // ANZO_AUDIO_DIR, ANZO_CONTENT_DIR), like the other operator scripts.
@@ -11,7 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../../server/src/config.js';
 import { openDb, openDbReadOnly, runMigrations } from '../../server/src/db/index.js';
-import { collectClips, readVoices, SPELLING_LOCALES } from '../render-audio/collect.js';
+import { readVoices, SPELLING_LOCALES } from '../render-audio/collect.js';
 import { lameEncode, modelPath, piperSynthesizer } from '../render-audio/tools.js';
 import { formatBankError, publishSpellingBank, SpellingBankError, SpellingRenderError, validateBank } from './publish.js';
 
@@ -48,9 +49,8 @@ export function report(result, { log = console.log } = {}) {
   if (s.archivedWords.length) log(`  archived: ${list(s.archivedWords)}`);
   if (result.dryRun) {
     log(`  clips to render: ${result.clipsToRender.length}${result.clipsToRender.length ? ` (${list(result.clipsToRender.map((c) => c.text))})` : ''}`);
-    if (result.clipsToDelete.length) log(`  clips to delete: ${result.clipsToDelete.length}`);
   } else {
-    log(`  clips: ${result.clips} in the manifest, ${result.rendered} rendered${result.trimmed ? ', manifest trimmed' : ''}`);
+    log(`  clips: ${result.clips} in the bank's audio store, ${result.rendered} rendered`);
   }
   log(`bank revision: ${result.revision}`);
 }
@@ -61,12 +61,8 @@ export function reportImportError(err, { error = console.error } = {}) {
     error('The spelling bank is invalid; nothing was changed.');
     for (const e of err.errors) error(`  ${formatBankError(e)}`);
   } else if (err instanceof SpellingRenderError) {
-    error(err.afterCommit
-      ? 'The bank was published, but its audio could not be trimmed to the new bank.'
-      : 'Audio could not be rendered; nothing was changed.');
+    error('Audio could not be rendered; nothing was changed.');
     for (const f of err.failures) error(`  ${f.file} "${f.text}": ${f.error}`);
-  } else if (err.published) {
-    error(`The bank is published and its audio is in place; no rollback is needed: ${err.message}`);
   } else {
     error(`Spelling import failed; nothing was changed: ${err.message}`);
   }
@@ -78,13 +74,13 @@ export function reportImportError(err, { error = console.error } = {}) {
  */
 export async function runImport({
   file, csvText, db, audioDir, contentDir = null, supportedLocales = SPELLING_LOCALES,
-  voices, baseClips = [], dryRun = false, synthesizer, encode, modelPath: modelPathFn,
+  voices, dryRun = false, synthesizer, encode, modelPath: modelPathFn,
   render, planClips, now, hooks, log = console.log, error = console.error,
 }) {
   try {
     const text = csvText ?? fs.readFileSync(file, 'utf8');
     const result = await publishSpellingBank({
-      db, csvText: text, supportedLocales, voices, audioDir, contentDir, baseClips,
+      db, csvText: text, supportedLocales, voices, audioDir, contentDir,
       synthesizer, encode, modelPath: modelPathFn, render, planClips, now, dryRun, hooks, log,
     });
     report(result, { log });
@@ -135,7 +131,6 @@ export async function main(argv = process.argv.slice(2)) {
       const voices = readVoices(config.contentDir);
       const outcome = await runImport({
         csvText, db, audioDir: config.audioDir, contentDir: config.contentDir, voices,
-        baseClips: () => collectClips({ contentDir: config.contentDir, voices }),
         dryRun: true, synthesizer: piperSynthesizer, encode: lameEncode, modelPath,
       });
       return outcome.code;
@@ -150,8 +145,6 @@ export async function main(argv = process.argv.slice(2)) {
     const voices = readVoices(config.contentDir);
     const outcome = await runImport({
       csvText, db, audioDir: config.audioDir, contentDir: config.contentDir, voices,
-      // collect the pack clips (and any content/spelling bank) only after the CSV itself validated
-      baseClips: () => collectClips({ contentDir: config.contentDir, voices }),
       dryRun: args.dryRun, synthesizer: piperSynthesizer, encode: lameEncode, modelPath,
     });
     return outcome.code;

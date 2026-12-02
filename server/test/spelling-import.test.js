@@ -1,6 +1,6 @@
-// The operator import: validate a CSV bank, render its clips, publish cards / archives / the bank revision in one
-// transaction, and keep progress, runs and attempts untouched. The audio is rendered by the real renderer with a fake
-// synthesizer and encoder into a temporary directory and a synthetic German voice, so no assets are needed.
+// The operator import: validate a CSV bank, render its clips into an immutable per-revision store, publish cards /
+// archives / the bank revision in one transaction, and keep progress, runs and attempts untouched. The audio is rendered
+// by the real renderer with a fake synthesizer and encoder into a temporary directory and a synthetic German voice.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -9,7 +9,8 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { openMemoryDb } from '../src/db/index.js';
 import { seedUsers } from '../src/lib/users.js';
 import { spellingCardId } from '../src/spelling/cards.js';
-import { readBankRevision, readLiveCards } from '../../scripts/spelling/publish.js';
+import { readBankRevision, readLiveCards, spellingStoreDir } from '../../scripts/spelling/publish.js';
+import { filesOnDisk } from '../../scripts/render-audio/render.js';
 import { main, runImport } from '../../scripts/spelling/import.js';
 
 const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'anzo-render-spelling-import-'));
@@ -53,7 +54,7 @@ function setup(name) {
 
 function importBank(bank, { db, audioDir, tools = fakeTools(), ...options }) {
   return runImport({
-    csvText: bank, db, audioDir, voices: VOICES, baseClips: [], supportedLocales: LOCALES,
+    csvText: bank, db, audioDir, voices: VOICES, supportedLocales: LOCALES,
     synthesizer: tools.synthesizer, encode: tools.encode, modelPath: tools.modelPath,
     log: () => {}, error: () => {}, ...options,
   });
@@ -70,11 +71,14 @@ function addProgress(db, cardId, { strength = 3, dueDay = '2030-01-01', user = u
 
 const progressRows = (db, cardId) => db.prepare('SELECT * FROM spelling_progress WHERE card_id = ? ORDER BY user_id').all(cardId);
 const cardRows = (db, cardId) => db.prepare('SELECT * FROM spelling_cards WHERE card_id = ? ORDER BY id').all(cardId);
-const manifest = (audioDir) => JSON.parse(fs.readFileSync(path.join(audioDir, 'manifest.json'), 'utf8'));
-const audioFiles = (audioDir) => {
-  const dir = path.join(audioDir, 'de');
+const storeDir = (audioDir, revision) => spellingStoreDir(audioDir, revision);
+const storeManifest = (audioDir, revision) => JSON.parse(fs.readFileSync(path.join(storeDir(audioDir, revision), 'manifest.json'), 'utf8'));
+const storeFiles = (audioDir, revision) => filesOnDisk(storeDir(audioDir, revision));
+const storeDirs = (audioDir) => {
+  const dir = path.join(audioDir, 'spelling');
   return fs.existsSync(dir) ? fs.readdirSync(dir).sort() : [];
 };
+const courseManifest = (audioDir) => JSON.parse(fs.readFileSync(path.join(audioDir, 'manifest.json'), 'utf8'));
 
 const BANK = csv(
   ['de-AT', 'Apfel', 'Der Apfel ist rot.', 'Nomen'],
@@ -83,7 +87,7 @@ const BANK = csv(
 );
 
 describe('spelling bank import', () => {
-  it('publishes a first bank with stable ids, a revision and rendered word and example clips', async () => {
+  it('publishes a first bank with stable ids, a revision and an immutable store of word and example clips', async () => {
     const { db, audioDir } = setup('first');
     const outcome = await importBank(BANK, { db, audioDir });
     expect(outcome.code).toBe(0);
@@ -96,41 +100,46 @@ describe('spelling bank import', () => {
     expect(live.find((c) => c.word === 'Birne').card_id).toBe('d4f166c86a432cf4');
     expect(live.find((c) => c.word === 'Straße').card_id).toBe('280a88529e237dfd');
     expect(readBankRevision(db)).toBe(outcome.result.revision);
+    expect(outcome.result.store).toBe(storeDir(audioDir, outcome.result.revision));
 
-    const man = manifest(audioDir);
+    const man = storeManifest(audioDir, outcome.result.revision);
     for (const [word, sentence] of [['Apfel', 'Der Apfel ist rot.'], ['Birne', 'Die Birne ist süß.'], ['Straße', 'Die Straße ist lang.']]) {
       expect(man.clips.de.normal[word]).toMatch(/^de\/[0-9a-f]{16}\.mp3$/);
       expect(man.clips.de.slow[word]).toMatch(/^de\/[0-9a-f]{16}\.mp3$/);
       expect(man.clips.de.normal[sentence]).toMatch(/^de\/[0-9a-f]{16}\.mp3$/);
       expect(man.clips.de.slow[sentence]).toMatch(/^de\/[0-9a-f]{16}\.mp3$/);
       for (const file of [man.clips.de.normal[word], man.clips.de.slow[word], man.clips.de.normal[sentence], man.clips.de.slow[sentence]]) {
-        expect(fs.existsSync(path.join(audioDir, file))).toBe(true);
+        expect(fs.existsSync(path.join(storeDir(audioDir, outcome.result.revision), file))).toBe(true);
       }
     }
     expect(man.clips.de.normal).not.toHaveProperty('Haus');
+    // Course audio and spelling audio have separate owners: an import writes no course manifest.
+    expect(fs.existsSync(path.join(audioDir, 'manifest.json'))).toBe(false);
   });
 
   it('is idempotent: the same file changes no card, no progress and renders nothing again', async () => {
     const { db, audioDir, tools } = setup('again');
     const first = await importBank(BANK, { db, audioDir, tools });
+    const revision = first.result.revision;
     const cardId = spellingCardId({ locale: 'de-AT', word: 'Apfel' });
     addProgress(db, cardId);
     const beforeCards = readLiveCards(db);
     const beforeSettings = db.prepare('SELECT value, updated_at, updated_by FROM app_settings WHERE key = ?').get('spellingBankRevision');
-    const beforeFiles = audioFiles(audioDir);
+    const beforeFiles = storeFiles(audioDir, revision);
     const beforeCalls = tools.calls.length;
 
     const again = await importBank(BANK, { db, audioDir, tools });
     expect(again.code).toBe(0);
     expect(again.result.summary).toMatchObject({ added: 0, updated: 0, archived: 0, unchanged: 3 });
-    expect(again.result.revision).toBe(first.result.revision);
+    expect(again.result.revision).toBe(revision);
     expect(again.result.rendered).toBe(0);
     expect(tools.calls).toHaveLength(beforeCalls); // the synthesizer never saw a job
     expect(readLiveCards(db)).toEqual(beforeCards);
     expect(count(db, 'spelling_cards')).toBe(3);
     expect(progressRows(db, cardId)).toEqual([expect.objectContaining({ strength: 3, due_day: '2030-01-01' })]);
     expect(db.prepare('SELECT value, updated_at, updated_by FROM app_settings WHERE key = ?').get('spellingBankRevision')).toEqual(beforeSettings);
-    expect(audioFiles(audioDir)).toEqual(beforeFiles);
+    expect(storeFiles(audioDir, revision)).toEqual(beforeFiles);
+    expect(storeDirs(audioDir)).toEqual([revision]);
   });
 
   it('keeps ids, progress, runs and attempts when rows are only reordered', async () => {
@@ -145,6 +154,7 @@ describe('spelling bank import', () => {
     const beforeIds = readLiveCards(db).map((c) => c.card_id).sort();
     const beforeRun = db.prepare('SELECT * FROM spelling_runs WHERE id = ?').get(runId);
     const beforeAttempt = db.prepare('SELECT * FROM spelling_attempts WHERE run_id = ?').get(runId);
+    const beforeFiles = storeFiles(audioDir, first.result.revision);
     const beforeCalls = tools.calls.length;
 
     const reordered = csv(
@@ -161,15 +171,17 @@ describe('spelling bank import', () => {
     expect(progressRows(db, cardId)).toEqual([progress]);
     expect(db.prepare('SELECT * FROM spelling_runs WHERE id = ?').get(runId)).toEqual(beforeRun);
     expect(db.prepare('SELECT * FROM spelling_attempts WHERE run_id = ?').get(runId)).toEqual(beforeAttempt);
+    expect(storeFiles(audioDir, first.result.revision)).toEqual(beforeFiles);
   });
 
-  it('a corrected spelling gets a new card id, archives the old row and keeps its progress', async () => {
+  it('a corrected spelling gets a new card id, archives the old row, keeps its progress and the old store', async () => {
     const { db, audioDir } = setup('fix');
     const first = await importBank(BANK, { db, audioDir });
     const oldId = spellingCardId({ locale: 'de-AT', word: 'Apfel' });
     const progress = addProgress(db, oldId);
-    const oldFiles = audioFiles(audioDir);
-    const oldManifest = manifest(audioDir);
+    const oldRevision = first.result.revision;
+    const oldFiles = storeFiles(audioDir, oldRevision);
+    const oldManifestBytes = fs.readFileSync(path.join(storeDir(audioDir, oldRevision), 'manifest.json'));
 
     const fixed = csv(
       ['de-AT', 'Apfelx', 'Der Apfel ist rot.', 'Nomen'],
@@ -179,7 +191,7 @@ describe('spelling bank import', () => {
     const outcome = await importBank(fixed, { db, audioDir });
     expect(outcome.code).toBe(0);
     expect(outcome.result.summary).toMatchObject({ added: 1, archived: 1, unchanged: 2 });
-    expect(outcome.result.revision).not.toBe(first.result.revision);
+    expect(outcome.result.revision).not.toBe(oldRevision);
 
     const newId = spellingCardId({ locale: 'de-AT', word: 'Apfelx' });
     expect(newId).not.toBe(oldId);
@@ -193,17 +205,22 @@ describe('spelling bank import', () => {
     expect(progressRows(db, newId)).toEqual([]);
     expect(readBankRevision(db)).toBe(outcome.result.revision);
 
-    const man = manifest(audioDir);
+    const man = storeManifest(audioDir, outcome.result.revision);
     expect(man.clips.de.normal.Apfel).toBeUndefined();
     expect(man.clips.de.normal.Apfelx).toBeDefined();
-    expect(audioFiles(audioDir)).not.toEqual(oldFiles);
+    expect(storeFiles(audioDir, outcome.result.revision)).not.toEqual(oldFiles);
+    // The old revision is immutable: its manifest and every clip a pinned round can name are still there.
+    expect(fs.readFileSync(path.join(storeDir(audioDir, oldRevision), 'manifest.json'))).toEqual(oldManifestBytes);
+    expect(storeFiles(audioDir, oldRevision)).toEqual(oldFiles);
+    for (const file of oldFiles) expect(fs.existsSync(path.join(storeDir(audioDir, oldRevision), file))).toBe(true);
   });
 
-  it('archives a dropped word instead of deleting it, keeps its progress, and finds the same id on re-add', async () => {
+  it('archives a dropped word instead of deleting it, keeps its progress and its store, and finds the same id on re-add', async () => {
     const { db, audioDir } = setup('drop');
     const first = await importBank(BANK, { db, audioDir });
     const birneId = spellingCardId({ locale: 'de-AT', word: 'Birne' });
     const progress = addProgress(db, birneId);
+    const firstFiles = storeFiles(audioDir, first.result.revision);
 
     const dropped = csv(
       ['de-AT', 'Apfel', 'Der Apfel ist rot.', 'Nomen'],
@@ -216,6 +233,8 @@ describe('spelling bank import', () => {
     expect(count(db, 'spelling_cards', 'card_id = ?', birneId)).toBe(1);
     expect(progressRows(db, birneId)).toEqual([progress]);
     expect(readLiveCards(db).map((c) => c.word).sort()).toEqual(['Apfel', 'Straße']);
+    // The dropped bank's store stays for rounds pinned to it.
+    expect(storeFiles(audioDir, first.result.revision)).toEqual(firstFiles);
 
     const readded = await importBank(BANK, { db, audioDir });
     expect(readded.code).toBe(0);
@@ -224,6 +243,7 @@ describe('spelling bank import', () => {
     expect(cardRows(db, birneId).filter((r) => r.archived === 0)).toEqual([expect.objectContaining({ word: 'Birne' })]);
     expect(progressRows(db, birneId)).toEqual([progress]);
     expect(readded.result.revision).toBe(first.result.revision); // the same bank as before the drop
+    expect(readded.result.rendered).toBe(0); // its immutable store is still installed
     expect(readLiveCards(db).map((c) => c.word).sort()).toEqual(['Apfel', 'Birne', 'Straße']);
   });
 
@@ -231,7 +251,8 @@ describe('spelling bank import', () => {
     const { db, audioDir, tools } = setup('invalid');
     const first = await importBank(BANK, { db, audioDir, tools });
     const beforeCards = readLiveCards(db);
-    const beforeFiles = audioFiles(audioDir);
+    const beforeFiles = storeFiles(audioDir, first.result.revision);
+    const beforeDirs = storeDirs(audioDir);
     const beforeCalls = tools.calls.length;
     const invalid = csv(
       ['de-AT', 'Apfel', 'Der Apfel ist rot.', 'Nomen'],
@@ -249,7 +270,8 @@ describe('spelling bank import', () => {
     ]);
     expect(readLiveCards(db)).toEqual(beforeCards);
     expect(readBankRevision(db)).toBe(first.result.revision);
-    expect(audioFiles(audioDir)).toEqual(beforeFiles);
+    expect(storeDirs(audioDir)).toEqual(beforeDirs);
+    expect(storeFiles(audioDir, first.result.revision)).toEqual(beforeFiles);
     expect(tools.calls).toHaveLength(beforeCalls);
     expect(count(db, 'spelling_cards')).toBe(3);
   });
@@ -276,10 +298,10 @@ describe('spelling bank import', () => {
 
   it('--dry-run reports added, updated, archived, unchanged and the clips to render without writing anything', async () => {
     const { db, audioDir, tools } = setup('dry');
-    await importBank(BANK, { db, audioDir, tools });
+    const first = await importBank(BANK, { db, audioDir, tools });
     const beforeCards = readLiveCards(db);
     const beforeRevision = readBankRevision(db);
-    const beforeFiles = audioFiles(audioDir);
+    const beforeDirs = storeDirs(audioDir);
     const beforeCalls = tools.calls.length;
 
     const changed = csv(
@@ -291,17 +313,27 @@ describe('spelling bank import', () => {
     expect(outcome.code).toBe(0);
     expect(outcome.result).toMatchObject({
       dryRun: true,
+      storeInstalled: false,
       summary: { total: 3, added: 1, updated: 1, archived: 1, unchanged: 1, addedWords: ['Haus'], updatedWords: ['Apfel'], archivedWords: ['Birne'] },
     });
-    expect(outcome.result.clipsToRender).toHaveLength(4); // Haus normal + slow, new Apfel sentence normal + slow
-    expect(outcome.result.clipsToDelete.length).toBeGreaterThanOrEqual(3); // Birne word + sentence clips, old Apfel sentence
+    // A new immutable store holds the whole new bank: Apfel and Straße word+example, Haus word only.
+    expect(outcome.result.clipsToRender).toHaveLength(10);
+    expect(outcome.result.clipsToDelete).toEqual([]);
     expect(outcome.result.revision).not.toBe(beforeRevision);
 
     expect(readLiveCards(db)).toEqual(beforeCards);
     expect(readBankRevision(db)).toBe(beforeRevision);
-    expect(audioFiles(audioDir)).toEqual(beforeFiles);
+    expect(storeDirs(audioDir)).toEqual(beforeDirs);
     expect(tools.calls).toHaveLength(beforeCalls);
     expect(count(db, 'spelling_cards')).toBe(3);
+    expect(fs.existsSync(path.join(audioDir, 'manifest.json'))).toBe(false);
+
+    // Once that bank is published, a dry-run of the same file reports the store as already installed and renders nothing.
+    expect((await importBank(changed, { db, audioDir, tools })).code).toBe(0);
+    const again = await importBank(changed, { db, audioDir, tools, dryRun: true });
+    expect(again.result.storeInstalled).toBe(true);
+    expect(again.result.clipsToRender).toEqual([]);
+    expect(storeDirs(audioDir)).toEqual([first.result.revision, readBankRevision(db)].sort());
   });
 
   it('an interrupted publish after rendering but before the commit leaves the previous bank live', async () => {
@@ -311,9 +343,9 @@ describe('spelling bank import', () => {
     const progress = addProgress(db, cardId);
     const beforeCards = readLiveCards(db);
     const beforeRevision = readBankRevision(db);
-    const oldManifest = manifest(audioDir);
-    const oldManifestBytes = fs.readFileSync(path.join(audioDir, 'manifest.json'));
-    const oldAudioFiles = audioFiles(audioDir);
+    const oldStore = storeDir(audioDir, beforeRevision);
+    const oldManifestBytes = fs.readFileSync(path.join(oldStore, 'manifest.json'));
+    const oldAudioFiles = storeFiles(audioDir, beforeRevision);
 
     const changed = csv(
       ['de-AT', 'Apfelx', 'Der grüne Apfel.', 'Nomen'],
@@ -331,14 +363,10 @@ describe('spelling bank import', () => {
     expect(count(db, 'spelling_cards')).toBe(3);
     expect(progressRows(db, cardId)).toEqual([progress]);
     expect(count(db, 'spelling_attempts')).toBe(0);
-    // The manifest is the served-audio contract: before commit its bytes and all old references are unchanged.
-    expect(fs.readFileSync(path.join(audioDir, 'manifest.json'))).toEqual(oldManifestBytes);
-    expect(manifest(audioDir)).toEqual(oldManifest);
-    for (const relativePath of Object.keys(oldManifest.files)) {
-      expect(fs.existsSync(path.join(audioDir, relativePath))).toBe(true);
-    }
-    // New clips may have been copied additively, but the prior bank cannot reference them.
-    expect(audioFiles(audioDir).length).toBeGreaterThan(oldAudioFiles.length);
+    // The committed bank's store is untouched, every clip it names is still on disk.
+    expect(fs.readFileSync(path.join(oldStore, 'manifest.json'))).toEqual(oldManifestBytes);
+    expect(storeFiles(audioDir, beforeRevision)).toEqual(oldAudioFiles);
+    for (const relativePath of oldAudioFiles) expect(fs.existsSync(path.join(oldStore, relativePath))).toBe(true);
     expect(readLiveCards(db).some((c) => c.word === 'Apfelx' || c.word === 'Haus')).toBe(false);
 
     const retried = await importBank(changed, { db, audioDir });
@@ -348,56 +376,61 @@ describe('spelling bank import', () => {
     expect(readLiveCards(db).map((c) => c.word).sort()).toEqual(['Apfelx', 'Haus', 'Straße']);
   });
 
-  it('publishes the union manifest before commit so a post-commit interruption keeps both banks playable', async () => {
-    const { db, audioDir } = setup('post-commit');
-    await importBank(BANK, { db, audioDir });
+  it('installs the new bank store and every clip it names before the database pointer commits', async () => {
+    const { db, audioDir } = setup('before-pointer');
+    const first = await importBank(BANK, { db, audioDir });
     const changed = csv(
       ['de-AT', 'Apfelx', 'Der grüne Apfel.', 'Nomen'],
       ['de-AT', 'Straße', 'Die Straße ist lang.', 'Nomen'],
       ['de-AT', 'Haus', '', 'Nomen'],
     );
-    const errors = [];
-    const interrupted = await importBank(changed, {
-      db, audioDir, error: (message) => errors.push(message),
-      hooks: { afterCommit() { throw new Error('simulated crash after commit'); } },
+    let pointerAtHook = null;
+    let seen = null;
+    const outcome = await importBank(changed, {
+      db, audioDir,
+      hooks: {
+        beforeCommit({ plan }) {
+          pointerAtHook = readBankRevision(db);
+          const man = storeManifest(audioDir, plan.revision);
+          seen = { revision: plan.revision, files: Object.keys(man.files).sort() };
+          for (const card of plan.cards) {
+            expect(man.clips.de.normal[card.word]).toBeDefined();
+            expect(man.clips.de.slow[card.word]).toBeDefined();
+          }
+        },
+      },
     });
-
-    expect(interrupted.code).toBe(1);
-    expect(interrupted.error.published).toBe(true);
-    expect(errors.join('\n')).toMatch(/bank is published and its audio is in place; no rollback is needed/);
-    expect(readLiveCards(db).map((card) => card.word).sort()).toEqual(['Apfelx', 'Haus', 'Straße']);
-    const served = manifest(audioDir);
-    expect(served.clips.de.normal.Apfel).toBeDefined();
-    expect(served.clips.de.normal.Apfelx).toBeDefined();
-    expect(served.clips.de.normal.Haus).toBeDefined();
-    for (const relativePath of Object.keys(served.files)) {
-      expect(fs.existsSync(path.join(audioDir, relativePath))).toBe(true);
-    }
+    expect(outcome.code).toBe(0);
+    expect(pointerAtHook).toBe(first.result.revision); // the pointer is still the old bank while the store is complete
+    expect(seen.revision).toBe(outcome.result.revision);
+    expect(readBankRevision(db)).toBe(outcome.result.revision);
+    for (const file of seen.files) expect(fs.existsSync(path.join(storeDir(audioDir, seen.revision), file))).toBe(true);
   });
 
-  it('keeps the previous manifest and database when manifest publication fails', async () => {
-    const { db, audioDir } = setup('manifest-failure');
-    await importBank(BANK, { db, audioDir });
+  it('keeps the previous bank store and database when installing the new store fails', async () => {
+    const { db, audioDir } = setup('store-failure');
+    const first = await importBank(BANK, { db, audioDir });
     const beforeCards = readLiveCards(db);
     const beforeRevision = readBankRevision(db);
-    const beforeManifest = fs.readFileSync(path.join(audioDir, 'manifest.json'));
-    const beforeServed = manifest(audioDir);
+    const oldStore = storeDir(audioDir, beforeRevision);
+    const beforeManifest = fs.readFileSync(path.join(oldStore, 'manifest.json'));
+    const beforeFiles = storeFiles(audioDir, beforeRevision);
     const changed = csv(['de-AT', 'Apfelx', 'Ein Apfel.', 'Nomen']);
+    let finalStore = null;
 
     const failed = await importBank(changed, {
       db, audioDir,
-      hooks: { beforeManifestRename() { throw new Error('simulated manifest rename failure'); } },
+      hooks: { beforeStoreInstall({ finalStore: path }) { finalStore = path; throw new Error('simulated store install failure'); } },
     });
 
     expect(failed.code).toBe(1);
-    expect(failed.error.message).toMatch(/simulated manifest rename failure/);
+    expect(failed.error.message).toMatch(/simulated store install failure/);
     expect(readLiveCards(db)).toEqual(beforeCards);
     expect(readBankRevision(db)).toBe(beforeRevision);
-    expect(fs.readFileSync(path.join(audioDir, 'manifest.json'))).toEqual(beforeManifest);
-    expect(manifest(audioDir)).toEqual(beforeServed);
-    for (const relativePath of Object.keys(beforeServed.files)) {
-      expect(fs.existsSync(path.join(audioDir, relativePath))).toBe(true);
-    }
+    expect(fs.readFileSync(path.join(oldStore, 'manifest.json'))).toEqual(beforeManifest);
+    expect(storeFiles(audioDir, beforeRevision)).toEqual(beforeFiles);
+    for (const relativePath of beforeFiles) expect(fs.existsSync(path.join(oldStore, relativePath))).toBe(true);
+    expect(fs.existsSync(finalStore)).toBe(false); // the staged store was never renamed into place
   });
 
   it('dry-run reports an unpublished schema without creating or migrating the database', async () => {
@@ -430,7 +463,7 @@ describe('spelling bank import', () => {
   it('fails loudly, before any write, when the bank track has no configured voice', async () => {
     const { db, audioDir, tools } = setup('no-voice');
     const outcome = await runImport({
-      csvText: BANK, db, audioDir, voices: {}, baseClips: [], supportedLocales: LOCALES,
+      csvText: BANK, db, audioDir, voices: {}, supportedLocales: LOCALES,
       synthesizer: tools.synthesizer, encode: tools.encode, modelPath: tools.modelPath,
       log: () => {}, error: () => {},
     });
@@ -440,5 +473,6 @@ describe('spelling bank import', () => {
     expect(count(db, 'spelling_cards')).toBe(0);
     expect(readBankRevision(db)).toBeNull();
     expect(fs.existsSync(path.join(audioDir, 'manifest.json'))).toBe(false);
+    expect(storeDirs(audioDir)).toEqual([]);
   });
 });

@@ -36,6 +36,7 @@ const SqliteStore = SqliteStoreFactory(session);
  */
 export function createApp({ db, content, audio, store, config, logger }) {
   const live = store ?? { content, audio, status: () => ({ generation: 1 }) };
+  live.audio?.preserveLegacyRuns?.(db);
   const app = express();
   // Only the configured reverse proxy (ANZO_TRUST_PROXY) may set X-Forwarded-For/-Proto: then req.ip is the real
   // client and req.secure follows X-Forwarded-Proto; a client reaching :3000 directly cannot pretend either.
@@ -157,8 +158,10 @@ export function createApp({ db, content, audio, store, config, logger }) {
 
   // --- Audio: pre-rendered, content-addressed MP3s (npm run audio:render) ----
   // Only clip files are served; manifest.json (text -> file) stays private because it would reveal
-  // what a listening exercise says. Names are content hashes, so they can be cached forever.
-  const AUDIO_PATH = /^\/[a-z]{2}\/[0-9a-f]{16}\.mp3$/;
+  // what a listening exercise says. Names are content hashes, so they can be cached forever. A spelling bank's
+  // immutable store is served under /audio/spelling/<revision>/<track>/<hash>.mp3; the revision is in the URL, so a
+  // newer bank can never change what an old round hears.
+  const AUDIO_PATH = /^\/(?:spelling\/[A-Za-z0-9_-]+\/)?[a-z]{2}\/[0-9a-f]{16}\.mp3$/;
   app.use('/audio', (req, res, next) => (AUDIO_PATH.test(req.path) ? next() : res.status(404).end()));
   app.use(
     '/audio',

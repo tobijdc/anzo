@@ -75,7 +75,7 @@ async function pool(items, size, fn) {
  * @param encode      (wavPath, mp3Path) -> Promise
  * @param modelPath   voice name -> path to .onnx
  */
-export async function runRender({ clips, voices, audioDir, synthesizer, encode, modelPath, force = false, keepOrphans = false, workers = 1, log = () => {} }) {
+export async function runRender({ clips, voices, audioDir, synthesizer, encode, modelPath, force = false, keepOrphans = false, preserveFiles = new Set(), workers = 1, log = () => {} }) {
   fs.mkdirSync(audioDir, { recursive: true });
   const plan = planRender(clips, audioDir, { force });
   const previous = readManifest(audioDir);
@@ -90,6 +90,7 @@ export async function runRender({ clips, voices, audioDir, synthesizer, encode, 
   const failed = plan.lostPins.map((c) => ({ file: c.file, text: c.text, error: 'pinned clip is missing (restore it from a backup, or remove its pin)' }));
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'anzo-render-'));
+  let deleted = 0;
   try {
     if (plan.render.length) {
       log(`synthesizing ${plan.render.length} clip(s)…`);
@@ -134,8 +135,10 @@ export async function runRender({ clips, voices, audioDir, synthesizer, encode, 
       });
     }
     for (const f of keepOrphans ? [] : plan.orphans) {
+      if (preserveFiles.has(f)) continue;
       fs.rmSync(path.join(audioDir, f), { force: true });
       delete stats[f];
+      deleted += 1;
     }
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
@@ -163,7 +166,7 @@ export async function runRender({ clips, voices, audioDir, synthesizer, encode, 
   return {
     rendered: plan.render.length - (failed.length - plan.lostPins.length),
     reused: plan.reuse.length,
-    deleted: keepOrphans ? 0 : plan.orphans.length,
+    deleted,
     failed,
     total: ok.length,
     totalBytes,

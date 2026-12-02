@@ -14,9 +14,12 @@ import {
 
 const liveCards = (db) => db.prepare('SELECT COUNT(*) FROM spelling_cards WHERE archived = 0').pluck().get();
 
-/** { audio, audioSlow } of one spoken text, or two nulls when the manifest has no clip for it. */
-function clipPair(audio, track, text) {
-  const both = audio?.both?.(track, text) ?? null;
+/**
+ * { audio, audioSlow } of one spoken text in the run's own bank revision, or two nulls when that revision's store has no
+ * clip for it. The legacy manifest fallback keeps pre-migration runs playable.
+ */
+function clipPair(audio, revision, track, text) {
+  const both = audio?.spellingBoth?.(revision, track, text) ?? audio?.both?.(track, text) ?? null;
   return { audio: both?.audio ?? null, audioSlow: both?.audioSlow ?? null };
 }
 
@@ -24,16 +27,16 @@ function clipPair(audio, track, text) {
  * The prompt of a card occurrence, or promptError 'audio_missing' when a clip it needs is not on disk. It never falls
  * back to the typed word or to another card's audio.
  */
-function promptOf(card, promptId, audio) {
+function promptOf(run, card, promptId, audio) {
   let track = null;
   try {
     track = spellingTrack(card.locale);
   } catch {
     // a bank row whose locale has no two-letter audio track: its clips cannot exist
   }
-  const word = track ? clipPair(audio, track, card.word) : { audio: null, audioSlow: null };
+  const word = track ? clipPair(audio, run.bankRevision, track, card.word) : { audio: null, audioSlow: null };
   const sentenceText = card.exampleSentence ?? '';
-  const sentence = track && sentenceText ? clipPair(audio, track, sentenceText) : null;
+  const sentence = track && sentenceText ? clipPair(audio, run.bankRevision, track, sentenceText) : null;
   const complete = (pair) => Boolean(pair?.audio && pair.audioSlow);
   if (!complete(word) || (sentence && !complete(sentence))) return { current: null, promptError: 'audio_missing' };
   // lang: the two-letter track of the card's language, for the input's keyboard and spell-checking
@@ -68,7 +71,7 @@ function serializeState(state, audio) {
   if (!state.current) return { ...base, current: null, promptError: null, result: null };
   const card = state.cards.find((entry) => entry?.cardId === state.current);
   if (!card) return { ...base, current: null, promptError: 'card_missing', result: null };
-  return { ...base, ...promptOf(card, state.promptId, audio), result: null };
+  return { ...base, ...promptOf(state.run, card, state.promptId, audio), result: null };
 }
 
 /** The read-only state of a round, as one read of the run. */

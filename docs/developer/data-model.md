@@ -145,7 +145,8 @@ without a run); index `attempts_practice (practice_session_id, exercise_id)`.
 
 ```
 app_settings  key PK, value, updated_at, updated_by (the admin's username as text, or spelling:import)   — familyGoal: the family's XP per week (absent = 500);
-              spellingBankRevision: the live spelling bank's revision (written with its cards by `npm run spelling:import`)
+              spellingBankRevision: the live spelling bank's revision (written with its cards by `npm run spelling:import`;
+              its immutable audio store is audio/spelling/<revision>/)
 ```
 
 014 (`014_audio_lab.sql`) created `lab_votes`, the votes of a former Admin → Audio lab; 015 (`015_lab_both_bad.sql`, a table

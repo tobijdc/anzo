@@ -8,6 +8,7 @@ import Levels from './screens/Levels.jsx';
 import Lesson from './screens/Lesson.jsx';
 import LessonDone from './screens/LessonDone.jsx';
 import Practice from './screens/Practice.jsx';
+import Spelling from './screens/Spelling.jsx';
 import Profile from './screens/Profile.jsx';
 import Family from './screens/Family.jsx';
 import ListenCheck from './screens/ListenCheck.jsx';
@@ -75,6 +76,9 @@ export default function App() {
       <Route path="/lesson/:lessonId/done" element={<RequireUser learner><LessonDone /></RequireUser>} />
       <Route path="/practice/done" element={<RequireUser learner><LessonDone /></RequireUser>} />
       <Route path="/practice/:mode" element={<RequireUser learner><Practice /></RequireUser>} />
+      {/* Spelling needs no course and no enrolment: the same guard as every learner screen, nothing course-bound. */}
+      <Route path="/spelling" element={<RequireUser learner><Spelling /></RequireUser>} />
+      <Route path="/spelling/:runId" element={<RequireUser learner><Spelling /></RequireUser>} />
       <Route path="/profile" element={<RequireUser learner><Profile /></RequireUser>} />
       <Route path="/settings" element={<RequireUser><Settings /></RequireUser>} />
       <Route path="/family" element={<RequireUser><Family /></RequireUser>} />

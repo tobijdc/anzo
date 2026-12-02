@@ -68,7 +68,8 @@ function promptOf(run, card, occurrence, audio) {
   const sentence = track && sentenceText ? clipPair(audio, track, sentenceText) : null;
   const complete = (pair) => Boolean(pair?.audio && pair.audioSlow);
   if (!complete(word) || (sentence && !complete(sentence))) return { current: null, promptError: 'audio_missing' };
-  return { current: { promptId: promptIdOf(run.id, card.cardId, occurrence), word, sentence }, promptError: null };
+  // lang: the two-letter track of the card's language, for the input's keyboard and spell-checking
+  return { current: { promptId: promptIdOf(run.id, card.cardId, occurrence), lang: track, word, sentence }, promptError: null };
 }
 
 const resultOf = (run, attempts) => ({
@@ -81,7 +82,8 @@ const resultOf = (run, attempts) => ({
 });
 
 /**
- * The read-only state of a round: its own row, how many answers are stored, the current prompt (clip URLs and its
+ * The read-only state of a round: its own row, how many answers are stored, how many prompts the round holds (answered
+ * ones plus the queue, which grows by one when a miss is scheduled to come back), the current prompt (clip URLs and its
  * per-occurrence id) or the prompt error, and the stored result once finished. Reading starts and changes nothing.
  */
 function stateOf(db, audio, user, runId) {
@@ -94,7 +96,7 @@ function stateOf(db, audio, user, runId) {
     outcome: state.run.outcome,
     finished: Boolean(state.run.finishedAt),
   };
-  const base = { run, answered: attempts.length, finished: run.finished };
+  const base = { run, answered: attempts.length, total: attempts.length + state.queue.length, finished: run.finished };
   if (run.finished) return { ...base, current: null, promptError: null, result: resultOf(state.run, attempts) };
   if (!state.current) return { ...base, current: null, promptError: null, result: null };
   const card = state.cards.find((entry) => entry?.cardId === state.current);

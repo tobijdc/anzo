@@ -134,11 +134,13 @@ describe('spelling API', () => {
     const { run, answered, finished, current, promptError, result } = started.body.state;
     expect(run.finished).toBe(false);
     expect(answered).toBe(0);
+    expect(started.body.state.total).toBe(3);
     expect(finished).toBe(false);
     expect(promptError).toBeNull();
     expect(result).toBeNull();
     expect(typeof current.promptId).toBe('string');
-    expect(Object.keys(current).sort()).toEqual(['promptId', 'sentence', 'word']);
+    expect(current.lang).toBe('de');
+    expect(Object.keys(current).sort()).toEqual(['lang', 'promptId', 'sentence', 'word']);
     for (const pair of [current.word, current.sentence]) {
       expect(pair.audio).toMatch(/^\/audio\/de\/[0-9a-f]{16}\.mp3$/);
       expect(pair.audioSlow).toMatch(/^\/audio\/de\/[0-9a-f]{16}\.mp3$/);
@@ -333,6 +335,8 @@ describe('spelling API', () => {
     const wrong = await kid.post(`/api/spelling/runs/${runId}/attempt`).send({ promptId: first.promptId, answer: 'falsch' });
     expect(wrong.status).toBe(200);
     let prompt = wrong.body.state.current;
+    // the miss adds the delayed retry to the round: one prompt answered, six left of seven
+    expect(wrong.body.state).toMatchObject({ answered: 1, total: 7 });
 
     // the five cards that come before the retry are answered correctly
     for (let i = 1; i < 6; i += 1) {
@@ -361,6 +365,7 @@ describe('spelling API', () => {
     const completed = await kid.post(`/api/spelling/runs/${runId}/complete`);
     expect(completed.status).toBe(200);
     expect(completed.body.result).toMatchObject({ outcome: 'completed', answered: 7, correct: 6 });
+    expect((await kid.get(`/api/spelling/runs/${runId}`)).body).toMatchObject({ answered: 7, total: 7, finished: true });
 
     // the schedule followed the first attempt only: the miss is due tomorrow, not sooner or later
     const progress = progressOf(db, db.prepare('SELECT id FROM users WHERE username = ?').pluck().get('kid1'), order[0]);

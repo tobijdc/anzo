@@ -2,7 +2,7 @@
 // hash (server/src/audio/clips.js), and npm run audio:fix's next step (scripts/audio-check/fix.js).
 import { describe, expect, it } from 'vitest';
 import {
-  acceptedFor, compareWords, extraSpans, filterRecognizedTracks, flagClip, groupKey, groupStats, intrusiveR, isSingle, letters, phonemeInfo, staleClips,
+  acceptedFor, compareWords, extraSpans, flagClip, groupKey, groupStats, intrusiveR, isSingle, letters, phonemeInfo, staleClips, unsupportedTracks,
   THRESHOLDS, wordErrors,
 } from '../../scripts/audio-check/lib.js';
 import { nextOverride } from '../../scripts/audio-check/fix.js';
@@ -143,16 +143,24 @@ describe('recognizer coverage', () => {
       { track: 'de', speed: 'normal', text: 'die Katze schläft' },
     ];
     const messages = [];
-    const checked = filterRecognizedTracks(clips, { en: { name: 'vosk-en' } }, (message) => messages.push(message));
-    expect(checked).toEqual([clips[0]]);
+    const skipped = unsupportedTracks(clips, { en: { name: 'vosk-en' } }, (message) => messages.push(message));
+    expect(skipped).toEqual(new Set(['de']));
     expect(messages).toEqual([
-      'audio:check — skipping de: no Vosk recognizer configured; add it to tools/vosk-models.json and regenerate models/manifest.json to enable machine checking',
+      'audio:check — skipping recognition for de: no Vosk recognizer configured; add it to tools/vosk-models.json and regenerate models/manifest.json to enable machine recognition',
     ]);
     const wrongClip = {
-      ...checked[0],
+      ...clips[0],
       m: { voicedMs: 500, leadMs: 90, clipped: 0, transcript: 'a dog runs' },
     };
     expect(flagClip(wrongClip, new Map()).flags).toContain('wer');
+    const germanClip = {
+      ...clips[1],
+      m: { voicedMs: 500, leadMs: 900, clipped: 0, transcript: '', recognitionSkipped: true },
+    };
+    const germanFlags = flagClip(germanClip, new Map());
+    expect(germanFlags.flags).toContain('lead');
+    expect(germanFlags.flags).not.toContain('wer');
+    expect(germanFlags.flags).not.toContain('extra-words');
   });
 });
 

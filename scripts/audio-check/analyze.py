@@ -117,22 +117,27 @@ def analyze(job):
         "trailMs": dur - segs[-1][1] if segs else dur,
         **form,
     }
-    key = (job["track"], rate)
-    if key not in _recognizers:  # building a recognizer is the expensive part: one per language and rate, reset per clip
-        _recognizers[key] = KaldiRecognizer(model_for(job["track"]), rate)
-        _recognizers[key].SetWords(True)
-    rec = _recognizers[key]
-    data = pcm.tobytes()
-    step = rate * 2 * 2  # feed 2 s chunks
-    for i in range(0, len(data), step):
-        rec.AcceptWaveform(data[i : i + step])
-    res = json.loads(rec.FinalResult())
-    rec.Reset()
-    out["transcript"] = res.get("text", "")
-    out["words"] = [
-        {"w": w["word"], "start": int(w["start"] * 1000), "end": int(w["end"] * 1000), "conf": round(w.get("conf", 0), 2)}
-        for w in res.get("result", [])
-    ]
+    if job["track"] not in CONFIG:
+        out["transcript"] = ""
+        out["words"] = []
+        out["recognitionSkipped"] = True
+    else:
+        key = (job["track"], rate)
+        if key not in _recognizers:  # building a recognizer is the expensive part: one per language and rate, reset per clip
+            _recognizers[key] = KaldiRecognizer(model_for(job["track"]), rate)
+            _recognizers[key].SetWords(True)
+        rec = _recognizers[key]
+        data = pcm.tobytes()
+        step = rate * 2 * 2  # feed 2 s chunks
+        for i in range(0, len(data), step):
+            rec.AcceptWaveform(data[i : i + step])
+        res = json.loads(rec.FinalResult())
+        rec.Reset()
+        out["transcript"] = res.get("text", "")
+        out["words"] = [
+            {"w": w["word"], "start": int(w["start"] * 1000), "end": int(w["end"] * 1000), "conf": round(w.get("conf", 0), 2)}
+            for w in res.get("result", [])
+        ]
     return out
 
 

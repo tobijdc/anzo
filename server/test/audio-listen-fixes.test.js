@@ -170,7 +170,7 @@ print(json.dumps({"shape_pauses": hasattr(synth, "shape_pauses"), "r_dip": hasat
     expect(o.other).toBeNull();
     expect(gone).toEqual({ shape_pauses: false, r_dip: false });
   });
-  it.skipIf(!fs.existsSync(path.join(ROOT, 'models/piper/en_GB-cori-medium.onnx')))(
+  it.skipIf(!fs.existsSync(python) || !fs.existsSync(path.join(ROOT, 'models/piper/en_GB-cori-medium.onnx')))(
     'the same seed renders the same samples; another seed another take', () => {
       const code = `
 import json, hashlib, numpy as np

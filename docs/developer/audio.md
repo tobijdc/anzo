@@ -8,7 +8,7 @@ files.
 
 ```
 content/packs/*.json + optional content/spelling/*.csv + content/voices.json
-   │  scripts/render-audio/collect.js      clip list: vocab + sentence targets (normal + slow), visible words (normal),
+   │  scripts/render-audio/collect.js      course clip list: vocab + sentence targets (normal + slow), visible words (normal),
    │                                      spelling words and example sentences (normal + slow; a card's language tag → two-letter track)
    ▼
 scripts/render-audio/lexicon.js      content/src/<track>/pronunciations.yaml → content/pronunciations.json (phoneme blocks)
@@ -21,6 +21,11 @@ audio/manifest.json  { clips: {track: {normal|slow: {text: file}}}, files: {file
    │  server/src/audio/manifest.js at startup
    ▼
 publicPack(): audio/audioSlow/wordAudio URLs   ·   /audio static (immutable, ranges)   ·   client AudioPlayer
+
+content/spelling/*.csv ──npm run spelling:import──> audio/spelling/<revision>/manifest.json + <track>/<hash>.mp3
+   │  immutable per published bank revision; the database stores the revision pointer
+   ▼
+server/src/audio/manifest.js spellingBoth(revision, …)   ·   /audio/spelling/<revision>/<track>/<hash>.mp3
 ```
 
 - File names are content hashes: unchanged content re-renders nothing; a voice/speed change makes new
@@ -34,17 +39,24 @@ publicPack(): audio/audioSlow/wordAudio URLs   ·   /audio static (immutable, ra
   pinned clips (needed only after changing `synth.py` itself: volume −1 dBFS, 5 ms fades, 30/60 ms padding).
 - **Spelling banks**: place CSV files in optional `content/spelling/`. Each must have the exact header
   `language,word,example_sentence,category`; only `example_sentence` may be empty, and each language/word pair must be unique.
-  The answer-length limit is documented in the [spelling API reference](api.md). The renderer currently accepts the `de-AT`
+  The answer-length limit is documented in the [spelling API reference](api.md). The importer currently accepts the `de-AT`
   locale and stores its clips under track `de`; a matching voice entry in
   `content/voices.json` is required. Word and example-sentence clips are rendered at normal and slow speeds. See
   `server/src/spelling/bank.js` for the CSV parser's precise validation rules.
   `npm run spelling:import -- content/spelling/de-at.csv` (add `--dry-run` to see what would change) validates the file,
-  renders its clips, and publishes the cards and `spellingBankRevision` hash to `app_settings` in one database transaction.
+  renders the whole new bank into an **immutable store** below `audio/spelling/<revision>/` (its own manifest and clips),
+  and then publishes the cards and `spellingBankRevision` pointer to `app_settings` in one database transaction. The store
+  is installed before that commit, so a committed bank never names audio that is absent; the running server reads a
+  revision's store lazily, so a successful import is serveable immediately and needs no restart or reload.
   Removed words are archived (progress stays); row order and repeating an unchanged import do not change the bank, while a
-  corrected spelling gets a new card id and archives the old one. Audio publication stages a manifest containing both
-  old and new bank clips before the database commit, then trims it afterward; an interruption during finalization can
-  leave that superset manifest and extra unreferenced audio in place.
+  corrected spelling gets a new card id and archives the old one. A round pins its bank revision, and the server resolves
+  its clips by that revision, so a later import never rewrites what an open round hears. The course renderer owns only the
+  two-letter track directories at the audio root; it never sees, rewrites or prunes `audio/spelling/`. Old revision stores
+  are retained for pinned rounds (there is no automatic spelling-store pruning). After upgrading from the old
+  single-manifest publication, import the current CSV once to install its store; until then the bank still resolves through
+  that course manifest, exactly as before.
 - **Workflow: content change ⇒ `npm run audio:render` ⇒ `sudo systemctl restart anzo`.**
+  A spelling import (`npm run spelling:import`) needs neither step: its clips and pointer are published together.
   `npm run content:validate -- --audio` reports clips missing from the manifest.
 - Voice choice: `content/voices.json` (`voice`, `speaker` for multi-speaker voices, `lengthScale` 1.1,
   `slowLengthScale` 1.6, `sample`). **One voice per language, no choice in the UI.** After editing:

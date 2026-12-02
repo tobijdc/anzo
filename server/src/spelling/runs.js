@@ -1,12 +1,12 @@
 // Spelling runs on the database: selecting and pinning a round, resuming it, submitting attempts and
 // finishing it. Selection and replay are pure in queue.js; the schedule is in progress.js.
-import { createHash } from 'node:crypto';
 import { amsterdamDate } from '../lib/gamification.js';
 import { recordSpellingDay } from '../lib/activity.js';
 import { gradeSpelling } from './grading.js';
 import { selectRound, roundQueue } from './queue.js';
 import { applyFirstAttempt } from './progress.js';
 import { completionResult, settleRunAwards } from './scoring.js';
+import { bankRevision } from './revision.js';
 
 export class SpellingError extends Error {
   constructor(code, status = 400) {
@@ -19,15 +19,11 @@ export class SpellingError extends Error {
 const userIdOf = (user) => Number(user?.id ?? user);
 const userOf = (user) => (typeof user === 'object' && user !== null ? user : { id: userIdOf(user) });
 
-/** The bank revision a run is pinned to: a digest of the live card rows (archived revisions are history). */
+/** The bank revision a run is pinned to: the digest of the live card rows (archived revisions are history). */
 export function currentBankRevision(db) {
   const rows = db.prepare(`SELECT card_id, locale, word, COALESCE(example_sentence, '') AS example_sentence, category
                            FROM spelling_cards WHERE archived = 0 ORDER BY card_id`).all();
-  const hash = createHash('sha1');
-  for (const row of rows) {
-    hash.update(`${row.card_id}\u0000${row.locale}\u0000${row.word}\u0000${row.example_sentence}\u0000${row.category}\n`);
-  }
-  return `sha1:${hash.digest('hex')}`;
+  return bankRevision(rows);
 }
 
 /** The round's candidate pools: due reviews (oldest due day first) and never-seen cards, both live only. */

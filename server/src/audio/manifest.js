@@ -5,6 +5,7 @@ import path from 'node:path';
 import { clipsForPacks, normalizeText, readAudioOverrides, readPronunciations } from './clips.js';
 
 const EMPTY = { clips: {}, files: {}, voices: {} };
+const REVISION_PATH = /^[A-Za-z0-9_-]+$/;
 
 /**
  * @returns {{ url(track, speed, text): string|null, both(track, text): {audio, audioSlow}, loaded: boolean, missing: number, expected: number, present: number, voices: object }}
@@ -33,6 +34,37 @@ export function loadAudio({ audioDir, contentDir, content, logger }) {
     ? { audio: url(track, 'dialogue-normal', text), audioSlow: url(track, 'dialogue-slow', text) }
     : { audio: url(track, 'normal', text), audioSlow: url(track, 'slow', text) });
 
+  // Published spelling banks live in their own immutable store per revision (scripts/spelling/publish.js), below
+  // audio/spelling/<revision>/; the course manifest above is never asked to know them. The map keeps a successful
+  // store manifest for the process lifetime - a revision never changes - and a missing one is re-read, so an import
+  // that publishes while the server runs becomes serveable without a restart. A pre-store bank (or a run pinned before
+  // this change) still resolves through the course manifest, which is how it was served all along.
+  const spellingManifests = new Map();
+  const spellingStore = (revision) => {
+    if (typeof revision !== 'string' || !REVISION_PATH.test(revision)) return null;
+    const dir = path.join(audioDir, 'spelling', revision);
+    if (spellingManifests.has(revision)) return { dir, manifest: spellingManifests.get(revision) };
+    try {
+      const storeManifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
+      spellingManifests.set(revision, storeManifest);
+      return { dir, manifest: storeManifest };
+    } catch {
+      return null;
+    }
+  };
+  const spellingUrl = (revision, track, speed, text) => {
+    if (text == null) return null;
+    const store = spellingStore(revision);
+    if (!store) return url(track, speed, text);
+    const key = normalizeText(text);
+    const file = store.manifest.clips?.[track]?.[speed]?.[key];
+    return file && fs.existsSync(path.join(store.dir, file)) ? `/audio/spelling/${revision}/${file}` : null;
+  };
+  const spellingBoth = (revision, track, text) => ({
+    audio: spellingUrl(revision, track, 'normal', text),
+    audioSlow: spellingUrl(revision, track, 'slow', text),
+  });
+
   // Which clips the current content needs, per content/voices.json, and how many the manifest lacks.
   let voices = {};
   try {
@@ -55,6 +87,7 @@ export function loadAudio({ audioDir, contentDir, content, logger }) {
   return {
     url,
     both,
+    spellingBoth,
     voices,
     loaded,
     // every clip the content needs that can be played now, as clipsForPacks describes it (Admin → Listen check samples them)

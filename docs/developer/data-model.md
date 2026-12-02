@@ -185,7 +185,7 @@ legacy live-then-archived row lookup.
 
 A spelling round selects due reviews first, ordered by oldest due day and then card id. It targets 10 cards (hard ceiling 12), with a best-effort six-card floor. With no reviews due, up to six fresh cards may be served; when reviews are due, fresh cards are capped at three and at one third of the selected round. The six-card floor is never reached by exceeding that third cap, so a round with reviews may be shorter than six, and it is never padded by adding reviews that are not due. A pool smaller than six is served whole, and no available cards returns `no_cards`. The selection and retry order are implemented in `server/src/spelling/queue.js`.
 
-The first attempt is the only attempt that moves a card's schedule: a correct answer raises strength by one (maximum 5), while a miss resets it to 1 and makes it due the next Amsterdam calendar day. A repeated submission returns the stored result without another write; a missed first attempt is scheduled after five intervening cards when the remaining round permits it, and one later attempt is stored as the unscored retry without changing the schedule. If too few cards remain for that gap, the retry is dropped and the next-day schedule remains. The partial unique index enforces one first attempt per (run, card). `spelling_progress`, `spelling_runs` and `spelling_attempts` are in `USER_TABLES`; `spelling_cards` belongs to the shared word bank, so deleting an account leaves it.
+The first attempt is the only attempt that moves a card's schedule: a correct answer raises strength by one (maximum 5), while a miss resets it to 1 and makes it due the next Amsterdam calendar day. A submission names one prompt, one occurrence of a card, not merely the card: the prompt the round is waiting for is answered exactly once even when the answer repeats the first attempt's text, while a prompt already answered replays its stored verdict without writing. A missed first attempt is scheduled after five intervening cards when the remaining round permits it, and one later attempt is stored as the unscored retry without changing the schedule. If too few cards remain for that gap, the retry is dropped and the next-day schedule remains. The partial unique index enforces one first attempt per (run, card). Only an answered round can complete. `spelling_progress`, `spelling_runs` and `spelling_attempts` are in `USER_TABLES`; `spelling_cards` belongs to the shared word bank, so deleting an account leaves it.
 
 024 (`024_spelling_attempt_schedule.sql`): `spelling_attempts` + `schedule_strength` and `schedule_due_day`, the schedule stored with a first attempt so a replay returns what that attempt did after later runs moved the card.
 
@@ -194,13 +194,13 @@ The first attempt is the only attempt that moves a card's schedule: a correct an
 ```
 spelling_attempts + eligible 0|1 (a correct first attempt on a card that was due at that instant; a new card, a
                     not-yet-due card and a retry are never eligible), awarded_day 'YYYY-MM-DD' | NULL (the Amsterdam
-                    completion day its five points settled on), award_rank 1..10 | NULL
+                    day its answer was submitted, which owns its five points), award_rank 1..10 | NULL
 daily_goal_days   + spelling_only 0|1 (1 = the day was recorded by spelling practice without course work reaching the
                     goal; existing rows are 0)
 ```
 
 Five points per awarded due word (`XP_SPELLING_DUE`), at most ten awarded words per learner per Amsterdam day across every bank and revision (`SPELLING_DAILY_CAP`).
-Completion is the only settlement point: it walks the run's eligible first attempts in stored order and stops at the cap, inside one transaction that re-checks ownership and the terminal state.
+Completion is the only settlement point: inside one transaction that re-checks ownership, the terminal state and the empty queue, it groups the run's eligible first attempts by the Amsterdam day each answer was submitted and allocates each day's remaining slots to them in attempt order. A round spanning midnight therefore spends each day's own allowance, and the answer day decides the board week; the practice day stays the completion day.
 A replay reads the stored `awarded_day` rows, so it never awards again; the unique index on `(user_id, awarded_day, award_rank)` enforces the ten-a-day rule in SQL.
 A completed run marks its Amsterdam day as a spelling practice day even when it awards nothing; an open or early-ended run does not.
 Spelling points count toward the daily goal and the daily-goal week, but not toward `user_stats.xp`, the course streak, or course badges; the goal-week badge counts only `spelling_only = 0` days.

@@ -66,8 +66,9 @@ POST /api/spelling/runs/:id/attempt {promptId, answer}     learner: { attempt: {
                                                            wrong), firstDifference, differences, strength, dueDay, replayed}, state } — state is the round as it
                                                            stands now, so its current prompt is the next one to answer. 409 prompt_stale (that prompt is no
                                                            longer current: read the state and answer what it names; nothing was stored) | run_finished |
-                                                           400 invalid_prompt / invalid_answer. A replay of the same answer to the same prompt returns the same
-                                                           verdict and stores nothing
+                                                           400 invalid_prompt / invalid_answer. A prompt is one occurrence, so the delayed retry
+                                                           accepts its own answer even when it repeats the first miss; a replay of the same answer to
+                                                           the same prompt returns the same verdict and stores nothing
 POST /api/spelling/runs/:id/complete                       learner: { result: {runId, outcome, startedAt, finishedAt, answered, correct}, replayed } | 409
                                                            run_incomplete (the engine still requires an answer) | 404 run_not_found. An open run closes only by finishing or
                                                            ending explicitly. Finishing is one-way: a repeat answers with the stored result and awards nothing

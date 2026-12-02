@@ -372,6 +372,55 @@ describe('spelling API', () => {
     expect(progress.strength).toBe(1);
   });
 
+  it('accepts the same wrong answer again at the retry prompt and lets the round finish', async () => {
+    const cards = ['Haus', 'Schule', 'Berg', 'Nacht', 'Anker', 'Balken'].map((word) => card(word));
+    const { db, app, words } = makeApp(cards);
+    const kid = await login(app, 'kid1');
+
+    const { body } = await kid.post('/api/spelling/runs');
+    const runId = body.state.run.id;
+    const order = runCardIds(db, runId);
+    const first = body.state.current;
+    const missed = words.get(order[0]);
+
+    const wrong = await kid.post(`/api/spelling/runs/${runId}/attempt`).send({ promptId: first.promptId, answer: 'falsch' });
+    expect(wrong.status).toBe(200);
+    expect(wrong.body.attempt).toMatchObject({ firstAttempt: true, correct: false, replayed: false });
+
+    // answer the five cards before the delayed retry
+    let prompt = wrong.body.state.current;
+    for (let i = 1; i < 6; i += 1) {
+      const attempt = await kid.post(`/api/spelling/runs/${runId}/attempt`)
+        .send({ promptId: prompt.promptId, answer: words.get(order[i]) });
+      expect(attempt.status).toBe(200);
+      prompt = attempt.body.state.current;
+    }
+    // the retry is a new prompt id; retyping the very same miss is a real answer, not a replay of the first one
+    expect(prompt.promptId).not.toBe(first.promptId);
+    expect(prompt.word).toEqual(first.word);
+    const retried = await kid.post(`/api/spelling/runs/${runId}/attempt`)
+      .send({ promptId: prompt.promptId, answer: 'falsch' });
+    expect(retried.status).toBe(200);
+    expect(retried.body.attempt).toMatchObject({ firstAttempt: false, correct: false, replayed: false, answer: 'falsch' });
+    expect(retried.body.state).toMatchObject({ answered: 7, current: null, finished: false });
+    expect(attemptCount(db, runId)).toBe(7);
+    // the first attempt alone moved the schedule
+    const userId = db.prepare('SELECT id FROM users WHERE username = ?').pluck().get('kid1');
+    expect(progressOf(db, userId, order[0])).toMatchObject({ strength: 1 });
+
+    // a second submission of the answered retry prompt replays it and writes nothing
+    const replay = await kid.post(`/api/spelling/runs/${runId}/attempt`)
+      .send({ promptId: prompt.promptId, answer: 'falsch' });
+    expect(replay.status).toBe(200);
+    expect(replay.body.attempt).toEqual({ ...retried.body.attempt, replayed: true });
+    expect(attemptCount(db, runId)).toBe(7);
+
+    // the round can now be finished
+    const completed = await kid.post(`/api/spelling/runs/${runId}/complete`);
+    expect(completed.status).toBe(200);
+    expect(completed.body.result).toMatchObject({ outcome: 'completed', answered: 7, correct: 5 });
+  });
+
   it('cannot complete a round the engine still requires an answer for', async () => {
     const { app } = makeApp([card('Haus'), card('Schule')]);
     const kid = await login(app, 'kid1');

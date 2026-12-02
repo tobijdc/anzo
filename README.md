@@ -40,7 +40,8 @@ and every word a learner sees can be tapped to hear it, at normal or slow speed.
 - Short lessons with many kinds of exercise: multiple choice, matching pairs, building a sentence from word tiles, filling
   in a missing word, listening and choosing, dictation; from B1 on, text lessons — reading, dialogues, listening, putting
   paragraphs in order, texts with gaps — and at B2 gapped texts, summaries, word formation, open cloze and key word
-  transformations.
+  transformations. Learners can also start a course-independent spelling round from Home: hear a word, type it, see the
+  correction, and resume an unfinished round after a reload.
 - Fair, explained grading: small slips, missing accents, written-out contractions and digits for numbers are accepted, and
   a dictation that is not quite right comes back with every word marked. The rules are listed in the app (*What counts as correct*).
 - Practice of the words a learner finds hardest, XP, a daily streak and goal, badges, a mascot per course, and a family board

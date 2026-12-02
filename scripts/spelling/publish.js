@@ -250,11 +250,17 @@ export async function publishSpellingBank({
     fs.copyFileSync(source, part);
     fs.renameSync(part, destination);
   };
-  const publishBytes = (bytes, destination) => {
+  const publishBytes = (bytes, destination, beforeRename = null) => {
     fs.mkdirSync(path.dirname(destination), { recursive: true });
     const part = `${destination}.spelling-import.part`;
-    fs.writeFileSync(part, bytes);
-    fs.renameSync(part, destination);
+    try {
+      fs.writeFileSync(part, bytes);
+      beforeRename?.();
+      fs.renameSync(part, destination);
+    } catch (err) {
+      fs.rmSync(part, { force: true });
+      throw err;
+    }
   };
   try {
     if (fs.existsSync(audioDir)) fs.cpSync(audioDir, stagedAudioDir, { recursive: true });
@@ -275,13 +281,12 @@ export async function publishSpellingBank({
     }
 
     const unionBytes = `${JSON.stringify(unionManifest, null, 1)}\n`;
-    hooks.beforeManifestPublish?.({ manifest: unionManifest });
     let unionPublished = false;
     let committed = false;
     let revision;
     let trimmed;
     try {
-      publishBytes(unionBytes, manifestPath);
+      publishBytes(unionBytes, manifestPath, hooks.beforeManifestRename);
       unionPublished = true;
 
       trimmed = !sameFiles(transitionClips, finalClips);

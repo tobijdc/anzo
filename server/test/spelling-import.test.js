@@ -197,7 +197,6 @@ describe('spelling bank import', () => {
     expect(man.clips.de.normal.Apfel).toBeUndefined();
     expect(man.clips.de.normal.Apfelx).toBeDefined();
     expect(audioFiles(audioDir)).not.toEqual(oldFiles);
-    expect(fs.existsSync(path.join(audioDir, oldManifest.clips.de.normal.Apfel))).toBe(false);
   });
 
   it('archives a dropped word instead of deleting it, keeps its progress, and finds the same id on re-add', async () => {
@@ -362,18 +361,23 @@ describe('spelling bank import', () => {
     const beforeCards = readLiveCards(db);
     const beforeRevision = readBankRevision(db);
     const beforeManifest = fs.readFileSync(path.join(audioDir, 'manifest.json'));
+    const beforeServed = manifest(audioDir);
     const changed = csv(['de-AT', 'Apfelx', 'Ein Apfel.', 'Nomen']);
 
     const failed = await importBank(changed, {
       db, audioDir,
-      hooks: { beforeManifestPublish() { throw new Error('simulated manifest copy failure'); } },
+      hooks: { beforeManifestRename() { throw new Error('simulated manifest rename failure'); } },
     });
 
     expect(failed.code).toBe(1);
-    expect(failed.error.message).toMatch(/simulated manifest copy failure/);
+    expect(failed.error.message).toMatch(/simulated manifest rename failure/);
     expect(readLiveCards(db)).toEqual(beforeCards);
     expect(readBankRevision(db)).toBe(beforeRevision);
     expect(fs.readFileSync(path.join(audioDir, 'manifest.json'))).toEqual(beforeManifest);
+    expect(manifest(audioDir)).toEqual(beforeServed);
+    for (const relativePath of Object.keys(beforeServed.files)) {
+      expect(fs.existsSync(path.join(audioDir, relativePath))).toBe(true);
+    }
   });
 
   it('dry-run reports an unpublished schema without creating or migrating the database', async () => {

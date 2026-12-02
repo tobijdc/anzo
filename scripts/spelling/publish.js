@@ -1,10 +1,9 @@
 // Publish a spelling word bank: validate the CSV, give every row its stable card id, render the audio the bank needs,
 // and publish the cards in one database transaction. The bank's revision (a hash of the live rows) is stored in
-// app_settings in that same transaction, so a failed or interrupted import leaves the previous bank exactly as it was.
+// app_settings in that transaction, with a superset audio manifest keeping the old bank playable until commit.
 //
-// The render happens before the transaction and covers the union of the previous live cards and the new rows: an
-// interruption before the commit leaves the previous bank's clips in the manifest, while the new clips are simply unused.
-// After the commit a second render pass trims the manifest to the final bank and deletes clips no card needs any more.
+// Render the union of the previous live cards and new rows first, publish a superset manifest before the transaction,
+// then trim only the staged manifest. The old bank remains playable throughout publication.
 // Authoring time only (an operator command); nothing here runs in the server.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -178,6 +177,22 @@ function unionCards(...lists) {
 
 const sameFiles = (a, b) => a.length === b.length && a.every((clip, i) => clip.file === b[i].file);
 
+function unionAudioManifests(previous, next) {
+  const clips = structuredClone(previous?.clips ?? {});
+  for (const [track, speeds] of Object.entries(next.clips ?? {})) {
+    clips[track] ??= {};
+    for (const [speed, entries] of Object.entries(speeds)) {
+      clips[track][speed] = { ...(clips[track][speed] ?? {}), ...entries };
+    }
+  }
+  return {
+    version: next.version,
+    voices: { ...(previous?.voices ?? {}), ...(next.voices ?? {}) },
+    clips,
+    files: { ...(previous?.files ?? {}), ...(next.files ?? {}) },
+  };
+}
+
 /**
  * Validate and publish one bank.
  *
@@ -235,34 +250,66 @@ export async function publishSpellingBank({
     fs.copyFileSync(source, part);
     fs.renameSync(part, destination);
   };
+  const publishBytes = (bytes, destination) => {
+    fs.mkdirSync(path.dirname(destination), { recursive: true });
+    const part = `${destination}.spelling-import.part`;
+    fs.writeFileSync(part, bytes);
+    fs.renameSync(part, destination);
+  };
   try {
     if (fs.existsSync(audioDir)) fs.cpSync(audioDir, stagedAudioDir, { recursive: true });
+    const manifestPath = path.join(audioDir, 'manifest.json');
+    const previousManifestBytes = fs.existsSync(manifestPath) ? fs.readFileSync(manifestPath) : null;
+    const previousManifest = previousManifestBytes ? JSON.parse(previousManifestBytes) : null;
     log(`rendering ${transitionClips.length} clip(s) needed by the previous and the new bank`);
     const rendered = await render({ clips: transitionClips, voices, audioDir: stagedAudioDir, synthesizer, encode, modelPath, log });
     const failed = rendered.failed ?? [];
     if (failed.length) throw new SpellingRenderError(failed);
+    const transitionManifest = JSON.parse(fs.readFileSync(path.join(stagedAudioDir, 'manifest.json'), 'utf8'));
+    const unionManifest = unionAudioManifests(previousManifest, transitionManifest);
 
-    // Trim only in staging. Existing live assets stay available and the live manifest stays untouched until commit.
-    const trimmed = !sameFiles(transitionClips, finalClips);
-    if (trimmed) {
-      log(`trimming the staged manifest to ${finalClips.length} clip(s)`);
-      const final = await render({ clips: finalClips, voices, audioDir: stagedAudioDir, synthesizer, encode, modelPath, log });
-      const finalFailed = final.failed ?? [];
-      if (finalFailed.length) throw new SpellingRenderError(finalFailed);
-    }
-
-    const stagedManifest = JSON.parse(fs.readFileSync(path.join(stagedAudioDir, 'manifest.json'), 'utf8'));
-    for (const relativePath of Object.keys(stagedManifest.files)) {
+    for (const relativePath of Object.keys(transitionManifest.files)) {
       const source = path.join(stagedAudioDir, relativePath);
       const destination = path.join(audioDir, relativePath);
       if (!fs.existsSync(destination)) publishFile(source, destination);
     }
 
-    const revision = applyBankPlan(db, plan, { now, hooks });
+    const unionBytes = `${JSON.stringify(unionManifest, null, 1)}\n`;
+    hooks.beforeManifestPublish?.({ manifest: unionManifest });
+    let unionPublished = false;
+    let committed = false;
+    let revision;
+    let trimmed;
+    try {
+      publishBytes(unionBytes, manifestPath);
+      unionPublished = true;
 
-    // Audio files are additive; publishing the manifest is the visibility boundary after the database commit.
-    publishFile(path.join(stagedAudioDir, 'render-measures.json'), path.join(audioDir, 'render-measures.json'));
-    publishFile(path.join(stagedAudioDir, 'manifest.json'), path.join(audioDir, 'manifest.json'));
+      trimmed = !sameFiles(transitionClips, finalClips);
+      if (trimmed) {
+        log(`trimming the staged manifest to ${finalClips.length} clip(s)`);
+        const final = await render({ clips: finalClips, voices, audioDir: stagedAudioDir, synthesizer, encode, modelPath, log });
+        const finalFailed = final.failed ?? [];
+        if (finalFailed.length) throw new SpellingRenderError(finalFailed);
+      }
+
+      revision = applyBankPlan(db, plan, { now, hooks });
+      committed = true;
+    } catch (err) {
+      if (!committed && unionPublished) {
+        if (previousManifestBytes) publishBytes(previousManifestBytes, manifestPath);
+        else fs.rmSync(manifestPath, { force: true });
+      }
+      throw err;
+    }
+
+    try {
+      hooks.afterCommit?.({ plan, revision });
+      publishFile(path.join(stagedAudioDir, 'render-measures.json'), path.join(audioDir, 'render-measures.json'));
+      publishFile(path.join(stagedAudioDir, 'manifest.json'), manifestPath);
+    } catch (err) {
+      err.published = true;
+      throw err;
+    }
     return { ok: true, dryRun: false, summary, revision, currentRevision: plan.currentRevision, rendered: rendered.rendered, trimmed, clips: finalClips.length };
   } finally {
     fs.rmSync(stageRoot, { recursive: true, force: true });

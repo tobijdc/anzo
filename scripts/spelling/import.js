@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../../server/src/config.js';
-import { openDb, runMigrations } from '../../server/src/db/index.js';
+import { openDb, openDbReadOnly, runMigrations } from '../../server/src/db/index.js';
 import { collectClips, readVoices, SPELLING_LOCALES } from '../render-audio/collect.js';
 import { lameEncode, modelPath, piperSynthesizer } from '../render-audio/tools.js';
 import { formatBankError, publishSpellingBank, SpellingBankError, SpellingRenderError, validateBank } from './publish.js';
@@ -65,6 +65,8 @@ export function reportImportError(err, { error = console.error } = {}) {
       ? 'The bank was published, but its audio could not be trimmed to the new bank.'
       : 'Audio could not be rendered; nothing was changed.');
     for (const f of err.failures) error(`  ${f.file} "${f.text}": ${f.error}`);
+  } else if (err.published) {
+    error(`The bank is published and its audio is in place; no rollback is needed: ${err.message}`);
   } else {
     error(`Spelling import failed; nothing was changed: ${err.message}`);
   }
@@ -117,6 +119,31 @@ export async function main(argv = process.argv.slice(2)) {
   }
 
   const config = loadConfig();
+  if (args.dryRun) {
+    const dbFile = path.join(config.dataDir, 'anzo.sqlite');
+    if (!fs.existsSync(dbFile)) {
+      console.log('Nothing has been published yet; the database does not exist.');
+      return 0;
+    }
+    const db = openDbReadOnly(config.dataDir);
+    try {
+      const tables = db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('spelling_cards', 'app_settings')`).all();
+      if (tables.length !== 2) {
+        console.log('Nothing has been published yet; the spelling-bank schema is not installed.');
+        return 0;
+      }
+      const voices = readVoices(config.contentDir);
+      const outcome = await runImport({
+        csvText, db, audioDir: config.audioDir, contentDir: config.contentDir, voices,
+        baseClips: () => collectClips({ contentDir: config.contentDir, voices }),
+        dryRun: true, synthesizer: piperSynthesizer, encode: lameEncode, modelPath,
+      });
+      return outcome.code;
+    } finally {
+      db.close();
+    }
+  }
+
   const db = openDb(config.dataDir);
   try {
     runMigrations(db);

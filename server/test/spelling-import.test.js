@@ -4,12 +4,13 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import Database from 'better-sqlite3';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { openMemoryDb } from '../src/db/index.js';
 import { seedUsers } from '../src/lib/users.js';
 import { spellingCardId } from '../src/spelling/cards.js';
 import { readBankRevision, readLiveCards } from '../../scripts/spelling/publish.js';
-import { runImport } from '../../scripts/spelling/import.js';
+import { main, runImport } from '../../scripts/spelling/import.js';
 
 const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'anzo-render-spelling-import-'));
 afterAll(() => fs.rmSync(tmpRoot, { recursive: true, force: true }));
@@ -314,7 +315,7 @@ describe('spelling bank import', () => {
     // The manifest is the served-audio contract: before commit its bytes and all old references are unchanged.
     expect(fs.readFileSync(path.join(audioDir, 'manifest.json'))).toEqual(oldManifestBytes);
     expect(manifest(audioDir)).toEqual(oldManifest);
-    for (const relativePath of Object.values(oldManifest.files)) {
+    for (const relativePath of Object.keys(oldManifest.files)) {
       expect(fs.existsSync(path.join(audioDir, relativePath))).toBe(true);
     }
     // New clips may have been copied additively, but the prior bank cannot reference them.
@@ -326,6 +327,80 @@ describe('spelling bank import', () => {
     expect(retried.error).toBeUndefined();
     expect(retried.result.revision).not.toBe(first.result.revision);
     expect(readLiveCards(db).map((c) => c.word).sort()).toEqual(['Apfelx', 'Haus', 'Straße']);
+  });
+
+  it('publishes the union manifest before commit so a post-commit interruption keeps both banks playable', async () => {
+    const { db, audioDir } = setup('post-commit');
+    await importBank(BANK, { db, audioDir });
+    const changed = csv(
+      ['de-AT', 'Apfelx', 'Der grüne Apfel.', 'Nomen'],
+      ['de-AT', 'Straße', 'Die Straße ist lang.', 'Nomen'],
+      ['de-AT', 'Haus', '', 'Nomen'],
+    );
+    const errors = [];
+    const interrupted = await importBank(changed, {
+      db, audioDir, error: (message) => errors.push(message),
+      hooks: { afterCommit() { throw new Error('simulated crash after commit'); } },
+    });
+
+    expect(interrupted.code).toBe(1);
+    expect(interrupted.error.published).toBe(true);
+    expect(errors.join('\n')).toMatch(/bank is published and its audio is in place; no rollback is needed/);
+    expect(readLiveCards(db).map((card) => card.word).sort()).toEqual(['Apfelx', 'Haus', 'Straße']);
+    const served = manifest(audioDir);
+    expect(served.clips.de.normal.Apfel).toBeDefined();
+    expect(served.clips.de.normal.Apfelx).toBeDefined();
+    expect(served.clips.de.normal.Haus).toBeDefined();
+    for (const relativePath of Object.keys(served.files)) {
+      expect(fs.existsSync(path.join(audioDir, relativePath))).toBe(true);
+    }
+  });
+
+  it('keeps the previous manifest and database when manifest publication fails', async () => {
+    const { db, audioDir } = setup('manifest-failure');
+    await importBank(BANK, { db, audioDir });
+    const beforeCards = readLiveCards(db);
+    const beforeRevision = readBankRevision(db);
+    const beforeManifest = fs.readFileSync(path.join(audioDir, 'manifest.json'));
+    const changed = csv(['de-AT', 'Apfelx', 'Ein Apfel.', 'Nomen']);
+
+    const failed = await importBank(changed, {
+      db, audioDir,
+      hooks: { beforeManifestPublish() { throw new Error('simulated manifest copy failure'); } },
+    });
+
+    expect(failed.code).toBe(1);
+    expect(failed.error.message).toMatch(/simulated manifest copy failure/);
+    expect(readLiveCards(db)).toEqual(beforeCards);
+    expect(readBankRevision(db)).toBe(beforeRevision);
+    expect(fs.readFileSync(path.join(audioDir, 'manifest.json'))).toEqual(beforeManifest);
+  });
+
+  it('dry-run reports an unpublished schema without creating or migrating the database', async () => {
+    const dataDir = path.join(tmpRoot, 'dry-run-unpublished');
+    const bankFile = path.join(tmpRoot, 'dry-run-bank.csv');
+    fs.writeFileSync(bankFile, BANK);
+    fs.mkdirSync(dataDir, { recursive: true });
+    const bareDb = new Database(path.join(dataDir, 'anzo.sqlite'));
+    bareDb.close();
+    const previousDataDir = process.env.ANZO_DATA_DIR;
+    const previousDotenv = process.env.ANZO_DOTENV;
+    process.env.ANZO_DATA_DIR = dataDir;
+    process.env.ANZO_DOTENV = '0';
+    const output = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      expect(await main([bankFile, '--dry-run'])).toBe(0);
+      expect(output).toHaveBeenCalledWith(expect.stringMatching(/Nothing has been published yet; the spelling-bank schema is not installed/));
+      const checkDb = new Database(path.join(dataDir, 'anzo.sqlite'), { readonly: true });
+      expect(checkDb.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all()).toEqual([]);
+      checkDb.close();
+    } finally {
+      output.mockRestore();
+      if (previousDataDir === undefined) delete process.env.ANZO_DATA_DIR;
+      else process.env.ANZO_DATA_DIR = previousDataDir;
+      if (previousDotenv === undefined) delete process.env.ANZO_DOTENV;
+      else process.env.ANZO_DOTENV = previousDotenv;
+    }
   });
 
   it('fails loudly, before any write, when the bank track has no configured voice', async () => {

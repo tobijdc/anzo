@@ -342,7 +342,7 @@ describe('API', () => {
     expect((await admin.get('/api/admin/users/999/progress')).status).toBe(404);
 
     const voices = (await admin.get('/api/admin/voices')).body.tracks;
-    expect(voices.map((v) => v.track)).toEqual(['en', 'fr', 'nl']);
+    expect(voices.map((v) => v.track)).toEqual(['en', 'fr', 'nl', 'de']);
     expect(voices[0]).toMatchObject({ voice: VOICES_JSON.en.voice, licence: 'public domain', licenceAssessment: 'permissive' });
     expect(voices[0]).not.toHaveProperty('candidates');
     expect(voices[0].sample).toEqual({ text: VOICES_JSON.en.sample, url: expect.stringMatching(/^\/audio\/en\/[0-9a-f]{16}\.mp3$/) });

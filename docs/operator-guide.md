@@ -762,13 +762,14 @@ files. The details: `docs/developer/audio.md`.
   behavior, and publication details are documented in [Audio and spelling banks](developer/audio.md).
 - **Voices:** one voice per language, the same for every word and sentence of that language (French for English speakers
   uses the French recordings), named in `content/voices.json` with its speaking speed and a sample sentence: English
-  `en_GB-cori-medium`, French `fr_FR-siwis-medium`, Dutch `nl_BE-rdh-medium` (a Belgian voice). Dialogues use a second voice
-  of the other gender for the second speaker: English `en_GB-vctk-medium` (speaker p258), French `fr_FR-upmc-medium`
+  `en_GB-cori-medium`, French `fr_FR-siwis-medium`, Dutch `nl_BE-rdh-medium` (a Belgian voice), German
+  `de_DE-thorsten-medium` (the voice of the spelling word banks; German has no dialogue voice yet). Dialogues use a second
+  voice of the other gender for the second speaker: English `en_GB-vctk-medium` (speaker p258), French `fr_FR-upmc-medium`
   (speaker *pierre*), Dutch `nl_BE-nathalie-medium` (Belgian). *Admin → Voices* (speaker icon on the admin page; *Beheer →
   Stemmen* in Dutch) shows both voices of each language with their licence and a sample to play; there is no voice choice in
   the app. To change a voice: edit `content/voices.json`, run `./scripts/fetch-models.sh` (it also removes voices that are no
   longer named), `npm run audio:render`, and restart the service.
-- **Disk usage:** the six voices take about 390 MB in `models/piper/`, the Python tools about 130 MB in `tools/piper-venv/`,
+- **Disk usage:** the seven voices take about 450 MB in `models/piper/`, the Python tools about 130 MB in `tools/piper-venv/`,
   the recordings about 850 MB (about 50,000 clips) in `audio/`, the speech recognizers of the audio check about 150 MB in
   `models/vosk/` and their tools about 70 MB in `tools/vosk-venv/`. All of them can be recreated with the commands above and
   are not part of the repository.
@@ -1006,9 +1007,10 @@ Every third-party source, voice and tool with its licence and attribution: [`THI
   installed separately by `scripts/fetch-models.sh`, and is not part of or distributed with Anzo.
 - **Voices** each have their own licence, recorded exactly as the voice publisher states it in `models/manifest.json` (from
   each voice's model card). The main voices are public domain (English, `en_GB-cori-medium`), CC BY 4.0 (French,
-  `fr_FR-siwis-medium`) and CC0 (Dutch, `nl_BE-rdh-medium`); the dialogue voices CC BY 4.0 (`en_GB-vctk-medium`, the VCTK
-  corpus), CC BY-SA 4.0 (`fr_FR-upmc-medium`, the UPMC Pierre recordings: recordings made with it are shared under the same
-  licence, with attribution) and CC0 (`nl_BE-nathalie-medium`).
+  `fr_FR-siwis-medium`), CC0 (Dutch, `nl_BE-rdh-medium`) and CC0 (German, `de_DE-thorsten-medium`, the Thorsten-Voice
+  corpus); the dialogue voices CC BY 4.0 (`en_GB-vctk-medium`, the VCTK corpus), CC BY-SA 4.0 (`fr_FR-upmc-medium`, the
+  UPMC Pierre recordings: recordings made with it are shared under the same licence, with attribution) and CC0
+  (`nl_BE-nathalie-medium`).
 - **Speech recognizers** for the audio check (Vosk small models, Apache 2.0) are listed in `models/manifest.json` too; they
   run only on the server while checking recordings.
 - **Recordings** made from the voices are generated on the server and are not in the repository; the published recordings

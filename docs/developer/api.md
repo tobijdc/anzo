@@ -56,10 +56,12 @@ POST /api/spelling/runs                                    learner, empty body: 
                                                            201 { created: true, state } | 200 { created: false, state } (a second tab converges on the same
                                                            run) | 409 no_bank / nothing_due / no_cards (only when no run is open)
 GET  /api/spelling/runs/:id                                learner: a round's state, and reading starts, changes and extends nothing: { run: {id, startedAt,
-                                                           finishedAt, outcome, finished}, answered, finished, current: {promptId, word, sentence} | null,
+                                                           finishedAt, outcome, finished}, answered, total (prompts in the round: answered plus the queue, which
+                                                           gains the delayed retry of a miss), finished, current: {promptId, lang, word, sentence} | null,
                                                            promptError: 'audio_missing' | 'card_missing' | null, result } | 404 run_not_found (another learner's run is that
-                                                           same 404). word and sentence are {audio, audioSlow} clip URLs from the published manifest; a
-                                                           missing clip is promptError instead of typed text or another word's audio
+                                                           same 404). lang is the card language's two-letter audio track (for the input's keyboard); word and sentence are
+                                                           {audio, audioSlow} clip URLs from the published manifest; a missing clip is promptError instead of typed text or
+                                                           another word's audio
 POST /api/spelling/runs/:id/attempt {promptId, answer}     learner: { attempt: {attemptId, promptId, firstAttempt, correct, answer, expected (only when
                                                            wrong), firstDifference, differences, strength, dueDay, replayed}, state } — state is the round as it
                                                            stands now, so its current prompt is the next one to answer. 409 prompt_stale (that prompt is no

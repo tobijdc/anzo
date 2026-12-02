@@ -24,6 +24,7 @@ import LevelSheet from '../components/LevelSheet.jsx';
 import CourseSheet from '../components/CourseSheet.jsx';
 import Flag from '../components/Flag.jsx';
 import { FamilyCard } from '../components/FamilyBoard.jsx';
+import SpellingTile from '../components/SpellingTile.jsx';
 import { Loading, LoadError } from '../components/Loading.jsx';
 import { currentPosition, isBeforeStart, lessonStates, packExtras, packProgress } from '../lib/path.js';
 import Track from './Track.jsx';
@@ -292,6 +293,9 @@ export default function Home() {
       {messages[0] && !sheetOpen && !courses && !practiceOpen && <ChildMessage message={messages[0]} mascot={data.track?.mascot} onDone={() => setMessages((m) => m.slice(1))} />}
 
       <FamilyCard board={family} />
+
+      {/* Spelling is a side door, not a course: it stands here for a learner with a course and without one. */}
+      <SpellingTile />
 
       {user.dailyGoal == null && (
         <section className="card stack goal-card" data-testid="goal-card">

@@ -196,16 +196,28 @@ describe('spelling publication and serving', () => {
       fs.copyFileSync(path.join(storeDir(audioDir, imported.result.revision), file), path.join(audioDir, file));
     }
     fs.writeFileSync(path.join(audioDir, 'manifest.json'), JSON.stringify(publishedManifest));
+    const legacyRootFiles = [
+      publishedManifest.clips.de.normal.Haus, publishedManifest.clips.de.slow.Haus,
+      publishedManifest.clips.de.normal['Das Haus ist alt.'], publishedManifest.clips.de.slow['Das Haus ist alt.'],
+    ];
+    const unrelatedOrphan = 'de/ffffffffffffffff.mp3';
+    fs.writeFileSync(path.join(audioDir, unrelatedOrphan), 'orphan');
     const courseClips = clipsForPacks([{
       target: 'de', units: [{ vocabulary: [{ id: 'v-1', target: 'Hallo' }], sentences: [], lessons: [], texts: [] }],
     }], VOICES);
     const before = loadAudio({ audioDir, contentDir: CONTENT_DIR, content: { packs: new Map() }, logger: pino({ level: 'silent' }) });
-    before.preserveLegacyRuns(db);
+    const preserveFiles = before.preserveLegacyRuns(db);
+    expect(legacyRootFiles.every((file) => preserveFiles.has(file))).toBe(true);
     const legacyStore = path.join(audioDir, 'spelling', `legacy-${'a'.repeat(40)}`);
     expect(fs.existsSync(path.join(legacyStore, 'manifest.json'))).toBe(true);
     const rendered = await runRender({ clips: courseClips, voices: VOICES, audioDir, synthesizer: tools.synthesizer,
-      encode: tools.encode, modelPath: tools.modelPath });
+      encode: tools.encode, modelPath: tools.modelPath, preserveFiles });
     expect(rendered.deleted).toBeGreaterThan(0);
+    expect(fs.existsSync(path.join(audioDir, unrelatedOrphan))).toBe(false);
+    for (const file of legacyRootFiles) {
+      expect(fs.existsSync(path.join(audioDir, file))).toBe(true);
+      expect((await kid.get(`/audio/${file}`)).status).toBe(200);
+    }
 
     const restarted = makeApp(db, audioDir);
     const resumed = await login(restarted);

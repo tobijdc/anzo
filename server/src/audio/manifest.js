@@ -67,6 +67,7 @@ export function loadAudio({ audioDir, contentDir, content, logger }) {
     return file && fs.existsSync(path.join(store.dir, file)) ? `/audio/spelling/${revisionKey}/${file}` : null;
   };
   const preserveLegacyRuns = (db) => {
+    const preserveFiles = new Set();
     const runs = db.prepare(`SELECT bank_revision, pinned_cards FROM spelling_runs
                              WHERE finished_at IS NULL AND bank_revision GLOB 'sha1:*'`).all();
     const cardsByRevision = new Map();
@@ -79,7 +80,7 @@ export function loadAudio({ audioDir, contentDir, content, logger }) {
     }
     for (const [key, cardsForRevision] of cardsByRevision) {
       const dir = path.join(audioDir, 'spelling', key);
-      if (fs.existsSync(path.join(dir, 'manifest.json'))) continue;
+      const installStore = !fs.existsSync(path.join(dir, 'manifest.json'));
       const clips = {};
       const files = {};
       for (const card of cardsForRevision.values()) {
@@ -89,18 +90,23 @@ export function loadAudio({ audioDir, contentDir, content, logger }) {
           if (!text) continue;
           const source = manifest.clips?.[track]?.[speed]?.[normalizeText(text)];
           if (!source || !present.has(source)) continue;
+          preserveFiles.add(source);
+          if (!installStore) continue;
           const relative = path.join(track, path.basename(source));
           fs.mkdirSync(path.dirname(path.join(dir, relative)), { recursive: true });
           fs.copyFileSync(path.join(audioDir, source), path.join(dir, relative));
           clips[track] ??= {};
           clips[track][speed] ??= {};
           clips[track][speed][normalizeText(text)] = relative;
-          files[relative] = manifest.files?.[source] ?? {};
+          files[relative] = manifest.files?.[source] ?? {}; 
         }
       }
-      fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ clips, files, voices: {} }));
+      if (installStore) {
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ clips, files, voices: {} }));
+      }
     }
+    return preserveFiles;
   };
   const spellingBoth = (revision, track, text) => ({
     audio: spellingUrl(revision, track, 'normal', text),

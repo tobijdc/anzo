@@ -59,19 +59,40 @@ describe('spelling round selection', () => {
     expect(selection(9).newCount).toBe(1);
   });
 
-  it('fills a round with five due reviews and one new word', () => {
-    const reviews = Array.from({ length: 5 }, (_, i) => due(`r${i}`, '2026-09-01'));
-    const picked = selectRound({ due: reviews, fresh: Array.from({ length: 5 }, (_, i) => fresh(`n${i}`)) });
-    expect(picked.newCount).toBe(1);
-    expect(picked.cards).toHaveLength(6);
-    expect(ids(picked.cards).slice(0, 5)).toEqual(['r0', 'r1', 'r2', 'r3', 'r4']);
+  it.each([
+    [1, 1, 0],
+    [2, 3, 1],
+    [3, 4, 1],
+    [4, 6, 2],
+  ])('%i due reviews yield %i cards and %i new words without padding', (dueCount, cardCount, newCount) => {
+    const reviews = Array.from({ length: dueCount }, (_, i) => due(`r${i}`, '2026-09-01'));
+    const picked = selectRound({ due: reviews, fresh: ['a', 'b', 'c', 'd', 'e', 'f'].map(fresh) });
+    expect(picked.cards).toHaveLength(cardCount);
+    expect(picked.newCount).toBe(newCount);
+    expect(picked.reviewCount).toBe(dueCount);
+    expect(picked.newCount * 3).toBeLessThanOrEqual(picked.cards.length);
   });
 
-  it('fills a round with one due review and five new words', () => {
-    const picked = selectRound({ due: [due('r', '2026-09-01')], fresh: ['a', 'b', 'c', 'd', 'e', 'f'].map(fresh) });
-    expect(picked.newCount).toBe(5);
-    expect(picked.cards).toHaveLength(6);
-    expect(ids(picked.cards)).toEqual(['r', 'a', 'b', 'c', 'd', 'e']);
+  it('keeps ten due reviews to ten cards with no new words', () => {
+    const reviews = Array.from({ length: 10 }, (_, i) => due(`r${i}`, '2026-09-01'));
+    const picked = selectRound({ due: reviews, fresh: ['a', 'b', 'c'].map(fresh) });
+    expect(picked.cards).toHaveLength(10);
+    expect(picked.newCount).toBe(0);
+  });
+
+  it('never lets new words exceed a third when reviews are due', () => {
+    const selection = (dueCount) => selectRound({
+      due: Array.from({ length: dueCount }, (_, i) => due(`r${i}`, '2026-09-01')),
+      fresh: ['a', 'b', 'c', 'd', 'e'].map(fresh),
+    });
+    for (const dueCount of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+      const picked = selection(dueCount);
+      expect(picked.newCount * 3, `due=${dueCount}`).toBeLessThanOrEqual(picked.cards.length);
+    }
+    expect(selection(6).newCount).toBe(3);
+    expect(selection(6).cards).toHaveLength(9);
+    expect(selection(7).newCount).toBe(3);
+    expect(selection(7).cards).toHaveLength(10);
   });
 
   it('serves every available card when the mixed pool is smaller than six', () => {

@@ -1,6 +1,9 @@
 // Pure spelling-round composition and replay. The database side is runs.js; this file has no I/O.
-// Round-selection policy and its current edge cases are documented in docs/developer/data-model.md.
-// A round targets 10 cards, reviews first; see that owner for new-word limits and the six-card floor.
+// Round-selection policy and its edge cases are documented in docs/developer/data-model.md.
+// A round targets 10 cards with a hard ceiling of 12. With nothing due, up to six new words start a
+// fresh profile. With reviews due, new words are capped at three and at a third of the selected cards;
+// the six-card floor is best effort and is never reached by exceeding that cap, so such a round may be
+// shorter than six and is never padded with reviews that are not due.
 
 export const ROUND_SIZE = 10;
 export const ROUND_MIN = 6;
@@ -23,10 +26,9 @@ export function selectRound({ due = [], fresh = [] } = {}) {
 
   const room = Math.max(0, ROUND_SIZE - reviews.length);
   let newCount;
-
-  if (reviews.length < ROUND_MIN) {
-    // Fill the minimum from fresh cards when due reviews are too few; fresh-only rounds use it too.
-    newCount = Math.min(ROUND_MIN - reviews.length, freshCards.length, ROUND_MIN);
+  if (reviews.length === 0) {
+    // A brand-new profile starts at once with up to six new words.
+    newCount = Math.min(ROUND_MIN, freshCards.length);
   } else {
     newCount = Math.min(NEW_MAX, freshCards.length, room);
     // At most a third of the selected cards may be new. Solve for the largest count that satisfies it.

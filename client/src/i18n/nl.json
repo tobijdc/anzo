@@ -477,6 +477,7 @@
     "marked": "De letters die verschillen zijn gemarkeerd.",
     "audioFailed": "Het geluid speelde niet. Tik nog eens op de luidspreker.",
     "stale": "Dat woord was al beantwoord. Hier is het volgende.",
+    "notBack": "Dit woord komt in deze ronde niet terug.",
     "loadFailed": "Spelling kan nu niet starten.",
     "reason": {
       "no_bank": "Er is nog geen woordenlijst voor spelling. Een volwassene kan er een toevoegen.",

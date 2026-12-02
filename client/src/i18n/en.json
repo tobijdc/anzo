@@ -477,6 +477,7 @@
     "marked": "The letters that differ are marked.",
     "audioFailed": "The sound did not play. Tap the speaker to try again.",
     "stale": "That word was already answered. Here is the next one.",
+    "notBack": "This word does not come back in this round.",
     "loadFailed": "Spelling cannot start right now.",
     "reason": {
       "no_bank": "There is no spelling word list yet. A grown-up can add one.",

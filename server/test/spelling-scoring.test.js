@@ -7,7 +7,7 @@ import { openMemoryDb } from '../src/db/index.js';
 import { loadContent } from '../src/content/loader.js';
 import { seedUsers } from '../src/lib/users.js';
 import { awardBadges } from '../src/lib/badges.js';
-import { dailyGoalToday, recordDailyGoal, spellingXpOnDay } from '../src/lib/activity.js';
+import { dailyGoalToday, goalWeek, recordDailyGoal, spellingXpOnDay } from '../src/lib/activity.js';
 import { familyBoard } from '../src/lib/board.js';
 import { spellingCardId } from '../src/spelling/cards.js';
 import {
@@ -189,12 +189,52 @@ describe('spelling scoring', () => {
     }
     const result = completeRun(db, kid1, run.id, { now: NOW });
     expect(result).toMatchObject({ awards: [], points: 0, practiceDay: TODAY });
-    expect(db.prepare('SELECT day, xp, spelling_only FROM daily_goal_days WHERE user_id = ?').all(kid1))
-      .toEqual([{ day: TODAY, xp: 0, spelling_only: 1 }]);
+    // Zero points stay below the default goal: the run records the practice day, no goal row claims it was reached.
+    expect(count(db, 'daily_goal_days', 'user_id = ?', kid1)).toBe(0);
+    expect(familyBoard(db, { viewerId: kid1, now: NOW, view: 'spelling' }).members)
+      .toEqual([expect.objectContaining({ xp: 0, daysPractised: 1 })]);
 
     const ended = startRun(db, kid1, { now: new Date('2026-09-30T10:00:00Z') });
     endRunEarly(db, kid1, ended.id, { now: new Date('2026-09-30T10:01:00Z') });
     expect(count(db, 'daily_goal_days', 'user_id = ? AND day = ?', kid1, '2026-09-30')).toBe(0);
+  });
+
+  it('a zero-point practised day records no goal, so a later-lowered goal counts the points earned after it', () => {
+    const { db, kid1 } = setup();
+    const now = new Date('2026-09-29T10:00:00Z'); // 12:00 CEST on TODAY
+    db.prepare('UPDATE users SET daily_goal = 100 WHERE id = ?').run(kid1);
+    const patient = userOf(db, kid1);
+
+    // A fresh-card round awards nothing and stays below the 100-point goal.
+    for (let i = 0; i < 6; i += 1) addCard(db, `Frisch${i}`);
+    answerRun(db, patient, startRun(db, patient, { now }), now);
+    expect(count(db, 'daily_goal_days', 'user_id = ?', kid1)).toBe(0);
+    expect(goalWeek(db, patient, now).at(-1)).toEqual({ day: TODAY, xp: 0, reached: false });
+
+    // Lowered to 20, the evening's four due words reach that goal at the target they reach.
+    db.prepare('UPDATE users SET daily_goal = 20 WHERE id = ?').run(kid1);
+    const relaxed = userOf(db, kid1);
+    for (const word of ['Eins', 'Zwei', 'Drei', 'Vier']) addDueCard(db, kid1, word, { dueDay: TODAY });
+    const earned = answerRun(db, relaxed, startRun(db, relaxed, { now }), now);
+    expect(earned).toMatchObject({ points: 20, practiceDay: TODAY });
+    expect(db.prepare('SELECT day, goal, xp, spelling_only FROM daily_goal_days WHERE user_id = ?').all(kid1))
+      .toEqual([{ day: TODAY, goal: 20, xp: 20, spelling_only: 1 }]);
+    expect(goalWeek(db, relaxed, now).at(-1)).toEqual({ day: TODAY, xp: 20, reached: true });
+  });
+
+  it('a goal row left under an unreached higher target records the target the day actually reaches', () => {
+    const { db, kid1 } = setup();
+    // A practice-only row written under the old 100-point goal, at zero points: the day never reached it.
+    db.prepare(`INSERT INTO daily_goal_days (user_id, day, goal, xp, reached_at, spelling_only)
+                VALUES (?, ?, 100, 0, ?, 1)`).run(kid1, TODAY, NOW.toISOString());
+    db.prepare('UPDATE users SET daily_goal = 20 WHERE id = ?').run(kid1);
+    const relaxed = userOf(db, kid1);
+    for (const word of ['Eins', 'Zwei', 'Drei', 'Vier']) addDueCard(db, kid1, word, { dueDay: TODAY });
+    answerRun(db, relaxed, startRun(db, relaxed, { now: NOW }), NOW);
+
+    expect(db.prepare('SELECT goal, xp, spelling_only FROM daily_goal_days WHERE user_id = ?').get(kid1))
+      .toEqual({ goal: 20, xp: 20, spelling_only: 1 });
+    expect(goalWeek(db, relaxed, NOW).at(-1)).toEqual({ day: TODAY, xp: 20, reached: true });
   });
 
   it('a 23:50 answer is awarded on that Amsterdam day', () => {
@@ -205,7 +245,8 @@ describe('spelling scoring', () => {
     submitPrompt(db, kid1, run.id, 'Nacht', late);
     const result = completeRun(db, kid1, run.id, { now: late });
     expect(result.awards).toEqual([{ attemptId: expect.any(Number), cardId, day: '2026-07-15', points: 5 }]);
-    expect(db.prepare('SELECT day FROM daily_goal_days WHERE user_id = ?').pluck().all(kid1)).toEqual(['2026-07-15']);
+    // Five points stay below the default goal: the day is practised, not reached.
+    expect(count(db, 'daily_goal_days', 'user_id = ?', kid1)).toBe(0);
   });
 
   it('keeps the award on the Amsterdam day across both DST changes', () => {
@@ -238,7 +279,8 @@ describe('spelling scoring', () => {
     // the points sit on Sunday's allowance; only the completion day is a practice day
     expect(spellingXpOnDay(db, kid1, '2026-09-27')).toBe(5);
     expect(spellingXpOnDay(db, kid1, '2026-09-28')).toBe(0);
-    expect(db.prepare('SELECT day FROM daily_goal_days WHERE user_id = ?').pluck().all(kid1)).toEqual(['2026-09-28']);
+    // five points on Sunday and none on Monday: the day is practised, not reached, so no goal row claims it
+    expect(count(db, 'daily_goal_days', 'user_id = ?', kid1)).toBe(0);
 
     // Sunday's board week holds the points; the completion day's week shows the practice day but no points
     const sundayBoard = familyBoard(db, { viewerId: kid1, now: new Date('2026-09-27T21:55:00Z'), view: 'spelling' });
@@ -262,7 +304,7 @@ describe('spelling scoring', () => {
     expect(result.awards).toEqual([{ attemptId: expect.any(Number), cardId, day: '2026-12-06', points: 5 }]);
     expect(spellingXpOnDay(db, kid1, '2026-12-06')).toBe(5);
     expect(spellingXpOnDay(db, kid1, '2026-12-07')).toBe(0);
-    expect(db.prepare('SELECT day FROM daily_goal_days WHERE user_id = ?').pluck().all(kid1)).toEqual(['2026-12-07']);
+    expect(count(db, 'daily_goal_days', 'user_id = ?', kid1)).toBe(0); // five points do not reach the goal
     expect(familyBoard(db, { viewerId: kid1, now: new Date('2026-12-06T22:55:00Z'), view: 'spelling' }).members)
       .toEqual([expect.objectContaining({ xp: 5 })]);
   });
@@ -298,12 +340,13 @@ describe('spelling scoring', () => {
     const insertDay = db.prepare("INSERT INTO daily_goal_days (user_id, day, goal, xp, reached_at) VALUES (?, ?, 20, 30, 'x')");
     for (const day of ['2026-09-01', '2026-09-02', '2026-09-03', '2026-09-04', '2026-09-05', '2026-09-06']) insertDay.run(kid1, day);
 
-    addCard(db, 'Badge');
-    const run = startRun(db, kid1, { now: new Date('2026-09-07T10:00:00Z') });
-    submitPrompt(db, kid1, run.id, 'Badge', new Date('2026-09-07T10:00:00Z'));
-    completeRun(db, kid1, run.id, { now: new Date('2026-09-07T10:00:00Z') });
-    expect(db.prepare('SELECT spelling_only FROM daily_goal_days WHERE user_id = ? AND day = ?').pluck().get(kid1, '2026-09-07')).toBe(1);
-    expect(awardBadges(db, content, kid1, { now: new Date('2026-09-07T10:00:00Z') })).toEqual([]);
+    // Spelling alone reaches the 20-point goal on 7 September: a spelling-only goal day, never a course badge day.
+    for (const word of ['Badge', 'Eins', 'Zwei', 'Drei']) addDueCard(db, kid1, word, { dueDay: '2026-09-07' });
+    const day = new Date('2026-09-07T10:00:00Z');
+    answerRun(db, kid1, startRun(db, kid1, { now: day }), day);
+    expect(db.prepare('SELECT goal, xp, spelling_only FROM daily_goal_days WHERE user_id = ? AND day = ?').get(kid1, '2026-09-07'))
+      .toEqual({ goal: 20, xp: 20, spelling_only: 1 });
+    expect(awardBadges(db, content, kid1, { now: day })).toEqual([]);
 
     db.prepare(`INSERT INTO lesson_completions (user_id, lesson_id, score, xp, completed_at)
                 VALUES (?, 'en-pre-a1-u01-l01', 80, 30, '2026-09-07T10:05:00.000Z')`).run(kid1);

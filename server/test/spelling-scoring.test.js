@@ -8,7 +8,6 @@ import { loadContent } from '../src/content/loader.js';
 import { seedUsers } from '../src/lib/users.js';
 import { awardBadges } from '../src/lib/badges.js';
 import { dailyGoalToday, recordDailyGoal } from '../src/lib/activity.js';
-import { XP_SPELLING_DUE } from '../src/lib/gamification.js';
 import { spellingCardId } from '../src/spelling/cards.js';
 import {
   completeRun, endRunEarly, roundState, startRun, submitAttempt,
@@ -73,8 +72,8 @@ describe('spelling scoring', () => {
 
     const result = completeRun(db, kid1, run.id, { now: NOW });
     expect(result).toMatchObject({
-      outcome: 'completed', points: XP_SPELLING_DUE, practiceDay: TODAY,
-      awards: [{ attemptId: answer.attemptId, cardId, day: TODAY, points: XP_SPELLING_DUE }],
+      outcome: 'completed', points: 5, practiceDay: TODAY,
+      awards: [{ attemptId: answer.attemptId, cardId, day: TODAY, points: 5 }],
     });
     expect(awardCount(db, kid1)).toBe(1);
     // The spelling score is the daily goal's, not the course's: no XP, streak, badge, lesson or practice row moves.
@@ -113,7 +112,7 @@ describe('spelling scoring', () => {
 
     const result = completeRun(db, kid1, run.id, { now: NOW });
     expect(result.awards.map((award) => award.cardId)).not.toContain(missed);
-    expect(result.points).toBe(5 * XP_SPELLING_DUE); // the five other due cards, never the miss or its retry
+    expect(result.points).toBe(25); // the five other due cards, never the miss or its retry
   });
 
   it('caps a learner at ten awarded words a day across two rounds and banks', () => {
@@ -121,13 +120,13 @@ describe('spelling scoring', () => {
     const firstCards = Array.from({ length: 8 }, (_, i) => addDueCard(db, kid1, `Wort${i}`));
     const first = answerRun(db, kid1, startRun(db, kid1, { now: NOW }));
     expect(first.awards).toHaveLength(8);
-    expect(first.points).toBe(8 * XP_SPELLING_DUE);
+    expect(first.points).toBe(40);
 
     const secondCards = Array.from({ length: 4 }, (_, i) => addDueCard(db, kid1, `Zusatz${i}`));
     const secondAt = new Date('2026-09-29T12:00:00Z');
     const second = answerRun(db, kid1, startRun(db, kid1, { now: secondAt }), secondAt);
     expect(second.awards).toHaveLength(2);
-    expect(second.points).toBe(2 * XP_SPELLING_DUE);
+    expect(second.points).toBe(10);
     expect(awardCount(db, kid1)).toBe(10);
     expect(db.prepare('SELECT COUNT(*) FROM spelling_attempts WHERE user_id = ? AND awarded_day = ?').pluck().get(kid1, TODAY)).toBe(10);
     expect([...firstCards, ...secondCards].length).toBe(12);
@@ -148,25 +147,6 @@ describe('spelling scoring', () => {
     expect(awardCount(db, kid2)).toBe(10);
   });
 
-  it('never pays the same card twice in one Monday-Sunday week, but does in the next', () => {
-    const { db, kid1 } = setup();
-    const cardId = addDueCard(db, kid1, 'Woche');
-    const first = answerRun(db, kid1, startRun(db, kid1, { now: new Date('2026-09-29T10:00:00Z') }));
-    expect(first.awards).toHaveLength(1);
-
-    setProgress(db, kid1, cardId, { strength: 1, dueDay: '2026-09-30' });
-    const sameWeekAt = new Date('2026-09-30T10:00:00Z');
-    const sameWeek = answerRun(db, kid1, startRun(db, kid1, { now: sameWeekAt }), sameWeekAt);
-    expect(sameWeek.awards).toEqual([]);
-    expect(awardCount(db, kid1)).toBe(1);
-
-    setProgress(db, kid1, cardId, { strength: 1, dueDay: '2026-10-05' });
-    const nextWeekAt = new Date('2026-10-05T10:00:00Z');
-    const nextWeek = answerRun(db, kid1, startRun(db, kid1, { now: nextWeekAt }), nextWeekAt);
-    expect(nextWeek.awards).toEqual([{ attemptId: expect.any(Number), cardId, day: '2026-10-05', points: XP_SPELLING_DUE }]);
-    expect(awardCount(db, kid1)).toBe(2);
-  });
-
   it('a replayed completion returns its stored result and awards nothing again', () => {
     const { db, kid1 } = setup();
     const cardId = addDueCard(db, kid1, 'Wieder');
@@ -174,7 +154,7 @@ describe('spelling scoring', () => {
     const replay = completeRun(db, kid1, run.id, { now: new Date('2026-09-30T09:00:00Z') });
 
     expect(replay).toEqual(run);
-    expect(replay).toMatchObject({ points: XP_SPELLING_DUE, awards: [{ cardId, day: TODAY }] });
+    expect(replay).toMatchObject({ points: 5, awards: [{ cardId, day: TODAY }] });
     expect(awardCount(db, kid1)).toBe(1);
   });
 
@@ -214,7 +194,7 @@ describe('spelling scoring', () => {
     const run = startRun(db, kid1, { now: late });
     submitAttempt(db, kid1, { runId: run.id, cardId, answer: 'Nacht', now: late });
     const result = completeRun(db, kid1, run.id, { now: late });
-    expect(result.awards).toEqual([{ attemptId: expect.any(Number), cardId, day: '2026-07-15', points: XP_SPELLING_DUE }]);
+    expect(result.awards).toEqual([{ attemptId: expect.any(Number), cardId, day: '2026-07-15', points: 5 }]);
     expect(db.prepare('SELECT day FROM daily_goal_days WHERE user_id = ?').pluck().all(kid1)).toEqual(['2026-07-15']);
   });
 
@@ -227,7 +207,7 @@ describe('spelling scoring', () => {
       const cardId = addDueCard(db, kid1, word, { dueDay: day });
       const run = startRun(db, kid1, { now });
       submitAttempt(db, kid1, { runId: run.id, cardId, answer: word, now });
-      expect(completeRun(db, kid1, run.id, { now }).awards).toEqual([{ attemptId: expect.any(Number), cardId, day, points: XP_SPELLING_DUE }]);
+      expect(completeRun(db, kid1, run.id, { now }).awards).toEqual([{ attemptId: expect.any(Number), cardId, day, points: 5 }]);
     }
   });
 
@@ -239,8 +219,8 @@ describe('spelling scoring', () => {
     const run = startRun(db, kid1, { now: sundayLate });
     submitAttempt(db, kid1, { runId: run.id, cardId, answer: 'Sonntag', now: sundayLate });
     const result = completeRun(db, kid1, run.id, { now: mondayAfterMidnight });
-    expect(result).toMatchObject({ points: XP_SPELLING_DUE, practiceDay: '2026-09-28' });
-    expect(result.awards).toEqual([{ attemptId: expect.any(Number), cardId, day: '2026-09-28', points: XP_SPELLING_DUE }]);
+    expect(result).toMatchObject({ points: 5, practiceDay: '2026-09-28' });
+    expect(result.awards).toEqual([{ attemptId: expect.any(Number), cardId, day: '2026-09-28', points: 5 }]);
     expect(db.prepare('SELECT day FROM daily_goal_days WHERE user_id = ?').pluck().all(kid1)).toEqual(['2026-09-28']);
   });
 
@@ -262,19 +242,13 @@ describe('spelling scoring', () => {
     expect(awardBadges(db, content, kid1, { now: new Date('2026-09-07T10:05:00Z') })).toEqual(['goal-week']);
   });
 
-  it('the database itself refuses a second award for the same card and week and an eleventh award in one day', () => {
+  it('the database itself refuses an eleventh award in one day', () => {
     const { db, kid1 } = setup();
-    const cardId = addDueCard(db, kid1, 'Schutz');
-    const run = answerRun(db, kid1, startRun(db, kid1, { now: NOW }));
-    expect(run.awards).toHaveLength(1);
-
     const secondRun = db.prepare(`INSERT INTO spelling_runs (user_id, bank_revision, card_ids, started_at, finished_at, outcome)
                                   VALUES (?, 'bank', '[]', 'x', 'x', 'completed')`).run(kid1).lastInsertRowid;
     const insertAttempt = db.prepare(`INSERT INTO spelling_attempts
       (run_id, user_id, card_id, first_attempt, submitted_text, correct, submitted_at, eligible, awarded_day, award_rank)
       VALUES (?, ?, ?, 1, 'Schutz', 1, 'x', 1, ?, ?)`);
-    expect(() => insertAttempt.run(secondRun, kid1, cardId, TODAY, 2)).toThrow(/UNIQUE/);
-
     const otherCard = addCard(db, 'Andere');
     expect(() => insertAttempt.run(secondRun, kid1, otherCard, TODAY, 11)).toThrow(/CHECK|UNIQUE/);
   });

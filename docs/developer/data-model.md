@@ -195,8 +195,8 @@ daily_goal_days   + spelling_only 0|1 (1 = the day was recorded by spelling prac
 ```
 
 Five points per awarded due word (`XP_SPELLING_DUE`), at most ten awarded words per learner per Amsterdam day across every bank and revision (`SPELLING_DAILY_CAP`).
-Completion is the only settlement point: it walks the run's eligible first attempts in stored order, skips a card already awarded in the same Monday-Sunday week and stops at the cap, inside one transaction that re-checks ownership and the terminal state.
-A replay reads the stored `awarded_day` rows, so it never awards again; the unique indexes on `(user_id, card_id, week of awarded_day)` and `(user_id, awarded_day, award_rank)` enforce the once-a-week and ten-a-day rules in SQL.
+Completion is the only settlement point: it walks the run's eligible first attempts in stored order and stops at the cap, inside one transaction that re-checks ownership and the terminal state.
+A replay reads the stored `awarded_day` rows, so it never awards again; the unique index on `(user_id, awarded_day, award_rank)` enforces the ten-a-day rule in SQL.
 A completed run marks its Amsterdam day as a spelling practice day even when it awards nothing; an open or early-ended run does not.
 Spelling points count toward the daily goal and the daily-goal week, but not toward `user_stats.xp`, the course streak, or course badges; the goal-week badge counts only `spelling_only = 0` days.
 

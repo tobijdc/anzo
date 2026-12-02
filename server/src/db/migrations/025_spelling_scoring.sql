@@ -15,12 +15,6 @@ ALTER TABLE spelling_attempts ADD COLUMN award_rank INTEGER
 -- goal-week badge never counts spelling. Existing rows are course days, hence the default 0.
 ALTER TABLE daily_goal_days ADD COLUMN spelling_only INTEGER NOT NULL DEFAULT 0 CHECK (spelling_only IN (0, 1));
 
--- The SQL-level guard against a double award: one award per learner, card and Monday-Sunday week. The week of an award day
--- is its Monday (date(day, 'weekday 0', '-6 days') is the same Monday for that whole week, including Sunday).
-CREATE UNIQUE INDEX spelling_attempts_award_week
-  ON spelling_attempts (user_id, card_id, date(awarded_day, 'weekday 0', '-6 days'))
-  WHERE awarded_day IS NOT NULL;
-
 -- The SQL-level guard against exceeding the cap: rank 1..10 per learner and day, whatever banks or revisions the rounds used.
 CREATE UNIQUE INDEX spelling_attempts_award_day_rank
   ON spelling_attempts (user_id, awarded_day, award_rank)

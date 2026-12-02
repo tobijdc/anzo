@@ -178,7 +178,7 @@ spelling_attempts  id, run_id, user_id, card_id, first_attempt 0|1, submitted_te
                    (run_id); a partial unique index on (run_id, card_id) WHERE first_attempt = 1
 ```
 
-The first attempt is the only attempt that moves a card's schedule: the partial unique index makes a replay or a double submit of the same (run, card) fail instead of counting twice, while later attempts in the run are stored. `spelling_progress`, `spelling_runs` and `spelling_attempts` are in `USER_TABLES`; `spelling_cards` belongs to the shared word bank, so deleting an account leaves it.
+The first attempt is the only attempt that moves a card's schedule. A repeated submission returns the stored result without another write; after a miss, one later attempt is stored as the retry and never changes the schedule. The partial unique index enforces one first attempt per (run, card). `spelling_progress`, `spelling_runs` and `spelling_attempts` are in `USER_TABLES`; `spelling_cards` belongs to the shared word bank, so deleting an account leaves it.
 
 019 (`019_listen_compare.sql`) created `listen_compare`, the votes of a former voice compare round; 020
 (`020_drop_listen_compare.sql`) drops it.

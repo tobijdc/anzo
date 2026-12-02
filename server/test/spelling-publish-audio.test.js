@@ -227,6 +227,15 @@ describe('spelling publication and serving', () => {
       encode: tools.encode, modelPath: tools.modelPath, preserveFiles });
     expect(rendered.deleted).toBeGreaterThan(0);
     expect(fs.existsSync(path.join(audioDir, unrelatedOrphan))).toBe(false);
+
+    const secondOrphan = 'de/eeeeeeeeeeeeeeee.mp3';
+    fs.writeFileSync(path.join(audioDir, secondOrphan), 'orphan');
+    const afterFirstRender = loadAudio({ audioDir, contentDir: CONTENT_DIR, content: { packs: new Map() }, logger: pino({ level: 'silent' }) });
+    const repeatedPreserveFiles = afterFirstRender.preserveLegacyRuns(db);
+    expect(legacyRootFiles.every((file) => repeatedPreserveFiles.has(file))).toBe(true);
+    await runRender({ clips: courseClips, voices: VOICES, audioDir, synthesizer: tools.synthesizer,
+      encode: tools.encode, modelPath: tools.modelPath, preserveFiles: repeatedPreserveFiles });
+    expect(fs.existsSync(path.join(audioDir, secondOrphan))).toBe(false);
     for (const file of legacyRootFiles) {
       expect(fs.existsSync(path.join(audioDir, file))).toBe(true);
       expect((await kid.get(`/audio/${file}`)).status).toBe(200);

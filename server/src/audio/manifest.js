@@ -82,6 +82,10 @@ export function loadAudio({ audioDir, contentDir, content, logger }) {
     for (const [key, cardsForRevision] of cardsByRevision) {
       const dir = path.join(audioDir, 'spelling', key);
       const installStore = !fs.existsSync(path.join(dir, 'manifest.json'));
+      let storedManifest = null;
+      if (!installStore) {
+        try { storedManifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8')); } catch { /* use the course manifest */ }
+      }
       const clips = {};
       const files = {};
       for (const card of cardsForRevision.values()) {
@@ -89,16 +93,20 @@ export function loadAudio({ audioDir, contentDir, content, logger }) {
         try { track = card.locale.slice(0, 2).toLowerCase(); } catch { continue; }
         for (const [speed, text] of [['normal', card.word], ['slow', card.word], ['normal', card.exampleSentence], ['slow', card.exampleSentence]]) {
           if (!text) continue;
-          const source = manifest.clips?.[track]?.[speed]?.[normalizeText(text)];
-          if (!source || !present.has(source)) continue;
-          preserveFiles.add(source);
-          if (!installStore) continue;
+          const keyText = normalizeText(text);
+          let source = manifest.clips?.[track]?.[speed]?.[keyText];
+          if (!source || !present.has(source)) {
+            source = storedManifest?.clips?.[track]?.[speed]?.[keyText];
+            if (!source || !fs.existsSync(path.join(dir, source))) continue;
+          }
           const relative = path.join(track, path.basename(source));
+          preserveFiles.add(relative);
+          if (!installStore) continue;
           fs.mkdirSync(path.dirname(path.join(dir, relative)), { recursive: true });
           fs.copyFileSync(path.join(audioDir, source), path.join(dir, relative));
           clips[track] ??= {};
           clips[track][speed] ??= {};
-          clips[track][speed][normalizeText(text)] = relative;
+          clips[track][speed][keyText] = relative;
           files[relative] = manifest.files?.[source] ?? {};
         }
       }

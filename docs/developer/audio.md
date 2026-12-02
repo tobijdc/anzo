@@ -38,9 +38,11 @@ publicPack(): audio/audioSlow/wordAudio URLs   ·   /audio static (immutable, ra
   `content/voices.json` is required. Word and example-sentence clips are rendered at normal and slow speeds. See
   `server/src/spelling/bank.js` for the CSV parser's precise validation rules.
   `npm run spelling:import -- content/spelling/de-at.csv` (add `--dry-run` to see what would change) validates the file,
-  renders its clips and publishes the cards in one transaction: `scripts/spelling/publish.js` archives words the file no
-  longer names (progress stays) and stores a `spellingBankRevision` hash in `app_settings` with the cards. Re-ordering rows
-  or re-running the same file changes nothing; a corrected spelling gets a new card id and archives the old revision.
+  renders its clips, and publishes the cards and `spellingBankRevision` hash to `app_settings` in one database transaction.
+  Removed words are archived (progress stays); row order and repeating an unchanged import do not change the bank, while a
+  corrected spelling gets a new card id and archives the old one. Audio publication stages a manifest containing both
+  old and new bank clips before the database commit, then trims it afterward; an interruption during finalization can
+  leave that superset manifest and extra unreferenced audio in place.
 - **Workflow: content change ⇒ `npm run audio:render` ⇒ `sudo systemctl restart anzo`.**
   `npm run content:validate -- --audio` reports clips missing from the manifest.
 - Voice choice: `content/voices.json` (`voice`, `speaker` for multi-speaker voices, `lengthScale` 1.1,

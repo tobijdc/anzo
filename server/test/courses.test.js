@@ -18,6 +18,7 @@ import { completeLesson, recordAttempt, resetProgress } from '../src/lib/progres
 import { checkIntegrity } from '../src/lib/integrity.js';
 import { practiceCandidates, startPractice } from '../src/practice/index.js';
 import { defaultMessage } from '../src/ops/reports.js';
+import { migrationFixture } from './migration-files.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const CONTENT_DIR = path.resolve(here, '../../content');
@@ -40,8 +41,7 @@ const play = (db, userId, lessonId, now) => {
 describe('migrations 007 + 008 on a database of the shape before them (Sam none, Alex one French lesson)', () => {
   it('each learner gets one enrolment with the start level, active_track set; progress, XP, streak, badges unchanged', () => {
     const upTo006 = path.join(tmp, 'mig006');
-    fs.mkdirSync(upTo006);
-    for (const f of fs.readdirSync(MIGRATIONS).filter((x) => parseInt(x, 10) <= 6)) fs.copyFileSync(path.join(MIGRATIONS, f), path.join(upTo006, f));
+    const pending = migrationFixture(MIGRATIONS, upTo006, (f) => parseInt(f, 10) <= 6);
     const db = new Database(':memory:');
     db.pragma('foreign_keys = ON');
     runMigrations(db, upTo006);
@@ -69,7 +69,8 @@ describe('migrations 007 + 008 on a database of the shape before them (Sam none,
     const TABLES = ['user_stats', 'lesson_progress', 'lesson_completions', 'attempts', 'item_strength', 'user_badges', 'daily_goal_days'];
     const before = snapshot(TABLES);
 
-    expect(runMigrations(db)).toEqual(['007_courses.sql', '008_drop_user_track.sql', '009_attempt_run.sql', '010_autoplay.sql', '011_problem_acks.sql', '012_completion_run.sql', '013_family_board.sql', '014_audio_lab.sql', '015_lab_both_bad.sql', '016_listen_checks.sql', '017_clip_rerecords.sql', '018_drop_lab_votes.sql', '019_listen_compare.sql', '020_drop_listen_compare.sql', '021_theme.sql', '022_audio_sample_votes.sql', '023_spelling.sql']);
+    expect(runMigrations(db)).toEqual(pending); // every file after 006, in filename order
+    expect(runMigrations(db)).toEqual([]); // recorded: never applied twice
     // 009 only adds attempts.run (NULL for every earlier attempt).
     const after = snapshot(TABLES);
     expect(after.attempts.every((a) => a.run === null)).toBe(true);

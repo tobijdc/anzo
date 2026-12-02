@@ -17,6 +17,7 @@ import { completeLesson, recordAttempt, resetProgress } from '../src/lib/progres
 import { spellingCardId } from '../src/spelling/cards.js';
 import * as clientAvatars from '../../client/src/avatars/ids.js';
 import * as clientRules from '../../client/src/lib/userRules.js';
+import { migrationFixture } from './migration-files.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const REPO_CONTENT = path.resolve(here, '../../content');
@@ -425,8 +426,7 @@ describe('migration 003 on a database of the shape before it', () => {
   it('adds the columns, maps the old avatars, sets the admin to English and keeps XP as a legacy completion', () => {
     const MIGRATIONS = path.resolve(here, '../src/db/migrations');
     const old = path.join(tmp, 'migrations-001-002');
-    fs.mkdirSync(old, { recursive: true });
-    for (const f of fs.readdirSync(MIGRATIONS).filter((f) => /^00[12]_/.test(f))) fs.copyFileSync(path.join(MIGRATIONS, f), path.join(old, f));
+    const pending = migrationFixture(MIGRATIONS, old, (f) => /^00[12]_/.test(f));
 
     const db = new Database(':memory:');
     db.pragma('foreign_keys = ON');
@@ -437,8 +437,7 @@ describe('migration 003 on a database of the shape before it', () => {
     insert.run('admin', 'h', 'admin', 'Beheer', null, null);
     db.prepare('INSERT INTO user_stats (user_id, xp, streak_current, streak_best) VALUES (1, 50, 2, 3), (2, 0, 0, 0), (3, 0, 0, 0)').run();
 
-    expect(runMigrations(db)).toEqual(['003_users_settings.sql', '004_start_pack.sql', '005_practice_gamification.sql', '006_corrections_reports.sql',
-      '007_courses.sql', '008_drop_user_track.sql', '009_attempt_run.sql', '010_autoplay.sql', '011_problem_acks.sql', '012_completion_run.sql', '013_family_board.sql', '014_audio_lab.sql', '015_lab_both_bad.sql', '016_listen_checks.sql', '017_clip_rerecords.sql', '018_drop_lab_votes.sql', '019_listen_compare.sql', '020_drop_listen_compare.sql', '021_theme.sql', '022_audio_sample_votes.sql', '023_spelling.sql']);
+    expect(runMigrations(db)).toEqual(pending); // every file after 002, in filename order
     expect(runMigrations(db)).toEqual([]); // recorded: never applied twice
     expect(db.prepare('SELECT username, ui_lang, native_lang, avatar, avatar_bg, show_on_login, can_self_reset FROM users ORDER BY id').all()).toEqual([
       { username: 'kid1', ui_lang: 'nl', native_lang: 'nl', avatar: 'cat', avatar_bg: 'sky', show_on_login: 1, can_self_reset: 0 },

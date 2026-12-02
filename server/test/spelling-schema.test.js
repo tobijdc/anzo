@@ -1,4 +1,4 @@
-// Migrations 023 and 025: the spelling mode's own tables, card revisions, per-user progress, runs, idempotent first attempts and scoring.
+// Migrations 023, 025 and 026: the spelling mode's own tables, card revisions, per-user progress, runs, idempotent first attempts and scoring.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -168,10 +168,10 @@ describe('migration 023: spelling tables', () => {
     expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
   });
 
-  it('migration 025 leaves existing attempts and goal days without a retroactive award', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'anzo-mig-025-'));
+  it('migration 026 leaves existing attempts and goal days without a retroactive award', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'anzo-mig-026-'));
     try {
-      for (const f of fs.readdirSync(MIGRATIONS).filter((x) => parseInt(x, 10) <= 24)) fs.copyFileSync(path.join(MIGRATIONS, f), path.join(dir, f));
+      for (const f of fs.readdirSync(MIGRATIONS).filter((x) => parseInt(x, 10) <= 25)) fs.copyFileSync(path.join(MIGRATIONS, f), path.join(dir, f));
       const db = new Database(':memory:');
       db.pragma('foreign_keys = ON');
       runMigrations(db, dir);
@@ -183,7 +183,7 @@ describe('migration 023: spelling tables', () => {
       insertAttempt(db, runId, kid1, cardId, { first: true });
       db.prepare("INSERT INTO daily_goal_days (user_id, day, goal, xp, reached_at) VALUES (?, '2026-09-01', 20, 30, 'x')").run(kid1);
 
-      expect(runMigrations(db)).toEqual(['025_spelling_scoring.sql']);
+      expect(runMigrations(db)).toEqual(['026_spelling_scoring.sql']);
       expect(db.prepare('SELECT eligible, awarded_day, award_rank FROM spelling_attempts').get())
         .toEqual({ eligible: 0, awarded_day: null, award_rank: null });
       expect(db.prepare('SELECT spelling_only FROM daily_goal_days').pluck().get()).toBe(0);

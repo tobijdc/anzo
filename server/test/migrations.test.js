@@ -2,9 +2,12 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import { afterAll, describe, expect, it } from 'vitest';
 import { runMigrations } from '../src/db/index.js';
+
+const MIGRATIONS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../src/db/migrations');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'anzo-mig-'));
 afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -54,5 +57,25 @@ describe('migration runner', () => {
     expect(db.prepare('SELECT COUNT(*) FROM parent').pluck().get()).toBe(1);
     expect(db.prepare('SELECT version FROM schema_migrations').pluck().all()).toEqual([1]);
     expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
+  });
+});
+
+describe('the shipped migrations', () => {
+  it('have one file per number, and a fresh database applies each exactly once and a second run nothing', () => {
+    const files = fs.readdirSync(MIGRATIONS).filter((f) => /\.sql$/.test(f));
+    // Two files sharing a number silently shadow each other: the runner records the number, so only the first runs.
+    const byNumber = new Map();
+    for (const f of files) {
+      const version = parseInt(f, 10);
+      byNumber.set(version, [...(byNumber.get(version) ?? []), f]);
+    }
+    expect([...byNumber].filter(([, same]) => same.length > 1)).toEqual([]);
+
+    const ordered = [...files].sort((a, b) => parseInt(a, 10) - parseInt(b, 10));
+    const db = open();
+    expect(runMigrations(db)).toEqual(ordered);
+    expect(db.prepare('SELECT version FROM schema_migrations ORDER BY version').pluck().all())
+      .toEqual(ordered.map((f) => parseInt(f, 10)));
+    expect(runMigrations(db)).toEqual([]);
   });
 });

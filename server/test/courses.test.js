@@ -77,7 +77,7 @@ describe('migrations 007 + 008 on a database of the shape before them (Sam none,
     after.attempts = after.attempts.map(({ run, ...a }) => a);
     expect(after.lesson_completions.every((c) => c.run === null)).toBe(true); // 012
     after.lesson_completions = after.lesson_completions.map(({ run, ...c }) => c);
-    after.daily_goal_days = after.daily_goal_days.map(({ spelling_only, ...d }) => d); // 025: existing days are course days
+    after.daily_goal_days = after.daily_goal_days.map(({ spelling_only, ...d }) => d); // 026: existing days are course days
     expect(after).toEqual(before);
     expect(db.prepare('SELECT user_id, track, start_pack, hidden FROM user_courses ORDER BY user_id, track').all()).toEqual([
       { user_id: 1, track: 'en', start_pack: null, hidden: 0 },

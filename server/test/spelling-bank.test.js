@@ -182,6 +182,24 @@ describe('spelling word bank', () => {
     });
   });
 
+  it('accepts a word exactly at the spelling answer limit and rejects one character more', () => {
+    const longest = 'a'.repeat(5000);
+    expect(parseSpellingBank(`${HEADER}de-AT,${longest},,Nomen\n`, LOCALES)).toEqual({
+      ok: true,
+      errors: [],
+      rows: [{ language: 'de-AT', word: longest, example_sentence: '', category: 'Nomen', line: 2 }],
+    });
+    expect(parseSpellingBank(`${HEADER}de-AT,${longest}a,,Nomen\n`, LOCALES)).toEqual({
+      ok: false,
+      rows: [],
+      errors: [{
+        line: 2,
+        field: 'word',
+        reason: 'word is longer than 5000 characters; a spelling answer must fit the request body',
+      }],
+    });
+  });
+
   it('rejects a lone surrogate rather than normalising it during UTF-8 output', () => {
     const result = parseSpellingBank(`${HEADER}de-AT,Apfel\ud800,,Nomen\n`, LOCALES);
     expect(result.ok).toBe(false);

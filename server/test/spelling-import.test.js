@@ -254,6 +254,26 @@ describe('spelling bank import', () => {
     expect(count(db, 'spelling_cards')).toBe(3);
   });
 
+  it('refuses a word over the spelling answer limit before rendering any audio', async () => {
+    const { db, audioDir, tools } = setup('word-limit');
+    const errors = [];
+    const outcome = await importBank(csv(['de-AT', 'a'.repeat(5001), '', 'Nomen']), {
+      db, audioDir, tools, error: (line) => errors.push(line),
+    });
+
+    expect(outcome.code).toBe(1);
+    expect(outcome.error.name).toBe('SpellingBankError');
+    expect(outcome.error.errors).toEqual([{
+      line: 2,
+      field: 'word',
+      reason: 'word is longer than 5000 characters; a spelling answer must fit the request body',
+    }]);
+    expect(errors).toContain('  line 2: word: word is longer than 5000 characters; a spelling answer must fit the request body');
+    expect(tools.calls).toHaveLength(0);
+    expect(readLiveCards(db)).toEqual([]);
+    expect(fs.existsSync(path.join(audioDir, 'manifest.json'))).toBe(false);
+  });
+
   it('--dry-run reports added, updated, archived, unchanged and the clips to render without writing anything', async () => {
     const { db, audioDir, tools } = setup('dry');
     await importBank(BANK, { db, audioDir, tools });

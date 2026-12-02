@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Worker } from 'node:worker_threads';
 import Database from 'better-sqlite3';
 import { afterAll, describe, expect, it } from 'vitest';
 import { runMigrations } from '../src/db/index.js';
@@ -31,6 +32,21 @@ const open = () => {
   return db;
 };
 
+/** A migration runner on its own connection in its own thread, ready to start with its sibling. */
+function migrationWorker(dataDir, dir) {
+  const worker = new Worker(new URL('./fixtures/migration-worker.js', import.meta.url), { workerData: { dataDir, dir } });
+  const ready = new Promise((resolve, reject) => {
+    worker.once('message', (message) => (message.ready ? resolve() : reject(new Error(`unexpected message ${JSON.stringify(message)}`))));
+    worker.once('error', reject);
+  });
+  const finished = new Promise((resolve, reject) => {
+    worker.on('message', (message) => { if (message.ready !== true) resolve(message); });
+    worker.once('error', reject);
+    worker.once('exit', (code) => { if (code !== 0) reject(new Error(`migration worker exited with ${code}`)); });
+  });
+  return { worker, ready, finished };
+}
+
 describe('migration runner', () => {
   it('a rebuild marked anzo:foreign-keys-off keeps every child row, and foreign keys are on again afterwards', () => {
     const db = open();
@@ -57,6 +73,47 @@ describe('migration runner', () => {
     expect(db.prepare('SELECT COUNT(*) FROM parent').pluck().get()).toBe(1);
     expect(db.prepare('SELECT version FROM schema_migrations').pluck().all()).toEqual([1]);
     expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
+  });
+
+  it('two concurrent starters on a brand-new file database both finish and apply each migration once', async () => {
+    const dir = migrationsDir('concurrent', {
+      // A first migration slow enough that both starters read the applied set before either commits it.
+      '001_one.sql': `CREATE TABLE one (id INTEGER PRIMARY KEY);
+        CREATE TABLE filler (id INTEGER PRIMARY KEY);
+        WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200000)
+        INSERT INTO filler SELECT i FROM n;
+        INSERT INTO one VALUES (1);`,
+      '002_two.sql': 'CREATE TABLE two (id INTEGER PRIMARY KEY); INSERT INTO two VALUES (2);',
+      '003_three.sql': 'CREATE TABLE three (id INTEGER PRIMARY KEY); INSERT INTO three VALUES (3);',
+    });
+    const dataDir = path.join(tmp, 'concurrent-data');
+    fs.mkdirSync(dataDir);
+    const first = migrationWorker(dataDir, dir);
+    const second = migrationWorker(dataDir, dir);
+    try {
+      await Promise.all([first.ready, second.ready]);
+      first.worker.postMessage('go');
+      second.worker.postMessage('go');
+      const [a, b] = await Promise.all([first.finished, second.finished]);
+      expect([a, b].map((result) => result.error)).toEqual([undefined, undefined]);
+
+      const applied = [...a.applied, ...b.applied].sort();
+      expect(applied).toEqual(['001_one.sql', '002_two.sql', '003_three.sql']);
+      expect(new Set(applied).size).toBe(applied.length);
+
+      const db = new Database(path.join(dataDir, 'anzo.sqlite'), { readonly: true });
+      try {
+        expect(db.prepare('SELECT version FROM schema_migrations ORDER BY version').pluck().all()).toEqual([1, 2, 3]);
+        for (const table of ['one', 'two', 'three']) {
+          expect(db.prepare(`SELECT COUNT(*) FROM ${table}`).pluck().get()).toBe(1);
+        }
+        expect(db.prepare('SELECT COUNT(*) FROM filler').pluck().get()).toBe(200000);
+      } finally {
+        db.close();
+      }
+    } finally {
+      await Promise.all([first.worker.terminate(), second.worker.terminate()]);
+    }
   });
 });
 

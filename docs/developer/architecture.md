@@ -30,8 +30,9 @@ System page). On success one reference is swapped, then `afterLoad` runs. Routes
 |---|---|
 | `server/src/config.js` | env → config; loads `/opt/anzo/.env` itself unless `ANZO_DOTENV=0` (existing env wins) |
 | `server/src/app.js` | Express factory `createApp({ db, content, audio, store, config, logger })` (production passes `store`, tests `content` + `audio`); helmet CSP, same-origin check on writes, rolling sessions, routes, static, SPA fallback |
+| `server/src/limits.js` | the JSON request-body limit shared with `express.json`, and the trimmed spelling answer limit the bank parser also enforces |
 | `server/src/middleware/` | `requireAuth` (sets `req.user`), `requireAdmin` (403 `forbidden`; 403 `must_change_password` until a seeded/reset admin password is changed) |
-| `server/src/db/` | `openDb`, `openMemoryDb` (tests), `runMigrations`; SQL in `migrations/NNN_name.sql`, applied in order, recorded in `schema_migrations` |
+| `server/src/db/` | `openDb`, `openMemoryDb` (tests), `runMigrations`; SQL in `migrations/NNN_name.sql`, applied in order and recorded in `schema_migrations` in the same transaction, after the write lock makes the version check current |
 | `server/src/content/validate.js` | ajv (2020-12) schema check + cross-field rules (incl. v2: answer sides, instruction keys in every locale); shared by server, CLI and tests |
 | `server/src/content/instructions.js` | exercise → default i18n instruction key; reads `client/src/i18n/*.json` for the validator |
 | `server/src/content/localized.js` | `nativeText({nl}, lang)`: native-side text in the user's native language (falls back to `nl`) |

@@ -25,6 +25,7 @@ import { listenRoutes } from './routes/listen.js';
 import { rerecordRoutes } from './routes/rerecord.js';
 import { sampleRoutes } from './routes/sample.js';
 import { UnsupportedExerciseError } from './content/grading.js';
+import { REQUEST_BODY_LIMIT } from './limits.js';
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 const SqliteStore = SqliteStoreFactory(session);
@@ -107,7 +108,7 @@ export function createApp({ db, content, audio, store, config, logger }) {
     };
     next();
   });
-  api.use(express.json({ limit: '32kb' }));
+  api.use(express.json({ limit: REQUEST_BODY_LIMIT }));
   api.use(
     session({
       name: 'anzo.sid',

@@ -2,13 +2,16 @@
 // Pass a UTF-8-decoded string and an array of allowed BCP 47 tags. The header columns
 // must be language,word,example_sentence,category in that order. CSV permits one leading
 // BOM, quoted fields (including line breaks and doubled quotes), LF or CRLF (normalised to
-// LF), and an optional final record terminator. Blank records are invalid; there are no size caps.
+// LF), and an optional final record terminator. Blank records are invalid; the CSV itself has no size cap.
 // Fields must be well-formed Unicode and are trimmed; word and example_sentence also get NFC.
-// Only example_sentence may be empty. Words cannot contain whitespace. Each language+word
+// Only example_sentence may be empty. Words cannot contain whitespace and may not exceed the
+// spelling answer limit, because a longer word could never be submitted. Each language+word
 // pair is unique after normalisation; duplicate reasons name the first occurrence's line.
 // Success returns rows in source order with 1-based starting lines and no errors. Failure
 // returns no rows and { line, field, reason } diagnostics. CSV syntax and header errors
 // prevent row validation; otherwise validation continues across all rows.
+
+import { SPELLING_ANSWER_MAX_CHARS } from '../limits.js';
 
 const BANK_COLUMNS = ['language', 'word', 'example_sentence', 'category'];
 const HEADER = BANK_COLUMNS.join(',');
@@ -161,6 +164,12 @@ export function parseSpellingBank(csvText, supportedLocales) {
       errors.push({ line, field: 'word', reason: 'word is required' });
     } else if (/\s/u.test(word)) {
       errors.push({ line, field: 'word', reason: 'word must not contain whitespace' });
+    } else if (word.length > SPELLING_ANSWER_MAX_CHARS) {
+      errors.push({
+        line,
+        field: 'word',
+        reason: `word is longer than ${SPELLING_ANSWER_MAX_CHARS} characters; a spelling answer must fit the request body`,
+      });
     }
 
     if (category === '') {

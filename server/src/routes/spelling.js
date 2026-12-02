@@ -4,7 +4,7 @@
 // graded. A prompt id names one occurrence in a round, not the word, so the delayed retry of a missed word is a new id.
 import { Router } from 'express';
 import { spellingTrack } from '../audio/clips.js';
-import { answerFits } from '../content/grading.js';
+import { spellingAnswerFits } from '../limits.js';
 import { requireAuth } from '../middleware/requireAuth.js';
 import { gradeSpelling } from '../spelling/grading.js';
 import { selectRound } from '../spelling/queue.js';
@@ -159,7 +159,7 @@ export function spellingRoutes(ctx) {
   r.post('/spelling/runs/:id/attempt', handle((req, res) => {
     const { promptId, answer } = req.body ?? {};
     if (typeof promptId !== 'string' || promptId === '') return res.status(400).json({ error: 'invalid_prompt' });
-    if (typeof answer !== 'string' || !answerFits(answer)) return res.status(400).json({ error: 'invalid_answer' });
+    if (!spellingAnswerFits(answer)) return res.status(400).json({ error: 'invalid_answer' });
 
     const result = submitAttempt(db, req.user, { runId: req.params.id, promptId, answer });
     return res.json({ attempt: verdictOf(result), state: serializeState(result, ctx.audio) });

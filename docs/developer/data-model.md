@@ -219,6 +219,10 @@ lesson or practice session, the effective streak; sorted by XP (equal XP shares 
 crown: last week's highest XP above 0 among today's members (each of a tie). Members: `show_on_board = 1 AND board_hidden = 0`;
 the family goal counts the members' XP. Nothing is stored per week: the board is computed from the completions, so it "resets"
 every Monday by itself, and a progress reset (which removes completions) lowers that week's XP as it lowers the total.
+The board's `?view=spelling` answer uses the same week, membership and viewer rules, but its points are awarded spelling
+attempts (`awarded_day`, `spellingXpOnDay`) and its practice days are completed spelling runs (`spellingPracticeDays`), never
+`daily_goal_days.spelling_only` (a day with both course work and spelling has that flag at 0). It lists only members with
+spelling activity, and carries no goal, streak or crown: spelling never enters the course board.
 
 **Texts** (B1): reading, dialogue, listening, order and cloze exercises are recorded like any exercise (one question = one
 exercise for the first-try score, XP and practice). A cloze moves the strength of its `items` (its gap words); a comprehension

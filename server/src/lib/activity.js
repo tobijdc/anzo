@@ -22,6 +22,20 @@ export function activityRows(db, userId, fromDay) {
   ].map((r) => ({ ...r, day: amsterdamDate(new Date(r.at)) })).filter((r) => r.day >= fromDay);
 }
 
+/**
+ * The Amsterdam days on which a spelling round was completed since `fromDay` (inclusive): a spelling practice day even
+ * when the round awarded nothing. An open or early-ended run is not a practice day. The daily_goal_days row alone cannot
+ * answer this: a day with both course work and spelling has spelling_only = 0.
+ */
+export function spellingPracticeDays(db, userId, fromDay) {
+  const since = new Date(Date.parse(`${fromDay}T00:00:00Z`) - DAY_MS).toISOString();
+  return new Set(db.prepare(`SELECT finished_at AS at FROM spelling_runs
+                             WHERE user_id = ? AND outcome = 'completed' AND finished_at >= ?`)
+    .all(userId, since)
+    .map((r) => amsterdamDate(new Date(r.at)))
+    .filter((day) => day >= fromDay));
+}
+
 /** Spelling points earned on an Amsterdam day: five per awarded due word. */
 export function spellingXpOnDay(db, userId, day) {
   const awarded = db.prepare('SELECT COUNT(*) FROM spelling_attempts WHERE user_id = ? AND awarded_day = ?')

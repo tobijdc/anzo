@@ -121,7 +121,11 @@ GET  /api/family                                           any account: the fami
                                                            members: [{id, displayName, avatar, avatarBg, xp, days[7] (practised), daysPractised,
                                                            streak, rank (equal XP shares it), crown (last week's top), me}],
                                                            viewer: {shown, switchedOff, hiddenByAdmin} } — members: show_on_board and not board_hidden,
-                                                           by XP, a tie alphabetically by display name; goal.xp = the members' XP this week
+                                                           by XP, a tie alphabetically by display name; goal.xp = the members' XP this week.
+                                                           ?view=spelling returns the same envelope for spelling only: members who earned spelling
+                                                           points or completed a spelling round this week (xp = spelling points, days = completed
+                                                           rounds), goal: null, streak: null, crown: false; an empty week is members: []. No
+                                                           spelling ever enters the course board, goal, streak or crown, and the default answer is unchanged.
 PUT  /api/admin/family {goal}                              admin: the family's XP target per week (50–10,000; default 500) → the board | 400 invalid_goal
 GET  /api/admin/listen                                     admin: Admin → Listen check { quality (below),
                                                            strata: [{key, track, kind word|short|sentence|text, speed normal|slow, clips, heard, bad,

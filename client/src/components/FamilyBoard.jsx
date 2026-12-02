@@ -40,11 +40,12 @@ export function MemberAvatar({ member, className = 'avatar' }) {
   );
 }
 
-/** One row of the full board: place, avatar, name, the week's 7 days, streak, XP. */
-export function MemberRow({ member, week }) {
+/** One row of the full board: place, avatar, name, the week's 7 days, streak, XP. `spelling` labels the points and leaves
+ * out the course streak, so the two boards read differently at a glance. */
+export function MemberRow({ member, week, spelling = false }) {
   return (
     <li className="family-row" data-testid="family-row" data-me={String(member.me)} data-rank={member.rank} data-crown={String(member.crown)}
-      data-xp={member.xp} data-name={member.displayName}>
+      data-xp={member.xp} data-name={member.displayName} data-spelling={String(spelling)}>
       <span className="family-rank" aria-label={t('family.rank', { n: member.rank })}>{member.rank}</span>
       <MemberAvatar member={member} className="avatar avatar--board" />
       <span className="family-who">
@@ -57,8 +58,10 @@ export function MemberRow({ member, week }) {
         </ol>
       </span>
       <span className="family-stats">
-        <span className="family-xp" data-testid="family-xp">{t('family.xp', { n: member.xp })}</span>
-        <span className="family-streak" aria-label={t('home.streakLabel', { n: member.streak })}><IconFlame /> {member.streak}</span>
+        <span className="family-xp" data-testid="family-xp">{spelling ? t('family.spellingPoints', { n: member.xp }) : t('family.xp', { n: member.xp })}</span>
+        {Number.isInteger(member.streak) && (
+          <span className="family-streak" aria-label={t('home.streakLabel', { n: member.streak })}><IconFlame /> {member.streak}</span>
+        )}
       </span>
     </li>
   );

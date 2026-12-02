@@ -1082,6 +1082,14 @@
   "family": {
     "title": "Family",
     "thisWeek": "This week",
+    "viewLabel": "Choose board",
+    "view": {
+      "course": "Lessons",
+      "spelling": "Spelling"
+    },
+    "spellingHint": "Spelling points count on their own: they do not add to lessons, the family goal, streaks or crowns. A completed spelling round marks the day as practised.",
+    "spellingPoints": "{n} spelling points",
+    "spellingEmpty": "Nobody practised spelling this week yet.",
     "cardLabel": "Family board: {xp} of {goal} XP together this week. Open the board",
     "week": "{from} – {to}",
     "resets": "The board starts again every Monday.",

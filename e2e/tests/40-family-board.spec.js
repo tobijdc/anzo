@@ -94,6 +94,26 @@ test.describe.serial('family board', () => {
     await page.unroute('**/api/family');
   });
 
+  test('the board switches to spelling and back; the course board keeps its own rows', async ({ page }, testInfo) => {
+    await loginChild(page, 'kid1');
+    await page.goto('/family');
+    const course = await boardOf(page);
+    await expect(page.getByTestId('family-row')).toHaveCount(course.members.length);
+
+    await page.getByTestId('family-view-spelling').click();
+    await expect(page).toHaveURL(/view=spelling/);
+    await expect(page.getByTestId('family-spelling-intro')).toContainText(t('family.view.spelling'));
+    const spelling = await (await page.request.get('/api/family?view=spelling')).json();
+    await expect(page.getByTestId('family-row')).toHaveCount(spelling.members.length);
+    if (spelling.members.length === 0) await expect(page.getByTestId('family-empty')).toHaveText(t('family.spellingEmpty'));
+    await shot(page, testInfo, 'family-spelling');
+
+    await page.getByTestId('family-view-course').click();
+    await expect(page).toHaveURL(/\/family$/);
+    await expect(page.getByTestId('family-row')).toHaveCount(course.members.length);
+    await expect(page.getByTestId('family-goal')).toBeVisible();
+  });
+
   test('Settings: "Show me on the family board" takes the learner off the board and back', async ({ page }) => {
     await loginChild(page, 'kid1');
     await page.goto('/settings');

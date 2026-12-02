@@ -216,15 +216,12 @@ across all courses.
 - **Profile.** Tapping the avatar on Home opens the profile: XP, streak and best streak, words learned in the course being
   played, every course with its XP, the daily goal of the last 7 days as dots, and every badge — earned ones in colour with
   their date, the others grey with what they take.
-- **The family board.** A *Familie* (*Family*) card on Home shows the family goal and everyone on the board this week — in a
-  family of more than five, the top five and "+N meer"; tapping it opens the board. It is about **this week only** (Monday
-  to Sunday, Amsterdam time) and starts again every Monday — there is no all-time ranking, because the learners have
-  different languages, ages and levels. Each row: the picture and name, the XP earned this week, seven dots for the days
-  practised this week (today ringed) and the streak; sorted by this week's XP (equal XP shares a place, listed alphabetically
-  by name). The **family goal** bar adds up everyone's XP this week towards a target the admin sets (*Family* on the admin
-  page; 500 XP unless changed). Last week's top learner wears a small crown on the board for the week after (no badge, no
-  prize); a line under the list explains the crown while someone wears one. Every account is on the board, the admin's too, unless it switched itself off in Settings or the admin took it off
-  in *Admin → Users*.
+- **The family board.** A *Familie* (*Family*) card on Home shows the course board and family goal; in a family of more than
+  five, the card shows the top five and "+N meer". On the board, choose *Lessons* or *Spelling* to see this week's work
+  separately. The course view is unchanged: rows show course XP, practice days and streaks, with the family goal and last
+  week's crown. The spelling view shows spelling points and completed spelling practice days; it has no course goal, streak
+  or crown. Both views cover Monday to Sunday (Amsterdam time), start again each Monday, and respect each learner's own
+  visibility setting and the admin's hide setting in *Admin → Users*.
 - **The mascot** (an otter for English, a fox for French, a lion for Dutch) sits on Home, cheers on a right answer,
   encourages after a wrong one, celebrates at the end of a lesson, and falls asleep on Home after 17:00 when nothing was done
   that day (*Nog even oefenen vandaag?*). With *reduce motion* switched on in the device's settings, nothing moves and no

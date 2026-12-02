@@ -486,7 +486,7 @@ describe('spelling API', () => {
   });
 
   it('replays an exact empty answer after finish without changing settlement', async () => {
-    const cards = [card('Haus'), card('Schule')];
+    const cards = ['Haus', 'Schule', 'Berg', 'Baum', 'Wasser', 'Sonne', 'Blume'].map((word) => card(word));
     const { db, app, words } = makeApp(cards);
     const userId = withoutCourses(db, 'kid1');
     const kid = await login(app, 'kid1');
@@ -500,11 +500,14 @@ describe('spelling API', () => {
     expect(empty.status).toBe(200);
     expect(empty.body.attempt).toMatchObject({ correct: false, answer: '', replayed: false });
 
-    const secondWord = words.get(order[1]);
-    const second = await kid.post(`/api/spelling/runs/${runId}/attempt`)
-      .send({ promptId: empty.body.state.current.promptId, answer: secondWord });
-    expect(second.status).toBe(200);
-    const retryPrompt = second.body.state.current;
+    let state = empty.body.state;
+    for (const cardId of order.slice(1)) {
+      const answer = await kid.post(`/api/spelling/runs/${runId}/attempt`)
+        .send({ promptId: state.current.promptId, answer: words.get(cardId) });
+      expect(answer.status).toBe(200);
+      state = answer.body.state;
+    }
+    const retryPrompt = state.current;
     expect(retryPrompt.promptId).not.toBe(firstPrompt.promptId);
     const retry = await kid.post(`/api/spelling/runs/${runId}/attempt`)
       .send({ promptId: retryPrompt.promptId, answer: words.get(order[0]) });

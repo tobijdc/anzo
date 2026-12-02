@@ -77,7 +77,7 @@ publicPack(): audio/audioSlow/wordAudio URLs   ·   /audio static (immutable, ra
   65 ms; several VCTK speakers clip their final consonants), French `fr_FR-upmc-medium` "pierre" (id 1; male 140 Hz; CC BY-SA
   4.0 — share-alike is clear and allows commercial use; WER 0.12; every male `fr_FR-mls` speaker scored WER > 1), Dutch
   `nl_BE-nathalie-medium` (female 156 Hz, Belgian; CC0; WER 0.13; it clips some single words, but not dialogue sentences;
-  the audio check watches its clips). The main voices: *cori* female 212 Hz, *siwis* female 200 Hz, *rdh* male 114 Hz.
+  the audio check watches its clips). The main voices: *cori* female 212 Hz, *siwis* female 200 Hz, *rdh* male 114 Hz, *thorsten* (German; no dialogue role).
 - **Long texts (B2)**: still one clip per sentence (normal + slow) and per turn; `playSequence` plays them with ⏸ / ▶ and
   "3 / 24" (`TextPlayButtons`); a clip that fails is skipped. Extra sentences of a gapped text and the B2 statements are shown,
   never played (no clips).
@@ -316,7 +316,7 @@ admin and row). Nothing changes until a session reads the votes and releases (or
 | Path | Owner (`ANZO_DEV_USER`) | Git | Recreate with |
 |---|---|---|---|
 | `tools/piper-venv/` | developer account | ignored | `scripts/fetch-models.sh` (from `tools/requirements.txt`, piper-tts 1.8.0 + onnx 1.23.2 for alignments) |
-| `models/piper/*.onnx(.json)`, `*.MODEL_CARD` | developer account | ignored | `scripts/fetch-models.sh` (every voice in `voices.json`, main and dialogue, idempotent; ≈ 390 MB) |
+| `models/piper/*.onnx(.json)`, `*.MODEL_CARD` | developer account | ignored | `scripts/fetch-models.sh` (every voice in `voices.json`, main and dialogue, idempotent; ≈ 450 MB) |
 | `models/manifest.json` | developer account | committed | written by `fetch-models.sh` via `scripts/models-manifest.js` |
 | `tools/vosk-venv/` | developer account | ignored | `scripts/fetch-models.sh` (from `tools/requirements-vosk.txt`, vosk 0.3.45) |
 | `models/vosk/<model>/` | developer account | ignored | `scripts/fetch-models.sh` (every model in `tools/vosk-models.json`; ≈ 150 MB) |

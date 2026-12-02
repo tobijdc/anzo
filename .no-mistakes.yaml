@@ -4,4 +4,7 @@
 no_ci: true
 
 commands:
+  # A run worktree holds tracked files only (node_modules is not in git), so the gate installs its own
+  # dependencies before the suite; no-mistakes runs `prepare` once per worktree, before Test/Lint/Format.
+  prepare: npm ci --no-audit --no-fund
   test: npm test --workspace server

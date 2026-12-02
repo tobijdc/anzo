@@ -189,7 +189,7 @@ The first attempt is the only attempt that moves a card's schedule: a correct an
 
 024 (`024_spelling_attempt_schedule.sql`): `spelling_attempts` + `schedule_strength` and `schedule_due_day`, the schedule stored with a first attempt so a replay returns what that attempt did after later runs moved the card.
 
-025 (`025_spelling_scoring.sql`): spelling's own score, separate from lesson and practice XP:
+026 (`026_spelling_scoring.sql`): spelling's own score, separate from lesson and practice XP:
 
 ```
 spelling_attempts + eligible 0|1 (a correct first attempt on a card that was due at that instant; a new card, a

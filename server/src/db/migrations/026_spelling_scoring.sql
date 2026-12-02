@@ -1,4 +1,4 @@
--- 025_spelling_scoring: score a due review once, at the moment its first attempt is scheduled, and settle the run's awards
+-- 026_spelling_scoring: score a due review once, at the moment its first attempt is scheduled, and settle the run's awards
 -- when it completes. The word itself is captured at the attempt, because the schedule has moved by the time the run ends.
 
 -- Eligible = a correct first attempt on a card that was already due at that instant. A new card, a not-yet-due card and a

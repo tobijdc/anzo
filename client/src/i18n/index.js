@@ -37,7 +37,7 @@ export function useLang() {
   );
 }
 
-/** Language for the login screen: last used on this device, else English for English browsers and Dutch for all others. */
+/** Language for the login screen: last used on this device, else the browser language when supported. */
 export function deviceLang() {
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
@@ -47,6 +47,7 @@ export function deviceLang() {
   }
   const nav = typeof navigator !== 'undefined' ? navigator.language || '' : '';
   const lower = nav.toLowerCase();
+  if (lower.startsWith('de')) return 'de';
   return lower.startsWith('en') ? 'en' : 'nl';
 }
 

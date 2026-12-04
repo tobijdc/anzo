@@ -108,7 +108,7 @@ disk is a quota (e.g. a ZFS subvolume) reports the quota as its size, so the bud
   key, the message with numbers as `#`) and *Acknowledge all* store `problem_acks` rows and hide those entries
   until the same problem is logged again; the diagnostics say how many were left out.
 - **System page.** A new tile: a status file written by its job (`writeStatus(spool, name, …)`), a tile in `collectSystem`
-  (`level` + `data`), its words in `ops.system.<id>.*` (both locales) and `tileLines` in `System.jsx`. Problems come from
+  (`level` + `data`), its words in `ops.system.<id>.*` (every locale) and `tileLines` in `System.jsx`. Problems come from
   `LOG_FILES` in `server/src/ops/logs.js` (JSON lines with pino levels, or `<ISO> <source>: … FAILED …` text lines).
 - **Data check tile** (`integrity`): `status/integrity.json` from the nightly `check:integrity -- --status` (as `anzo`, no sudo). When
   the lessons in the working tree do not load (an authoring session half-way), it writes `{ ok: true, skipped: true, warnings:

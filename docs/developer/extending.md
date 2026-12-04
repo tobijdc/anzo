@@ -3,7 +3,7 @@
 Part of the developer docs (`CONTRIBUTING.md` → *Developer docs*). Where planned features plug in.
 
 - **A course for another native language** (Dutch for English speakers is the model): a manifest track with `"native": "<lang>"`
-  (the track id in the schema's `track` enum, `languages.<id>` in both locales, a mascot and a `--track` colour with ≥ 4.5:1
+  (the track id in the schema's `track` enum, `languages.<id>` in every locale, a mascot and a `--track` colour with ≥ 4.5:1
   contrast in `tokens.css`); its packs give every native-side text that key (the validator enforces the course's native
   key; `localized` only requires one key). The generator takes the meaning article and the review-lesson title from the
   native language (`MEANING_ARTICLE`, `REVIEW_TITLES`: add the new language there). Corrections, reports, the inbox and
@@ -18,7 +18,7 @@ Part of the developer docs (`CONTRIBUTING.md` → *Developer docs*). Where plann
   speakers and French for Romanian speakers are this, once `ro` is a native language (below). `docs/developer/content.md` →
   *Target language and variant courses*.
 - **Another native language** (e.g. Romanian): add it to `NATIVE_LANGS` in `server/src/lib/langs.js` (no migration),
-  `nativeLanguages.<code>` to both locales, and courses whose manifest `native` is it.
+  `nativeLanguages.<code>` to every locale, and courses whose manifest `native` is it.
 - **Speaking (later).** `speak` is reserved in the schema; Vosk models would live in `models/` and be
   fetched by `fetch-models.sh`. No browser SpeechRecognition (it streams audio to Apple or Google: `CONTRIBUTING.md` → *The rules*).
 - New migrations: `server/src/db/migrations/NNN_<name>.sql`, the next free number; they run at startup, each in one

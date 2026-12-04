@@ -17,7 +17,8 @@
   },
   "uiLanguages": {
     "nl": "Nederlands",
-    "en": "English"
+    "en": "English",
+    "de": "German"
   },
   "login": {
     "title": "Who are you?",
@@ -1028,7 +1029,8 @@
   },
   "nativeLanguages": {
     "nl": "Dutch",
-    "en": "English"
+    "en": "English",
+    "de": "German"
   },
   "text": {
     "play": "Listen to the text",

@@ -20,7 +20,7 @@ function exampleText(ex) {
 export default function GradingRules() {
   const [lang, setLang] = useState('all');
   const [query, setQuery] = useState('');
-  const ui = getLang() === 'nl' ? 'nl' : 'en';
+  const ui = getLang();
   const q = fold(query.trim());
 
   const sections = useMemo(() => RULES.sections.map((s) => ({

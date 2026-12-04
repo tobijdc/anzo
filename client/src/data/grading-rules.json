@@ -5,7 +5,8 @@
    "id": "capitals",
    "title": {
     "en": "Capitals and punctuation",
-    "nl": "Hoofdletters en leestekens"
+    "nl": "Hoofdletters en leestekens",
+    "de": "Groß- und Kleinschreibung, Satzzeichen"
    },
    "rules": [
     {
@@ -15,7 +16,8 @@
      ],
      "text": {
       "en": "Capital letters never matter.",
-      "nl": "Hoofdletters tellen nooit mee."
+      "nl": "Hoofdletters tellen nooit mee.",
+      "de": "Großbuchstaben zählen nie."
      },
      "example": {
       "track": "en",
@@ -32,7 +34,8 @@
      ],
      "text": {
       "en": "A full stop, question mark or exclamation mark at the end never matters.",
-      "nl": "Een punt, vraagteken of uitroepteken op het einde telt nooit mee."
+      "nl": "Een punt, vraagteken of uitroepteken op het einde telt nooit mee.",
+      "de": "Ein Punkt, Fragezeichen oder Ausrufezeichen am Ende zählt nie."
      },
      "example": {
       "track": "en",
@@ -49,7 +52,8 @@
      ],
      "text": {
       "en": "In a dictation, commas and other marks inside the sentence don't matter.",
-      "nl": "Bij een dictee tellen komma's en andere tekens in de zin niet mee."
+      "nl": "Bij een dictee tellen komma's en andere tekens in de zin niet mee.",
+      "de": "Bei einem Diktat zählen Kommas und andere Zeichen im Satz nicht."
      },
      "example": {
       "track": "fr",
@@ -66,7 +70,8 @@
      ],
      "text": {
       "en": "The space before ? ! : ; may be left out.",
-      "nl": "De spatie voor ? ! : ; mag je weglaten."
+      "nl": "De spatie voor ? ! : ; mag je weglaten.",
+      "de": "Das Leerzeichen vor ? ! : ; darfst du weglassen."
      },
      "example": {
       "track": "fr",
@@ -83,7 +88,8 @@
      ],
      "text": {
       "en": "Word tiles have no capitals or marks: only the order of the words counts.",
-      "nl": "Woordtegels hebben geen hoofdletters of leestekens: alleen de volgorde van de woorden telt."
+      "nl": "Woordtegels hebben geen hoofdletters of leestekens: alleen de volgorde van de woorden telt.",
+      "de": "Wortkacheln haben keine Großbuchstaben und keine Satzzeichen: Nur die Reihenfolge der Wörter zählt."
      },
      "example": {
       "track": "en",
@@ -99,7 +105,8 @@
    "id": "spaces",
    "title": {
     "en": "Spaces, apostrophes and hyphens",
-    "nl": "Spaties, apostrofs en koppeltekens"
+    "nl": "Spaties, apostrofs en koppeltekens",
+    "de": "Leerzeichen, Apostrophe und Bindestriche"
    },
    "rules": [
     {
@@ -109,7 +116,8 @@
      ],
      "text": {
       "en": "Extra spaces never matter.",
-      "nl": "Extra spaties tellen nooit mee."
+      "nl": "Extra spaties tellen nooit mee.",
+      "de": "Zusätzliche Leerzeichen zählen nie."
      },
      "example": {
       "track": "en",
@@ -126,7 +134,8 @@
      ],
      "text": {
       "en": "A comma, ; or : counts as a space between words.",
-      "nl": "Een komma, ; of : telt als een spatie tussen woorden."
+      "nl": "Een komma, ; of : telt als een spatie tussen woorden.",
+      "de": "Ein Komma, ; oder : zählt als Leerzeichen zwischen Wörtern."
      },
      "example": {
       "track": "fr",
@@ -143,7 +152,8 @@
      ],
      "text": {
       "en": "Spaces around an apostrophe don't matter.",
-      "nl": "Spaties rond een apostrof tellen niet mee."
+      "nl": "Spaties rond een apostrof tellen niet mee.",
+      "de": "Leerzeichen um einen Apostroph zählen nicht."
      },
      "example": {
       "track": "fr",
@@ -160,7 +170,8 @@
      ],
      "text": {
       "en": "Every kind of apostrophe counts as '.",
-      "nl": "Elke soort apostrof telt als '."
+      "nl": "Elke soort apostrof telt als '.",
+      "de": "Jede Art von Apostroph zählt als '."
      },
      "example": {
       "track": "fr",
@@ -177,7 +188,8 @@
      ],
      "text": {
       "en": "A hyphen may be typed as a space or left out.",
-      "nl": "Een koppelteken mag je als spatie typen of weglaten."
+      "nl": "Een koppelteken mag je als spatie typen of weglaten.",
+      "de": "Ein Bindestrich darf als Leerzeichen getippt oder weggelassen werden."
      },
      "example": {
       "track": "en",
@@ -194,7 +206,8 @@
      ],
      "text": {
       "en": "A space may be typed as a hyphen.",
-      "nl": "Een spatie mag je als koppelteken typen."
+      "nl": "Een spatie mag je als koppelteken typen.",
+      "de": "Ein Leerzeichen darf als Bindestrich getippt werden."
      },
      "example": {
       "track": "en",
@@ -210,7 +223,8 @@
    "id": "accents",
    "title": {
     "en": "Accents",
-    "nl": "Accenten"
+    "nl": "Accenten",
+    "de": "Akzente"
    },
    "rules": [
     {
@@ -221,7 +235,8 @@
      ],
      "text": {
       "en": "A missing accent is almost right: it counts, with a tip.",
-      "nl": "Een ontbrekend accent is bijna goed: het telt, met een tip."
+      "nl": "Een ontbrekend accent is bijna goed: het telt, met een tip.",
+      "de": "Ein fehlender Akzent ist fast richtig: Er zählt, mit einem Tipp."
      },
      "example": {
       "track": "fr",
@@ -238,7 +253,8 @@
      ],
      "text": {
       "en": "Dutch too: één, ideeën, België without their accents count, with a tip.",
-      "nl": "Ook in het Nederlands: één, ideeën, België zonder accenten tellen, met een tip."
+      "nl": "Ook in het Nederlands: één, ideeën, België zonder accenten tellen, met een tip.",
+      "de": "Auch im Niederländischen: één, ideeën, België ohne Akzente zählen, mit einem Tipp."
      },
      "example": {
       "track": "nl",
@@ -256,7 +272,8 @@
      ],
      "text": {
       "en": "An accent that was added or changed makes another word: not right.",
-      "nl": "Een accent dat erbij kwam of veranderde, maakt een ander woord: niet goed."
+      "nl": "Een accent dat erbij kwam of veranderde, maakt een ander woord: niet goed.",
+      "de": "Ein Akzent, der dazukommt oder sich ändert, macht ein anderes Wort: nicht richtig."
      },
      "example": {
       "track": "fr",
@@ -273,7 +290,8 @@
      ],
      "text": {
       "en": "œ may be typed as oe.",
-      "nl": "œ mag je typen als oe."
+      "nl": "œ mag je typen als oe.",
+      "de": "œ darfst du als oe tippen."
      },
      "example": {
       "track": "fr",
@@ -289,7 +307,8 @@
    "id": "spelling",
    "title": {
     "en": "Small spelling slips",
-    "nl": "Kleine tikfouten"
+    "nl": "Kleine tikfouten",
+    "de": "Kleine Schreibfehler"
    },
    "rules": [
     {
@@ -299,7 +318,8 @@
      ],
      "text": {
       "en": "In a dictation, one wrong letter in a word of 5 or more letters counts, with a tip.",
-      "nl": "Bij een dictee telt één verkeerde letter in een woord van 5 letters of meer, met een tip."
+      "nl": "Bij een dictee telt één verkeerde letter in een woord van 5 letters of meer, met een tip.",
+      "de": "Bei einem Diktat zählt ein falscher Buchstabe in einem Wort ab 5 Buchstaben, mit einem Tipp."
      },
      "example": {
       "track": "en",
@@ -316,7 +336,8 @@
      ],
      "text": {
       "en": "Words of 4 letters or fewer must be exactly right.",
-      "nl": "Woorden van 4 letters of minder moeten precies kloppen."
+      "nl": "Woorden van 4 letters of minder moeten precies kloppen.",
+      "de": "Wörter mit 4 oder weniger Buchstaben müssen genau stimmen."
      },
      "example": {
       "track": "en",
@@ -333,7 +354,8 @@
      ],
      "text": {
       "en": "Not when the typed word is another word of the course: then another word was heard.",
-      "nl": "Niet als het getypte woord een ander woord uit de cursus is: dan werd een ander woord gehoord."
+      "nl": "Niet als het getypte woord een ander woord uit de cursus is: dan werd een ander woord gehoord.",
+      "de": "Nicht, wenn das getippte Wort ein anderes Wort des Kurses ist: Dann wurde ein anderes Wort gehört."
      },
      "example": {
       "track": "en",
@@ -350,7 +372,8 @@
      ],
      "text": {
       "en": "A typed fill-in must be spelled right: no slips there.",
-      "nl": "Een getypt invulwoord moet juist gespeld zijn: daar geen tikfouten."
+      "nl": "Een getypt invulwoord moet juist gespeld zijn: daar geen tikfouten.",
+      "de": "Ein getipptes Lückenwort muss richtig geschrieben sein: Dort gibt es keine Tippfehler."
      },
      "example": {
       "track": "en",
@@ -366,7 +389,8 @@
    "id": "numbers",
    "title": {
     "en": "Numbers",
-    "nl": "Getallen"
+    "nl": "Getallen",
+    "de": "Zahlen"
    },
    "rules": [
     {
@@ -376,7 +400,8 @@
      ],
      "text": {
       "en": "In a dictation, a number may be typed in digits.",
-      "nl": "Bij een dictee mag je een getal in cijfers typen."
+      "nl": "Bij een dictee mag je een getal in cijfers typen.",
+      "de": "Bei einem Diktat darfst du eine Zahl in Ziffern tippen."
      },
      "example": {
       "track": "fr",
@@ -393,7 +418,8 @@
      ],
      "text": {
       "en": "English: number words up to a hundred, and hundreds, as digits.",
-      "nl": "Engels: getallen tot honderd, en honderdtallen, in cijfers."
+      "nl": "Engels: getallen tot honderd, en honderdtallen, in cijfers.",
+      "de": "Englisch: Zahlwörter bis hundert und Hunderter in Ziffern."
      },
      "example": {
       "track": "en",
@@ -410,7 +436,8 @@
      ],
      "text": {
       "en": "Dutch: numbers up to a thousand, written as one word, as digits.",
-      "nl": "Nederlands: getallen tot duizend, als één woord geschreven, in cijfers."
+      "nl": "Nederlands: getallen tot duizend, als één woord geschreven, in cijfers.",
+      "de": "Niederländisch: Zahlen bis tausend, als ein Wort geschrieben, in Ziffern."
      },
      "example": {
       "track": "nl",
@@ -427,7 +454,8 @@
      ],
      "text": {
       "en": "The Dutch article een is never the number 1.",
-      "nl": "Het lidwoord een is nooit het getal 1."
+      "nl": "Het lidwoord een is nooit het getal 1.",
+      "de": "Der niederländische Artikel een ist nie die Zahl 1."
      },
      "example": {
       "track": "nl",
@@ -443,7 +471,8 @@
    "id": "english",
    "title": {
     "en": "English spellings",
-    "nl": "Engelse spelling"
+    "nl": "Engelse spelling",
+    "de": "Englische Schreibweisen"
    },
    "rules": [
     {
@@ -453,7 +482,8 @@
      ],
      "text": {
       "en": "A short form may be written out: haven't = have not, can't = cannot.",
-      "nl": "Een korte vorm mag voluit: haven't = have not, can't = cannot."
+      "nl": "Een korte vorm mag voluit: haven't = have not, can't = cannot.",
+      "de": "Eine Kurzform darf ausgeschrieben werden: haven't = have not, can't = cannot."
      },
      "example": {
       "track": "en",
@@ -470,7 +500,8 @@
      ],
      "text": {
       "en": "American spellings are right too: color, favorite, center, theater.",
-      "nl": "Amerikaanse spelling is ook goed: color, favorite, center, theater."
+      "nl": "Amerikaanse spelling is ook goed: color, favorite, center, theater.",
+      "de": "Amerikanische Schreibweisen sind auch richtig: color, favorite, center, theater."
      },
      "example": {
       "track": "en",
@@ -487,7 +518,8 @@
      ],
      "text": {
       "en": "Both learnt and learned, spelt and spelled are right.",
-      "nl": "Zowel learnt als learned, spelt als spelled is goed."
+      "nl": "Zowel learnt als learned, spelt als spelled is goed.",
+      "de": "Sowohl learnt als auch learned, spelt als auch spelled sind richtig."
      },
      "example": {
       "track": "en",
@@ -504,7 +536,8 @@
      ],
      "text": {
       "en": "-ize and -ise are both right where both exist: realise, realize.",
-      "nl": "-ize en -ise zijn allebei goed waar beide bestaan: realise, realize."
+      "nl": "-ize en -ise zijn allebei goed waar beide bestaan: realise, realize.",
+      "de": "-ize und -ise sind beide richtig, wo beide vorkommen: realise, realize."
      },
      "example": {
       "track": "en",
@@ -521,7 +554,8 @@
      ],
      "text": {
       "en": "One l or two: canceled, cancelled; traveling, travelling.",
-      "nl": "Eén l of twee: canceled, cancelled; traveling, travelling."
+      "nl": "Eén l of twee: canceled, cancelled; traveling, travelling.",
+      "de": "Ein l oder zwei: canceled, cancelled; traveling, travelling."
      },
      "example": {
       "track": "en",
@@ -538,7 +572,8 @@
      ],
      "text": {
       "en": "'s is not written out: it can mean is, has or belong to.",
-      "nl": "'s wordt niet voluit geschreven: het kan is, has of van iemand betekenen."
+      "nl": "'s wordt niet voluit geschreven: het kan is, has of van iemand betekenen.",
+      "de": "'s wird nicht ausgeschrieben: Es kann is, has oder „gehört zu“ bedeuten."
      },
      "example": {
       "track": "en",
@@ -554,7 +589,8 @@
    "id": "french",
    "title": {
     "en": "French",
-    "nl": "Frans"
+    "nl": "Frans",
+    "de": "Französisch"
    },
    "rules": [
     {
@@ -564,7 +600,8 @@
      ],
      "text": {
       "en": "In a dictation, an ending you cannot hear (allé, allée) counts, with a tip.",
-      "nl": "Bij een dictee telt een uitgang die je niet hoort (allé, allée), met een tip."
+      "nl": "Bij een dictee telt een uitgang die je niet hoort (allé, allée), met een tip.",
+      "de": "Bei einem Diktat zählt eine Endung, die du nicht hörst (allé, allée), mit einem Tipp."
      },
      "example": {
       "track": "fr",
@@ -580,7 +617,8 @@
    "id": "dutch",
    "title": {
     "en": "Dutch",
-    "nl": "Nederlands"
+    "nl": "Nederlands",
+    "de": "Niederländisch"
    },
    "rules": [
     {
@@ -590,7 +628,8 @@
      ],
      "text": {
       "en": "A compound typed as two words of the course counts, with a spelling tip: it is written as one word.",
-      "nl": "Een samengesteld woord in twee woorden uit de cursus telt, met een spellingtip: je schrijft het aan elkaar."
+      "nl": "Een samengesteld woord in twee woorden uit de cursus telt, met een spellingtip: je schrijft het aan elkaar.",
+      "de": "Ein zusammengesetztes Wort, das als zwei Wörter des Kurses getippt wird, zählt, mit einem Tipp zur Schreibweise: Man schreibt es zusammen."
      },
      "example": {
       "track": "nl",
@@ -607,7 +646,8 @@
      ],
      "text": {
       "en": "A dictation accepts the words in the order you heard them.",
-      "nl": "Een dictee aanvaardt de woorden in de volgorde waarin je ze hoorde."
+      "nl": "Een dictee aanvaardt de woorden in de volgorde waarin je ze hoorde.",
+      "de": "Ein Diktat akzeptiert die Wörter in der Reihenfolge, in der du sie gehört hast."
      },
      "example": {
       "track": "nl",
@@ -623,7 +663,8 @@
    "id": "order",
    "title": {
     "en": "Word order and matching",
-    "nl": "Woordvolgorde en paren"
+    "nl": "Woordvolgorde en paren",
+    "de": "Wortstellung und Paare"
    },
    "rules": [
     {
@@ -633,7 +674,8 @@
      ],
      "text": {
       "en": "Word tiles in another order are not right, unless the lesson allows that order.",
-      "nl": "Woordtegels in een andere volgorde zijn niet goed, tenzij de les die volgorde toelaat."
+      "nl": "Woordtegels in een andere volgorde zijn niet goed, tenzij de les die volgorde toelaat.",
+      "de": "Wortkacheln in einer anderen Reihenfolge sind nicht richtig, außer die Lektion erlaubt diese Reihenfolge."
      },
      "example": {
       "track": "en",
@@ -650,7 +692,8 @@
      ],
      "text": {
       "en": "Matching pairs: right only without a wrong tap.",
-      "nl": "Paren zoeken: alleen goed zonder een verkeerde tik."
+      "nl": "Paren zoeken: alleen goed zonder een verkeerde tik.",
+      "de": "Paare finden: richtig nur ohne einen falschen Tipp."
      },
      "example": {
       "track": "en",
@@ -666,7 +709,8 @@
    "id": "not",
    "title": {
     "en": "What is not accepted",
-    "nl": "Wat niet goed is"
+    "nl": "Wat niet goed is",
+    "de": "Was nicht gilt"
    },
    "rules": [
     {
@@ -676,7 +720,8 @@
      ],
      "text": {
       "en": "Another word with the same meaning, unless the lesson lists it.",
-      "nl": "Een ander woord met dezelfde betekenis, tenzij de les het vermeldt."
+      "nl": "Een ander woord met dezelfde betekenis, tenzij de les het vermeldt.",
+      "de": "Ein anderes Wort mit derselben Bedeutung, außer die Lektion führt es an."
      },
      "example": {
       "track": "en",
@@ -693,7 +738,8 @@
      ],
      "text": {
       "en": "A dictation needs every word you heard.",
-      "nl": "Een dictee heeft elk woord nodig dat je hoorde."
+      "nl": "Een dictee heeft elk woord nodig dat je hoorde.",
+      "de": "Ein Diktat braucht jedes Wort, das du gehört hast."
      },
      "example": {
       "track": "en",

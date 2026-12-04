@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // npm run docs:rules [-- --check]
 // Admin → What counts as correct: the page's content comes from one source, section 8 of
-// docs/grading-rules.md (a table per section, each rule in English and Dutch with one example). This compiles it into
+// docs/grading-rules.md (a table per section, each rule in English, Dutch and German with one example). This compiles it into
 // client/src/data/grading-rules.json (committed; the client bundles it). --check exits 1 when the JSON is out of date.
 // server/test/rules-page.test.js also grades every example.
 import fs from 'node:fs';
@@ -14,9 +14,9 @@ export const OUT = path.join(ROOT, 'client', 'src', 'data', 'grading-rules.json'
 const LANGS = ['en', 'fr', 'nl'];
 const KINDS = ['typed', 'dictation', 'build', 'pairs'];
 const RESULTS = ['right', 'accents', 'spelling', 'wrong'];
-const COLUMNS = ['id', 'lang', 'track', 'en', 'nl', 'kind', 'expected', 'typed', 'result'];
+const COLUMNS = ['id', 'lang', 'track', 'en', 'nl', 'de', 'kind', 'expected', 'typed', 'result'];
 
-/** { sections: [{ id, title: { en, nl }, rules: [{ id, langs, text: { en, nl }, example: { track, kind, expected, typed, result } }] }] } */
+/** { sections: [{ id, title: { en, nl, de }, rules: [{ id, langs, text: { en, nl, de }, example: { track, kind, expected, typed, result } }] }] } */
 export function parseRules(markdown) {
   const start = markdown.indexOf('\n## 8. ');
   if (start < 0) throw new Error('docs/grading-rules.md has no section "## 8." (the rules page)');
@@ -28,9 +28,9 @@ export function parseRules(markdown) {
   for (const line of lines) {
     const head = line.match(/^### (.+)$/);
     if (head) {
-      const [id, en, nl] = head[1].split('|').map((x) => x.trim());
-      if (!/^[a-z][a-z0-9-]*$/.test(id ?? '') || !en || !nl) problems.push(`section heading "${line}": write "### id | English | Dutch"`);
-      sections.push({ id, title: { en, nl }, rules: [] });
+      const [id, en, nl, de] = head[1].split('|').map((x) => x.trim());
+      if (!/^[a-z][a-z0-9-]*$/.test(id ?? '') || !en || !nl || !de) problems.push(`section heading "${line}": write "### id | English | Dutch | German"`);
+      sections.push({ id, title: { en, nl, de }, rules: [] });
       continue;
     }
     if (!line.startsWith('|') || /^\|\s*-/.test(line) || /^\|\s*id\s*\|/.test(line)) continue;
@@ -46,8 +46,8 @@ export function parseRules(markdown) {
     if (!LANGS.includes(row.track)) problems.push(`${where}: track "${row.track}"`);
     if (!KINDS.includes(row.kind)) problems.push(`${where}: kind "${row.kind}"`);
     if (!RESULTS.includes(row.result)) problems.push(`${where}: result "${row.result}"`);
-    for (const c of ['en', 'nl', 'expected', 'typed']) if (!row[c]) problems.push(`${where}: ${c} is empty`);
-    sections.at(-1).rules.push({ id: row.id, langs, text: { en: row.en, nl: row.nl },
+    for (const c of ['en', 'nl', 'de', 'expected', 'typed']) if (!row[c]) problems.push(`${where}: ${c} is empty`);
+    sections.at(-1).rules.push({ id: row.id, langs, text: { en: row.en, nl: row.nl, de: row.de },
       example: { track: row.track, kind: row.kind, expected: row.expected, typed: row.typed, result: row.result } });
   }
   for (const s of sections) if (!s.rules.length) problems.push(`section "${s.id}" has no rules`);

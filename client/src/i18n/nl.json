@@ -17,7 +17,8 @@
   },
   "uiLanguages": {
     "nl": "Nederlands",
-    "en": "English"
+    "en": "English",
+    "de": "Duits"
   },
   "login": {
     "title": "Wie ben jij?",
@@ -1028,7 +1029,8 @@
   },
   "nativeLanguages": {
     "nl": "Nederlands",
-    "en": "Engels"
+    "en": "Engels",
+    "de": "Duits"
   },
   "text": {
     "play": "Luister naar de tekst",

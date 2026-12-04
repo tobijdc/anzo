@@ -20,7 +20,7 @@ merged or installed there directly, so a change on the hosting side can never re
 therefore goes like this:
 
 1. It is downloaded into a separate scratch copy, away from the running installation, without any credentials.
-2. It is reviewed there — the rules below, privacy, no outside requests, both interface languages, the traceability of
+2. It is reviewed there — the rules below, privacy, no outside requests, every interface language, the traceability of
   every word, stable ids, any new dependency looked at before it is installed — and the unit and browser test suites run in
   that copy (its own ports, never against live data).
 3. If it is accepted, the change is made in the installation as a new commit that names you (`Co-authored-by:`), the full
@@ -43,7 +43,7 @@ These make Anzo what it is; a change that breaks one cannot be taken.
    no UI text.
 4. **Ids never change.** Units, lessons, items and exercises keep their ids forever — progress is stored by them;
    `content/ids.lock.json` and `npm run content:lock` enforce it.
-5. **Every interface text exists in every interface language.** `client/src/i18n/nl.json` and `en.json` have identical
+5. **Every interface text exists in every interface language.** `client/src/i18n/nl.json`, `en.json` and `de.json` have identical
    keys, non-empty values and the same `{placeholders}`; no literal UI text in components (`t('section.key')`).
 6. **The browser is strict.** CSP without `unsafe-inline` (no inline `<script>` or `<style>`), host-relative URLs only,
    icons as inline SVG components (`client/src/icons/`), colours only in `client/src/styles/tokens.css` (light and dark).

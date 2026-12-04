@@ -1162,14 +1162,20 @@ describe('spelling publication and serving', () => {
     }));
     fs.mkdirSync(path.join(audioDir, 'de'), { recursive: true });
     fs.writeFileSync(path.join(audioDir, pinFile), 'pinned take');
+    // The course root manifest declares the pin's size: an import only stages a pin whose bytes it can verify.
+    fs.writeFileSync(path.join(audioDir, 'manifest.json'), JSON.stringify({
+      files: { [pinFile]: { bytes: Buffer.byteLength('pinned take') } },
+    }));
 
     const first = await importBank(BANK_A, { db, audioDir, contentDir, tools });
     expect(first.code).toBe(0);
     const previous = first.result.revision;
     expect(fs.readFileSync(path.join(storeDir(audioDir, previous), pinFile), 'utf8')).toBe('pinned take');
 
-    // A course prune drops the root copy; the committed revision's immutable store still holds the exact bytes.
+    // A course prune drops the root copy and its manifest entry; the committed revision's immutable store still holds the
+    // exact bytes, so the next import must find the pin there and nowhere else.
     fs.rmSync(path.join(audioDir, 'de'), { recursive: true, force: true });
+    fs.writeFileSync(path.join(audioDir, 'manifest.json'), JSON.stringify({ clips: {}, files: {} }));
     const extended = bank(
       ['de-AT', 'Haus', 'Das Haus ist alt.', 'Nomen'],
       ['de-AT', 'Schule', 'Die Schule ist groß.', 'Nomen'],

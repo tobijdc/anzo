@@ -1054,6 +1054,7 @@ describe('spelling publication and serving', () => {
       const revision = first.result.revision;
       const manifestFile = path.join(storeDir(audioDir, revision), 'manifest.json');
       const damaged = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+      const expectedSlowFile = damaged.clips.de.slow.Haus;
       delete damaged.clips.de.slow.Haus;
       fs.writeFileSync(manifestFile, JSON.stringify(damaged));
       const audio = loadAudio({ audioDir, contentDir: CONTENT_DIR, content: { packs: new Map() }, logger: pino({ level: 'silent' }) });
@@ -1062,7 +1063,7 @@ describe('spelling publication and serving', () => {
       await importBank(BANK_A, { db, audioDir });
       const resolved = audio.spellingBoth(revision, 'de', 'Haus');
       expect(resolved.audio).toBe(`/audio/spelling/${revision}/${damaged.clips.de.normal.Haus}`);
-      expect(resolved.audioSlow).toBe(`/audio/spelling/${revision}/${damaged.clips.de.normal.Haus}`);
+      expect(resolved.audioSlow).toBe(`/audio/spelling/${revision}/${expectedSlowFile}`);
     });
 
     it('an interrupted repair copy leaves no truncated clip, and a retry repairs it', async () => {

@@ -1,5 +1,5 @@
-// Spelling scoring: a due review pays five once, the cap counts words per learner and Amsterdam day, and a completed
-// round is a spelling practice day without touching lessons, practice, XP, streak or course badges.
+// Spelling scoring: a correct first attempt (due or new) pays five once, the cap counts words per learner and Amsterdam
+// day, and a completed round is a spelling practice day without touching lessons, practice, XP, streak or course badges.
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -74,6 +74,17 @@ function answerWithoutCompleting(db, userId, run, now = NOW) {
   return run;
 }
 
+/** Answer every prompt, first attempts and retries alike, with a wrong word. */
+function answerRunWrong(db, userId, run, now = NOW) {
+  const words = new Map(run.cards.map((card) => [card.cardId, card.word]));
+  for (;;) {
+    const state = roundState(db, userId, run.id);
+    if (!state.current) break;
+    submitAttempt(db, userId, { runId: run.id, promptId: state.promptId, answer: `${words.get(state.current)}x`, now });
+  }
+  return completeRun(db, userId, run.id, { now });
+}
+
 describe('spelling scoring', () => {
   it('a due first-attempt correct word earns five and moves no course gamification', () => {
     const { db, kid1 } = setup();
@@ -97,23 +108,45 @@ describe('spelling scoring', () => {
     expect(dailyGoalToday(db, userOf(db, kid1), NOW)).toMatchObject({ xp: 5, reached: false });
   });
 
-  it('a new card earns nothing and a miss with its retry earns nothing', () => {
+  it('a new word answered correctly on its first attempt earns five', () => {
     const { db, kid1 } = setup();
-    const fresh = addCard(db, 'Haus');
-    const freshRun = startRun(db, kid1, { now: NOW });
-    const freshAnswer = submitPrompt(db, kid1, freshRun.id, 'Haus');
-    expect(freshAnswer).toMatchObject({ eligible: false, awardedDay: null });
-    expect(completeRun(db, kid1, freshRun.id, { now: NOW })).toMatchObject({ awards: [], points: 0 });
+    const cardId = addCard(db, 'Haus');
+    const run = startRun(db, kid1, { now: NOW });
+    const answer = submitPrompt(db, kid1, run.id, 'Haus');
+    expect(answer).toMatchObject({ firstAttempt: true, correct: true, eligible: true, awardedDay: null });
 
-    const words = ['Apfel', 'Birne', 'Ceder', 'Dattel', 'Eiche', 'Fichte'];
-    for (const word of words) addDueCard(db, kid1, word);
-    const run = startRun(db, kid1, { now: new Date('2026-09-29T11:00:00Z') });
+    const result = completeRun(db, kid1, run.id, { now: NOW });
+    expect(result).toMatchObject({
+      outcome: 'completed', points: 5, practiceDay: TODAY,
+      awards: [{ attemptId: answer.attemptId, cardId, day: TODAY, points: 5 }],
+    });
+    expect(awardCount(db, kid1)).toBe(1);
+    expect(spellingXpOnDay(db, kid1, TODAY)).toBe(5);
+  });
+
+  it('a first round of six new words earns thirty points', () => {
+    const { db, kid1 } = setup();
+    const cardIds = Array.from({ length: 6 }, (_, i) => addCard(db, `Frisch${i}`));
+    const result = answerRun(db, kid1, startRun(db, kid1, { now: NOW }));
+
+    expect(result).toMatchObject({ outcome: 'completed', points: 30, practiceDay: TODAY });
+    expect(result.awards.map((award) => award.cardId).sort()).toEqual([...cardIds].sort());
+    expect(awardCount(db, kid1)).toBe(6);
+    expect(familyBoard(db, { viewerId: kid1, now: NOW, view: 'spelling' }).members)
+      .toEqual([expect.objectContaining({ xp: 30, daysPractised: 1 })]);
+  });
+
+  it('a miss and its retry earn nothing, while the new words answered first time do', () => {
+    const { db, kid1 } = setup();
+    for (let i = 0; i < 6; i += 1) addCard(db, `Frisch${i}`);
+    const run = startRun(db, kid1, { now: NOW });
     const missed = run.cardIds[0];
     const missedWord = run.cards.find((card) => card.cardId === missed).word;
     const first = submitPrompt(db, kid1, run.id, `${missedWord}x`);
-    expect(first).toMatchObject({ firstAttempt: true, correct: false, eligible: false });
+    expect(first).toMatchObject({ firstAttempt: true, correct: false, eligible: false, awardedDay: null });
 
-    for (let i = 1; i < 6; i += 1) {
+    // Answer the five intervening cards right; the miss then returns as the one unscored retry.
+    for (let i = 0; i < 5; i += 1) {
       const state = roundState(db, kid1, run.id);
       const word = run.cards.find((card) => card.cardId === state.current).word;
       submitPrompt(db, kid1, run.id, word);
@@ -124,7 +157,20 @@ describe('spelling scoring', () => {
 
     const result = completeRun(db, kid1, run.id, { now: NOW });
     expect(result.awards.map((award) => award.cardId)).not.toContain(missed);
-    expect(result.points).toBe(25); // the five other due cards, never the miss or its retry
+    expect(result.awards).toHaveLength(5);
+    expect(result.points).toBe(25); // the five other new words, never the miss or its retry
+  });
+
+  it('a round mixing new and due words awards for both', () => {
+    const { db, kid1 } = setup();
+    const due = Array.from({ length: 6 }, (_, i) => addDueCard(db, kid1, `Alt${i}`));
+    const fresh = Array.from({ length: 3 }, (_, i) => addCard(db, `Neu${i}`));
+    const run = startRun(db, kid1, { now: NOW });
+    expect(run.cardIds).toEqual(expect.arrayContaining([...due, ...fresh]));
+
+    const result = answerRun(db, kid1, run);
+    expect(result.points).toBe(45);
+    expect(result.awards.map((award) => award.cardId).sort()).toEqual([...due, ...fresh].sort());
   });
 
   it('caps a learner at ten awarded words a day across two rounds and banks', () => {
@@ -134,7 +180,8 @@ describe('spelling scoring', () => {
     expect(first.awards).toHaveLength(8);
     expect(first.points).toBe(40);
 
-    const secondCards = Array.from({ length: 4 }, (_, i) => addDueCard(db, kid1, `Zusatz${i}`));
+    // Four brand-new words share the same day's allowance: the cap stops the round at its two remaining slots.
+    const secondCards = Array.from({ length: 4 }, (_, i) => addCard(db, `Zusatz${i}`));
     const secondAt = new Date('2026-09-29T12:00:00Z');
     const second = answerRun(db, kid1, startRun(db, kid1, { now: secondAt }), secondAt);
     expect(second.awards).toHaveLength(2);
@@ -188,12 +235,8 @@ describe('spelling scoring', () => {
   it('a completed run with zero awards still marks the spelling practice day, but an early end does not', () => {
     const { db, kid1 } = setup();
     for (let i = 0; i < 6; i += 1) addCard(db, `Frisch${i}`);
-    const run = startRun(db, kid1, { now: NOW });
-    for (const card of run.cards) {
-      const state = roundState(db, kid1, run.id);
-      submitAttempt(db, kid1, { runId: run.id, promptId: state.promptId, answer: card.word, now: NOW });
-    }
-    const result = completeRun(db, kid1, run.id, { now: NOW });
+    // Every first attempt is a miss, so the round earns nothing but still finishes as a completed round.
+    const result = answerRunWrong(db, kid1, startRun(db, kid1, { now: NOW }));
     expect(result).toMatchObject({ awards: [], points: 0, practiceDay: TODAY });
     // Zero points stay below the default goal: the run records the practice day, no goal row claims it was reached.
     expect(count(db, 'daily_goal_days', 'user_id = ?', kid1)).toBe(0);
@@ -211,9 +254,9 @@ describe('spelling scoring', () => {
     db.prepare('UPDATE users SET daily_goal = 100 WHERE id = ?').run(kid1);
     const patient = userOf(db, kid1);
 
-    // A fresh-card round awards nothing and stays below the 100-point goal.
+    // A round of misses awards nothing and stays below the 100-point goal.
     for (let i = 0; i < 6; i += 1) addCard(db, `Frisch${i}`);
-    answerRun(db, patient, startRun(db, patient, { now }), now);
+    expect(answerRunWrong(db, patient, startRun(db, patient, { now }), now)).toMatchObject({ awards: [], points: 0 });
     expect(count(db, 'daily_goal_days', 'user_id = ?', kid1)).toBe(0);
     expect(goalWeek(db, patient, now).at(-1)).toEqual({ day: TODAY, xp: 0, reached: false });
 
@@ -306,8 +349,9 @@ describe('spelling scoring', () => {
     db.prepare('UPDATE users SET daily_goal = 20 WHERE id = ?').run(kid1);
     const relaxed = userOf(db, kid1);
 
+    // A round of misses keeps the day at the course's 25 points.
     for (let i = 0; i < 6; i += 1) addCard(db, `Frisch${i}`);
-    answerRun(db, relaxed, startRun(db, relaxed, { now: NOW }), NOW);
+    expect(answerRunWrong(db, relaxed, startRun(db, relaxed, { now: NOW }), NOW)).toMatchObject({ awards: [], points: 0 });
 
     expect(db.prepare('SELECT day, goal, xp, spelling_only FROM daily_goal_days WHERE user_id = ?').all(kid1))
       .toEqual([{ day: TODAY, goal: 20, xp: 25, spelling_only: 0 }]);

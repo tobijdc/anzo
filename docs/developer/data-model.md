@@ -197,14 +197,14 @@ The first attempt is the only attempt that moves a card's schedule: a correct an
 026 (`026_spelling_scoring.sql`): spelling's own score, separate from lesson and practice XP:
 
 ```
-spelling_attempts + eligible 0|1 (a correct first attempt on a card that was due at that instant; a new card, a
-                    not-yet-due card and a retry are never eligible), awarded_day 'YYYY-MM-DD' | NULL (the Amsterdam
-                    day its answer was submitted, which owns its five points), award_rank 1..10 | NULL
+spelling_attempts + eligible 0|1 (a correct first attempt, due or new; a miss and a retry are never eligible),
+                    awarded_day 'YYYY-MM-DD' | NULL (the Amsterdam day its answer was submitted, which owns its five
+                    points), award_rank 1..10 | NULL
 daily_goal_days   + spelling_only 0|1 (1 = the goal was reached by spelling points without course XP reaching it;
                     existing rows are 0)
 ```
 
-Five points per awarded due word (`XP_SPELLING_DUE`), at most ten awarded words per learner per Amsterdam day across every bank and revision (`SPELLING_DAILY_CAP`).
+Five points per awarded word, a correct first attempt, due or new (`XP_SPELLING_DUE`), at most ten awarded words per learner per Amsterdam day across every bank and revision (`SPELLING_DAILY_CAP`).
 Completion is the only settlement point: inside one transaction that re-checks ownership, the terminal state and the empty queue, it groups the run's eligible first attempts by the Amsterdam day each answer was submitted and allocates each day's remaining slots to them in attempt order. A round spanning midnight therefore spends each day's own allowance, and the answer day decides the board week; the practice day stays the completion day.
 A replay reads the stored `awarded_day` rows, so it never awards again; the unique index on `(user_id, awarded_day, award_rank)` enforces the ten-a-day rule in SQL.
 A completed run marks its Amsterdam day as a spelling practice day even when it awards nothing; an open or early-ended run does not. That practice day is its `spelling_runs` row, and settlement also checks goal attainment on every Amsterdam day an award was earned, independently of the completion day (a Sunday answer settled after midnight records Sunday, at the target stored with its answers). The completion day itself is judged by the target now in force, so lowering the goal that day still counts. A `daily_goal_days` row represents a day that reached its goal, at the target it reached; a legacy row whose stored XP never met its stored target can be claimed under a later lower goal.

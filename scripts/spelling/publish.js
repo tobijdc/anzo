@@ -333,9 +333,17 @@ export async function publishSpellingBank({
     // Fail closed on the mapping too, before rendering: the planned store manifest must carry every required lookup.
     const unresolved = unresolvedInManifest(buildManifest(cardClips, voices, {}), lookups);
     if (unresolved.length) throw new SpellingCoverageError(unresolved);
+    const installedManifest = readStoreManifest(store);
+    const renderByFile = new Map(planned.render.map((clip) => [clip.file, clip]));
+    const clipsByFile = new Map(cardClips.map((clip) => [clip.file, clip]));
+    for (const lookup of lookups) {
+      if (resolveStoreClip(store, installedManifest, lookup.track, lookup.speed, lookup.text) === lookup.file) continue;
+      const clip = clipsByFile.get(lookup.file);
+      if (clip && !clip.pinned) renderByFile.set(clip.file, clip);
+    }
     return {
       ok: true, dryRun: true, summary, revision: plan.revision, currentRevision: plan.currentRevision,
-      clipsToRender: planned.render, clipsToDelete: [], clips: cardClips.length, storeInstalled: alreadyInstalled,
+      clipsToRender: [...renderByFile.values()], clipsToDelete: [], clips: cardClips.length, storeInstalled: alreadyInstalled,
     };
   }
 

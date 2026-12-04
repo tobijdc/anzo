@@ -1019,6 +1019,35 @@ describe('spelling publication and serving', () => {
       expect(JSON.parse(fs.readFileSync(manifestFile, 'utf8')).files[unverified].bytes).toBe(expected.length);
     });
 
+    it('reports truncated and unverifiable store clips in the dry-run render plan', async () => {
+      const { db, audioDir } = setup('dry-run-store-repair-plan');
+      const first = await importBank(BANK_A, { db, audioDir });
+      const revision = first.result.revision;
+      const dir = storeDir(audioDir, revision);
+      const manifestFile = path.join(dir, 'manifest.json');
+      const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+      const truncated = manifest.clips.de.normal.Haus;
+      const truncatedPath = path.join(dir, truncated);
+      fs.truncateSync(truncatedPath, 1);
+
+      const truncatedDry = await importBank(BANK_A, { db, audioDir, dryRun: true });
+      expect(truncatedDry.code).toBe(0);
+      expect(truncatedDry.result.clipsToRender.map((clip) => clip.file)).toEqual([truncated]);
+      const truncatedRepair = await importBank(BANK_A, { db, audioDir });
+      expect(truncatedRepair.code).toBe(0);
+      expect(fs.readFileSync(truncatedPath, 'utf8')).toBe('wav:Haus');
+
+      const unverified = manifest.clips.de.normal.Schule;
+      delete manifest.files[unverified].bytes;
+      fs.writeFileSync(manifestFile, JSON.stringify(manifest));
+      const unverifiedDry = await importBank(BANK_A, { db, audioDir, dryRun: true });
+      expect(unverifiedDry.code).toBe(0);
+      expect(unverifiedDry.result.clipsToRender.map((clip) => clip.file)).toEqual([unverified]);
+      const unverifiedRepair = await importBank(BANK_A, { db, audioDir });
+      expect(unverifiedRepair.code).toBe(0);
+      expect(fs.readFileSync(path.join(dir, unverified), 'utf8')).toBe('wav:Schule');
+    });
+
     it('refreshes a cached serving manifest after an installed-store repair', async () => {
       const { db, audioDir } = setup('cached-store-manifest-repair');
       const first = await importBank(BANK_A, { db, audioDir });

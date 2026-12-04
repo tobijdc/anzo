@@ -17,7 +17,8 @@ scripts/render-audio/index.js ──stdin/stdout JSON lines──> synth.py (too
    │  noise seeded per clip (seed = first 32 bits of the clip's name), one ONNX thread per process, no memory arena
    │  → audio/<track>/<sha1(voice|speaker|lengthScale|text[|override][|said][|carrier])[0:16]>.mp3   (a pin names its file)
    ▼
-audio/manifest.json  { clips: {track: {normal|slow: {text: file}}}, files: {file: {durationMs, bytes, seed?, gapMs?, wordDb?, …}}, voices }
+audio/manifest.json  { clips: {track: {normal|slow: {text: file}}}, legacyClips?: {track: {normal|slow: {text: file}}},
+                       files: {file: {durationMs, bytes, seed?, gapMs?, wordDb?, …}}, voices }
    │  server/src/audio/manifest.js at startup
    ▼
 publicPack(): audio/audioSlow/wordAudio URLs   ·   /audio static (immutable, ranges)   ·   client AudioPlayer
@@ -59,8 +60,11 @@ server/src/audio/manifest.js spellingBoth(revision, …)   ·   /audio/spelling/
   course root and a revision store if one exists. An old `sha1:` round, and a live bank whose revision has no store yet
   (including a round opened on the upgraded version), still resolve through the course root. `npm run audio:render` is
   the writable operator path: it keeps the root clips **and their text→file manifest entries** that an open pre-store
-  round or an un-re-imported live bank still needs, and the content job's rollback and success cleanup leave those clips
-  and any `audio/spelling/<revision>` store alone. The smallest safe sequence after an upgrade is therefore:
+  round or an un-re-imported live bank still needs. Those entries live in the separate `legacyClips` map: the course path
+  reads only `clips`, and the legacy spelling fallback reads `legacyClips` first, so an old recording never takes over a
+  text the current course renders in another voice. The renderer reads the open rounds, live cards and committed revision
+  pointer in one database snapshot before it decides what to preserve, and the content job's rollback and success cleanup
+  leave those clips and any `audio/spelling/<revision>` store alone. The smallest safe sequence after an upgrade is therefore:
   1. Run `npm run spelling:import -- content/spelling/de-at.csv` once (add `--dry-run` first if you like) to install the
      immutable store and point new rounds at it. No restart or reload is needed.
   2. If a course render is due before that re-import, it is safe to run it first: it preserves the legacy root lookups

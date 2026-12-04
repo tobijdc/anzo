@@ -52,35 +52,44 @@ export function planRender(clips, audioDir, { force = false, pinSource = null } 
 /**
  * The legacy bank's root lookups that must survive this render: entries of the previous manifest whose files are in
  * `preserveFiles`. Keeping the entry (not only the file) is what lets an open pre-store round resolve its text→file
- * mapping after the course manifest is rebuilt; the next render without such a round drops both.
+ * mapping after the course manifest is rebuilt; the next render without such a round drops both. A manifest from the
+ * previous render keeps those entries in `legacyClips`; an older one still has them merged into `clips`.
  */
 export function preservedManifestClips(previous, preserveFiles) {
   const clips = [];
-  for (const [track, speeds] of Object.entries(previous?.clips ?? {})) {
-    for (const [speed, byText] of Object.entries(speeds ?? {})) {
-      for (const [text, file] of Object.entries(byText ?? {})) {
-        if (preserveFiles.has(file)) clips.push({ file, track, speed, text });
+  for (const source of [previous?.clips, previous?.legacyClips]) {
+    for (const [track, speeds] of Object.entries(source ?? {})) {
+      for (const [speed, byText] of Object.entries(speeds ?? {})) {
+        for (const [text, file] of Object.entries(byText ?? {})) {
+          if (preserveFiles.has(file)) clips.push({ file, track, speed, text });
+        }
       }
     }
   }
   return clips;
 }
 
-export function buildManifest(clips, voices, stats) {
+/** The course manifest plus the separate legacy lookups (never merged into `clips`, so they cannot win a course key). */
+export function buildManifest(clips, voices, stats, legacyClips = []) {
   const clipMap = {};
   for (const c of clips) {
     clipMap[c.track] ??= { normal: {}, slow: {} };
     (clipMap[c.track][c.speed] ??= {})[c.text] = c.file; // + dialogue-normal / dialogue-slow (speaker B of a dialogue)
   }
+  const legacyMap = {};
+  for (const c of legacyClips) {
+    legacyMap[c.track] ??= { normal: {}, slow: {} };
+    (legacyMap[c.track][c.speed] ??= {})[c.text] = c.file;
+  }
   const files = {};
-  for (const c of clips) files[c.file] = stats[c.file] ?? null;
+  for (const c of [...clips, ...legacyClips]) files[c.file] = stats[c.file] ?? null;
   const voiceInfo = Object.fromEntries(
     Object.entries(voices).map(([track, v]) => [track, {
       voice: v.voice, speaker: v.speaker ?? null, lengthScale: v.lengthScale, slowLengthScale: v.slowLengthScale,
       ...(v.dialogue ? { dialogue: { voice: v.dialogue.voice, speaker: v.dialogue.speaker ?? null, lengthScale: v.dialogue.lengthScale, slowLengthScale: v.dialogue.slowLengthScale } } : {}),
     }]),
   );
-  return { version: 1, voices: voiceInfo, clips: clipMap, files };
+  return { version: 1, voices: voiceInfo, clips: clipMap, ...(legacyClips.length ? { legacyClips: legacyMap } : {}), files };
 }
 
 async function pool(items, size, fn) {
@@ -178,7 +187,7 @@ export async function runRender({ clips, voices, audioDir, synthesizer, encode, 
   const listed = new Set(ok.map((c) => `${c.track}\u0000${c.speed}\u0000${c.text}\u0000${c.file}`));
   const legacy = preservedManifestClips(previous, preserveFiles)
     .filter((c) => !listed.has(`${c.track}\u0000${c.speed}\u0000${c.text}\u0000${c.file}`));
-  const manifest = buildManifest([...ok, ...legacy], voices, stats);
+  const manifest = buildManifest(ok, voices, stats, legacy);
   const text = `${JSON.stringify(manifest, null, 1)}\n`;
   const manifestFile = path.join(audioDir, MANIFEST);
   if (!fs.existsSync(manifestFile) || fs.readFileSync(manifestFile, 'utf8') !== text) {

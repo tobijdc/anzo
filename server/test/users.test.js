@@ -104,7 +104,7 @@ describe('validateUserInput', () => {
   it('native language and audience come from their lists, passwords follow the role minimum, avatars come from the set', () => {
     expect(errorsOf({ ...NEW_KID, nativeLang: 'xx' }).nativeLang).toBe('invalid');
     expect(errorsOf({ ...NEW_KID, nativeLang: 'en' })).toEqual({});
-    expect(errorsOf({ ...NEW_KID, nativeLang: 'de' })).toEqual({});
+    expect(errorsOf({ ...NEW_KID, nativeLang: 'de' }).nativeLang).toBe('invalid');
     expect(errorsOf({ ...NEW_KID, audience: 'teen' }).audience).toBe('invalid');
     expect(errorsOf({ ...NEW_KID, role: 'admin', password: 'kort' })).toEqual({ password: 'too_short' });
     expect(validateUserInput(db, { ...NEW_KID, password: 'abc' }).min).toBe(4);

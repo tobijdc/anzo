@@ -211,7 +211,7 @@ A completed run marks its Amsterdam day as a spelling practice day even when it 
 
 027 (`027_spelling_goal_snapshot.sql`): `spelling_attempts.goal_at_answer` stores the daily goal in force when a first attempt was answered (NULL on a retry and on rows written before this migration). Settlement judges an answer day earlier than the completion day by the last snapshot among its awarded answers, so a goal raised overnight cannot turn yesterday's reached goal into a miss; the completion day keeps using the current target.
 
-027 (`027_ui_lang_check.sql`): `users.ui_lang` loses its `'nl'|'en'` CHECK, so the list of interface languages lives in
+028 (`028_ui_lang_check.sql`): `users.ui_lang` loses its `'nl'|'en'` CHECK, so the list of interface languages lives in
 one place, `server/src/lib/langs.js` (`UI_LANGS`) and the client's `client/src/i18n/` catalogs; adding one needs no further
 migration. The table is rebuilt, as 008 did for `native_lang`.
 Spelling points count toward the daily goal and the daily-goal week, but not toward `user_stats.xp`, the course streak, or course badges; the goal-week badge counts only `spelling_only = 0` days.

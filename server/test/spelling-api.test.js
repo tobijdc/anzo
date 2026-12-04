@@ -480,6 +480,7 @@ describe('spelling API', () => {
       [{ promptId: 42, answer: 'Haus' }, 'invalid_prompt'],
       [{ promptId, answer: 42 }, 'invalid_answer'],
       [{ promptId, answer: 'x'.repeat(5001) }, 'invalid_answer'],
+      [{ promptId, answer: '\ud800' }, 'invalid_answer'],
       [{ promptId }, 'invalid_answer'],
     ];
     for (const [payload, error] of cases) {
@@ -492,6 +493,28 @@ describe('spelling API', () => {
     expect(broken.status).toBe(400);
     expect(broken.body).toEqual({ error: 'invalid_json' });
     expect(attemptCount(db, runId)).toBe(0);
+  });
+
+  it('rejects an unpaired surrogate without advancing the prompt or breaking a valid replay', async () => {
+    const { db, app } = makeApp([card('Haus')]);
+    const kid = await login(app, 'kid1');
+    const started = await kid.post('/api/spelling/runs');
+    const runId = started.body.state.run.id;
+    const promptId = started.body.state.current.promptId;
+
+    const bad = await kid.post(`/api/spelling/runs/${runId}/attempt`).send({ promptId, answer: '\ud800' });
+    expect([bad.status, bad.body]).toEqual([400, { error: 'invalid_answer' }]);
+    expect(attemptCount(db, runId)).toBe(0);
+    expect((await kid.get(`/api/spelling/runs/${runId}`)).body.current.promptId).toBe(promptId);
+
+    // A valid answer still grades trim-only, and its byte-for-byte repeat replays without writing again.
+    const first = await kid.post(`/api/spelling/runs/${runId}/attempt`).send({ promptId, answer: ' Haus ' });
+    expect(first.status).toBe(200);
+    expect(first.body.attempt).toMatchObject({ correct: true, answer: 'Haus', replayed: false });
+    const replay = await kid.post(`/api/spelling/runs/${runId}/attempt`).send({ promptId, answer: ' Haus ' });
+    expect(replay.status).toBe(200);
+    expect(replay.body.attempt).toEqual({ ...first.body.attempt, replayed: true });
+    expect(attemptCount(db, runId)).toBe(1);
   });
 
   it('does not compose a submitted combining mark when grading over HTTP', async () => {

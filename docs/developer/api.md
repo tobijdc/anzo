@@ -172,7 +172,8 @@ only that run's clips. An answer the child typed is graded the moment it arrives
 each prompt occurrence is answered once, and a retry is a new prompt even when the child repeats the same wrong text. A
 replayed attempt returns its stored verdict without advancing the current retry. Spelling grading trims surrounding whitespace
 and then compares exactly: case, punctuation, internal whitespace and Unicode composition all count. An answer whose trimmed
-text is longer than 5000 characters is `invalid_answer`, and the bank parser refuses a word longer than that before rendering.
+text is longer than 5000 characters or contains an unpaired UTF-16 surrogate is `invalid_answer`; the API rejects
+malformed text it cannot faithfully replay. The bank parser refuses a word longer than that before rendering.
 
 `stats` = `{ xp, streak, streakBest, lastActiveDate, activeToday }`. `streak` is the
 *effective* streak: 0 if the last lesson was before yesterday (Amsterdam date).

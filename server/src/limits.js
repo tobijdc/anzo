@@ -8,7 +8,7 @@ export const REQUEST_BODY_LIMIT_BYTES = 32 * 1024;
 export const REQUEST_BODY_LIMIT = `${REQUEST_BODY_LIMIT_BYTES / 1024}kb`;
 export const SPELLING_ANSWER_MAX_CHARS = 5000;
 
-/** true when `answer` is a string whose trimmed text is short enough to fit the request body as a spelling answer. */
+/** true when `answer` is a well-formed string whose trimmed text is short enough to fit the request body as a spelling answer. */
 export function spellingAnswerFits(answer) {
-  return typeof answer === 'string' && answer.trim().length <= SPELLING_ANSWER_MAX_CHARS;
+  return typeof answer === 'string' && answer.isWellFormed() && answer.trim().length <= SPELLING_ANSWER_MAX_CHARS;
 }

@@ -222,6 +222,49 @@ describe('spelling scoring', () => {
     expect(goalWeek(db, relaxed, now).at(-1)).toEqual({ day: TODAY, xp: 20, reached: true });
   });
 
+  it('a Sunday goal reached by answers settled on Monday records Sunday, not the practice day', () => {
+    const { db, kid1 } = setup();
+    const sundayLate = new Date('2026-09-27T21:50:00Z'); // 23:50 CEST, Sunday 27 September
+    const mondayAfterMidnight = new Date('2026-09-27T22:10:00Z'); // 00:10 CEST, Monday 28 September
+    for (const word of ['Eins', 'Zwei', 'Drei', 'Vier']) addDueCard(db, kid1, word, { dueDay: '2026-09-27' });
+    const run = startRun(db, kid1, { now: sundayLate });
+    for (const card of run.cards) {
+      submitAttempt(db, kid1, {
+        runId: run.id, promptId: roundState(db, kid1, run.id).promptId, answer: card.word, now: sundayLate,
+      });
+    }
+    const result = completeRun(db, kid1, run.id, { now: mondayAfterMidnight });
+
+    expect(result).toMatchObject({ points: 20, practiceDay: '2026-09-28' });
+    expect(result.awards.map((award) => award.day)).toEqual(['2026-09-27', '2026-09-27', '2026-09-27', '2026-09-27']);
+    // The goal was reached on the answer day, inside the settlement that finished the next day.
+    expect(db.prepare('SELECT day, goal, xp, spelling_only FROM daily_goal_days WHERE user_id = ?').all(kid1))
+      .toEqual([{ day: '2026-09-27', goal: 20, xp: 20, spelling_only: 1 }]);
+    expect(goalWeek(db, userOf(db, kid1), mondayAfterMidnight).slice(-2)).toEqual([
+      { day: '2026-09-27', xp: 20, reached: true },
+      { day: '2026-09-28', xp: 0, reached: false },
+    ]);
+  });
+
+  it('a lowered target turns an old unreached row into the day\u2019s first reach, keeping its course qualification', () => {
+    const { db, kid1 } = setup();
+    db.prepare('UPDATE users SET daily_goal = 100 WHERE id = ?').run(kid1);
+    db.prepare(`INSERT INTO lesson_completions (user_id, lesson_id, score, xp, completed_at)
+                VALUES (?, 'en-pre-a1-u01-l01', 100, 25, ?)`).run(kid1, '2026-09-29T08:00:00.000Z');
+    // A legacy row whose own 100-point target was never reached: 25 points were earned that day.
+    db.prepare(`INSERT INTO daily_goal_days (user_id, day, goal, xp, reached_at, spelling_only)
+                VALUES (?, ?, 100, 25, ?, 0)`).run(kid1, TODAY, NOW.toISOString());
+    db.prepare('UPDATE users SET daily_goal = 20 WHERE id = ?').run(kid1);
+    const relaxed = userOf(db, kid1);
+
+    for (let i = 0; i < 6; i += 1) addCard(db, `Frisch${i}`);
+    answerRun(db, relaxed, startRun(db, relaxed, { now: NOW }), NOW);
+
+    expect(db.prepare('SELECT day, goal, xp, spelling_only FROM daily_goal_days WHERE user_id = ?').all(kid1))
+      .toEqual([{ day: TODAY, goal: 20, xp: 25, spelling_only: 0 }]);
+    expect(goalWeek(db, relaxed, NOW).at(-1)).toEqual({ day: TODAY, xp: 25, reached: true });
+  });
+
   it('a goal row left under an unreached higher target records the target the day actually reaches', () => {
     const { db, kid1 } = setup();
     // A practice-only row written under the old 100-point goal, at zero points: the day never reached it.

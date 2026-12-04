@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext.jsx';
 import { getFamily, setFamilyGoal } from '../api/family.js';
-import { boardFailed, boardLoaded, boardRequested, boardView, noBoards } from '../lib/familyBoardState.js';
+import {
+  boardFailed, boardLoaded, boardRequested, boardSaveFailed, boardSaved, boardSaving, boardView, goalAfterBoard,
+  goalAfterSave, noBoards,
+} from '../lib/familyBoardState.js';
 import { t } from '../i18n/index.js';
 import TopBar from '../components/TopBar.jsx';
 import Button from '../components/Button.jsx';
@@ -22,25 +25,60 @@ export default function Family() {
   const [views, setViews] = useState(noBoards);
   const [goal, setGoal] = useState('');
   const [message, setMessage] = useState(null); // { ok, text }
+  // A request is tagged with the save epoch it started in: a Course GET that read the old goal before or during a
+  // goal PUT must not replace the board that PUT accepted. The draft counts edits, so a saved or loaded target never
+  // overwrites a newer thing the admin typed.
+  const requests = useRef({});
+  const save = useRef({ epoch: 0, saving: false });
+  const draft = useRef({ value: '', edits: 0, synced: 0 });
+
+  const syncGoal = useCallback((next) => {
+    draft.current = next;
+    setGoal(next.value);
+  }, []);
 
   const load = useCallback(() => {
-    setViews((v) => boardRequested(v, view));
+    const token = { id: (requests.current[view]?.id ?? 0) + 1, save: save.current.epoch };
+    requests.current[view] = token;
+    setViews((v) => boardRequested(v, view, token));
     getFamily(view).then((b) => {
-      setViews((v) => boardLoaded(v, view, b));
-      if (b.goal) setGoal(String(b.goal.target));
-    }).catch(() => setViews((v) => boardFailed(v, view)));
-  }, [view]);
+      if (requests.current[view] !== token) return;
+      if (view === 'course' && (save.current.saving || token.save !== save.current.epoch)) return;
+      setViews((v) => boardLoaded(v, view, b, token));
+      if (b.goal) {
+        const next = goalAfterBoard(draft.current, b.goal.target);
+        if (next !== draft.current) syncGoal(next);
+      }
+    }).catch(() => {
+      if (requests.current[view] === token
+        && (view !== 'course' || (!save.current.saving && token.save === save.current.epoch))) {
+        setViews((v) => boardFailed(v, view, token));
+      }
+    });
+  }, [view, syncGoal]);
   useEffect(load, [load]);
 
   const saveGoal = async (e) => {
     e.preventDefault();
     setMessage(null);
+    const submittedEdits = draft.current.edits;
+    const saveEpoch = save.current.epoch + 1;
+    save.current = { epoch: saveEpoch, saving: true };
+    setViews((v) => boardSaving(v));
     try {
       const next = await setFamilyGoal(Number(goal));
-      setViews((v) => boardLoaded(v, 'course', next));
+      if (save.current.epoch !== saveEpoch) return;
+      save.current = { epoch: saveEpoch + 1, saving: false };
+      setViews((v) => boardSaved(v, 'course', next));
+      const reconciled = goalAfterSave(draft.current, submittedEdits, next.goal.target);
+      if (reconciled !== draft.current) syncGoal(reconciled);
       setMessage({ ok: true, text: t('family.saved') });
     } catch {
+      if (save.current.epoch !== saveEpoch) return;
+      save.current = { ...save.current, saving: false };
+      setViews((v) => boardSaveFailed(v));
       setMessage({ ok: false, text: t('family.invalidGoal') });
+      load();
     }
   };
 
@@ -101,7 +139,11 @@ export default function Family() {
         <form className="card stack" onSubmit={saveGoal} data-testid="family-goal-form">
           <label htmlFor="family-goal-input"><strong>{t('family.adminGoal')}</strong></label>
           <input id="family-goal-input" className="input" type="number" inputMode="numeric" min={50} max={10000} step={10}
-            value={goal} onChange={(e) => setGoal(e.target.value)} data-testid="family-goal-input" />
+            value={goal} onChange={(e) => {
+              const value = e.target.value;
+              draft.current = { ...draft.current, value, edits: draft.current.edits + 1 };
+              setGoal(value);
+            }} data-testid="family-goal-input" />
           <p className="muted small">{t('family.adminGoalHelp')}</p>
           {message && <p className={message.ok ? 'form-ok' : 'form-error'} role="status" data-testid="family-goal-message">{message.text}</p>}
           <Button type="submit" data-testid="family-goal-save">{t('family.save')}</Button>

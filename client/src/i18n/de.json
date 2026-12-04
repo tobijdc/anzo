@@ -853,6 +853,9 @@
       "note": "Notiz:",
       "noAnswer": "(keine Antwort erfasst)",
       "audioOnly": "(nur Audio)",
+      "options": "Optionen:",
+      "tiles": "Wortkacheln:",
+      "hint": "Tipp:",
       "question": "Sind {language} und {native} für {who} richtig und natürlich? Wenn nicht, formuliere bitte die passende Version.",
       "who": {
         "child": "ein Kind (8–10 Jahre)",

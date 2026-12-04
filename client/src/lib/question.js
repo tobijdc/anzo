@@ -8,15 +8,15 @@ export function shownText(ex, text) {
   if (!ex) return '';
   switch (ex.type) {
     case 'multiple_choice':
-      return `${ex.question} — options: ${ex.options.join(' / ')}`;
+      return `${ex.question} — ${text('ops.ask.options')} ${ex.options.join(' / ')}`;
     case 'match_pairs':
       return ex.pairs.map((p) => `${p.left} = ${p.right}`).join('; ');
     case 'build_sentence':
-      return `${ex.native} — tiles: ${ex.bank.join(' / ')}`;
+      return `${ex.native} — ${text('ops.ask.tiles')} ${ex.bank.join(' / ')}`;
     case 'fill_blank':
-      return `${ex.sentence}${ex.hint ? ` (hint: ${ex.hint})` : ''}${ex.options ? ` — options: ${ex.options.join(' / ')}` : ''}`;
+      return `${ex.sentence}${ex.hint ? ` (${text('ops.ask.hint')} ${ex.hint})` : ''}${ex.options ? ` — ${text('ops.ask.options')} ${ex.options.join(' / ')}` : ''}`;
     case 'listen_choose':
-      return `${text('ops.ask.audioOnly')}${ex.options ? ` — options: ${ex.options.join(' / ')}` : ''}`;
+      return `${text('ops.ask.audioOnly')}${ex.options ? ` — ${text('ops.ask.options')} ${ex.options.join(' / ')}` : ''}`;
     case 'listen_type':
       return text('ops.ask.audioOnly');
     default:

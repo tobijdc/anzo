@@ -50,11 +50,11 @@ server/src/audio/manifest.js spellingBoth(revision, …)   ·   /audio/spelling/
   is installed before that commit, so a committed bank never names audio that is absent; the running server reads a
   revision's store lazily, so a successful import is serveable immediately and needs no restart or reload.
   Before the pointer may move, the import proves that **every required lookup** resolves in the installed store — each
-  card's word and its example sentence, each at normal and slow speed — through the same store resolution the API serves
+  card's word and any example sentence, each at normal and slow speed — through the same store resolution the API serves
   (`server/src/audio/store.js`: manifest text → file, then a regular file whose size matches its recorded byte count). The list of lookups comes
   from the cards, not from the deduplicated render list, so a word whose normal and slow takes name one physical clip
-  keeps both lookups; if any of them would come back empty, the import fails, changes nothing, and names the unresolved
-  words and speeds. A `--dry-run` checks the planned manifest the same way before anything is rendered. Text maps in a
+  keeps both lookups; if any of them would come back empty, the import fails without publishing the cards or pointer and
+  names the unresolved words and speeds. A `--dry-run` checks the planned manifest the same way before anything is rendered. Text maps in a
   manifest are own-key maps, so a bank text such as `__proto__` is an ordinary lookup.
   A store that is already installed is repaired rather than trusted: a clip counts as present only when it is a regular
   file whose size matches the manifest's recorded byte count. Pinned source clips are subject to the same check in the

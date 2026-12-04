@@ -40,13 +40,19 @@ const storeInstalled = (audioDir, revision) => {
   const dir = spellingStoreDir(audioDir, revision);
   return Boolean(dir && fs.existsSync(path.join(dir, 'manifest.json')));
 };
+/** The root lookup a legacy word had before the course render: its own map first, then an older merged manifest. */
+const legacyClipFile = (manifest, track, speed, text) =>
+  manifest.legacyClips?.[track]?.[speed]?.[text] ?? manifest.clips?.[track]?.[speed]?.[text];
+/** Run a set of reads on one SQLite snapshot; a plain mock without transactions still runs it once. */
+const readSnapshot = (db, fn) => (typeof db?.transaction === 'function' ? db.transaction(fn).deferred() : fn());
 
 /**
  * The course-root clips still needed by a bank that has no immutable store yet: an open round (its pinned cards, or its
  * card ids on a pre-025 schema) and the live bank before its one-time re-import. `sha1:` is not special here: a
  * `spelling-…` revision without a store is just as much a legacy bank, so the root manifest keeps serving it.
  * Read-only: the service and the renderer both call it, and only the renderer uses the returned set to keep those files
- * through a course prune. Paths are relative to `audioDir`, exactly as the renderer names them.
+ * through a course prune. Paths are relative to `audioDir`, exactly as the renderer names them. All database reads
+ * (open rounds, live cards and the committed pointer) happen on one snapshot, so an import cannot commit between them.
  */
 export function legacyAudioFiles(db, { audioDir, manifest = null, present = null } = {}) {
   const files = new Set();
@@ -63,7 +69,7 @@ export function legacyAudioFiles(db, { audioDir, manifest = null, present = null
         if (!text) continue;
         const key = normalizeText(text);
         for (const speed of ['normal', 'slow']) {
-          const file = audioManifest.clips?.[track]?.[speed]?.[key];
+          const file = legacyClipFile(audioManifest, track, speed, key);
           if (file && onDisk.has(file)) files.add(file);
         }
       }
@@ -77,31 +83,33 @@ export function legacyAudioFiles(db, { audioDir, manifest = null, present = null
     return ids.map((id) => statement.get(id)).filter(Boolean);
   };
 
-  if (tableExists(db, 'spelling_runs')) {
-    const columns = columnsOf(db, 'spelling_runs');
-    const hasPinned = columns.has('pinned_cards');
-    const runs = db.prepare(`SELECT bank_revision, card_ids${hasPinned ? ', pinned_cards' : ''}
-                             FROM spelling_runs WHERE finished_at IS NULL`).all();
-    for (const run of runs) {
-      if (run.bank_revision && storeInstalled(audioDir, run.bank_revision)) continue;
-      if (hasPinned && run.pinned_cards) {
-        try { addCards(Object.values(JSON.parse(run.pinned_cards))); } catch { /* an unreadable pin cannot be served */ }
-      } else {
-        try { addCards(cardsForIds(JSON.parse(run.card_ids || '[]'))); } catch { /* no pinned cards to preserve */ }
+  readSnapshot(db, () => {
+    if (tableExists(db, 'spelling_runs')) {
+      const columns = columnsOf(db, 'spelling_runs');
+      const hasPinned = columns.has('pinned_cards');
+      const runs = db.prepare(`SELECT bank_revision, card_ids${hasPinned ? ', pinned_cards' : ''}
+                               FROM spelling_runs WHERE finished_at IS NULL`).all();
+      for (const run of runs) {
+        if (run.bank_revision && storeInstalled(audioDir, run.bank_revision)) continue;
+        if (hasPinned && run.pinned_cards) {
+          try { addCards(Object.values(JSON.parse(run.pinned_cards))); } catch { /* an unreadable pin cannot be served */ }
+        } else {
+          try { addCards(cardsForIds(JSON.parse(run.card_ids || '[]'))); } catch { /* no pinned cards to preserve */ }
+        }
       }
     }
-  }
 
-  if (tableExists(db, 'spelling_cards')) {
-    const live = db.prepare(`SELECT card_id AS cardId, locale, word, example_sentence AS exampleSentence
-                             FROM spelling_cards WHERE archived = 0`).all();
-    if (live.length) {
-      const committed = tableExists(db, 'app_settings')
-        ? db.prepare('SELECT value FROM app_settings WHERE key = ?').pluck().get('spellingBankRevision')
-        : null;
-      if (!committed || !storeInstalled(audioDir, committed)) addCards(live);
+    if (tableExists(db, 'spelling_cards')) {
+      const live = db.prepare(`SELECT card_id AS cardId, locale, word, example_sentence AS exampleSentence
+                               FROM spelling_cards WHERE archived = 0`).all();
+      if (live.length) {
+        const committed = tableExists(db, 'app_settings')
+          ? db.prepare('SELECT value FROM app_settings WHERE key = ?').pluck().get('spellingBankRevision')
+          : null;
+        if (!committed || !storeInstalled(audioDir, committed)) addCards(live);
+      }
     }
-  }
+  });
   return files;
 }
 
@@ -125,6 +133,13 @@ export function loadAudio({ audioDir, contentDir, content, logger }) {
   const url = (track, speed, text) => {
     if (text == null) return null;
     const file = manifest.clips?.[track]?.[speed]?.[normalizeText(text)];
+    return file && present.has(file) ? `/audio/${file}` : null;
+  };
+  // A legacy spelling word keeps the take it had before a course render moved the same text to another voice. It lives
+  // in its own map, so the course path above never resolves it; an older manifest without that map falls back to clips.
+  const legacyUrl = (track, speed, text) => {
+    if (text == null) return null;
+    const file = legacyClipFile(manifest, track, speed, normalizeText(text));
     return file && present.has(file) ? `/audio/${file}` : null;
   };
   // role 'dialogue': speaker B of a dialogue, in the course's second voice (clips under the speeds dialogue-normal/-slow)
@@ -154,7 +169,7 @@ export function loadAudio({ audioDir, contentDir, content, logger }) {
   const spellingUrl = (revision, track, speed, text) => {
     if (text == null) return null;
     const store = spellingStore(revision);
-    if (!store) return url(track, speed, text);
+    if (!store) return legacyUrl(track, speed, text);
     const key = normalizeText(text);
     const file = store.manifest.clips?.[track]?.[speed]?.[key];
     const revisionKey = spellingKeyOf(revision);
@@ -182,7 +197,9 @@ export function loadAudio({ audioDir, contentDir, content, logger }) {
     expectedError = err.message;
     logger?.error({ error: err.message }, 'cannot compute expected audio clips');
   }
-  const missingClips = expected.filter((c) => !present.has(c.file) || url(c.track, c.speed, c.text) === null);
+  // Compare the URL the course would actually play with the expected file, not merely that some URL exists: a stale
+  // take (the text resolves to another recording) is a health problem, never a quiet green.
+  const missingClips = expected.filter((c) => url(c.track, c.speed, c.text) !== `/audio/${c.file}`);
 
   return {
     url,

@@ -10,15 +10,18 @@ import pino from 'pino';
 import request from 'supertest';
 import { afterAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
-import { clipsForPacks } from '../src/audio/clips.js';
+import { clipsForCards, clipsForPacks } from '../src/audio/clips.js';
 import { loadAudio } from '../src/audio/manifest.js';
 import { loadContent } from '../src/content/loader.js';
-import { openMemoryDb, runMigrations } from '../src/db/index.js';
+import { openDb, openDbReadOnly, openMemoryDb, runMigrations } from '../src/db/index.js';
 import { seedUsers } from '../src/lib/users.js';
-import { readBankRevision, readLiveCards, spellingStoreDir } from '../../scripts/spelling/publish.js';
+import { startRun } from '../src/spelling/runs.js';
+import {
+  applyBankPlan, bankRevision, cardForRow, planBank, readBankRevision, readLiveCards, spellingStoreDir, validateBank,
+} from '../../scripts/spelling/publish.js';
 import { runImport } from '../../scripts/spelling/import.js';
 import { audioSnapshot, restoreAudio } from '../../scripts/jobs/content-job-lib.js';
-import { filesOnDisk, runRender } from '../../scripts/render-audio/render.js';
+import { buildManifest, filesOnDisk, runRender } from '../../scripts/render-audio/render.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const CONTENT_DIR = path.resolve(here, '../../content');
@@ -114,6 +117,34 @@ function rootBank(audioDir, revision) {
   }
   fs.writeFileSync(path.join(audioDir, 'manifest.json'), JSON.stringify(manifest));
   return manifest;
+}
+
+/** Call `after` right after a matching statement returns its rows, while that read (and its snapshot) is still open. */
+function afterFirstRead(db, needle, after) {
+  let fired = false;
+  const wrap = (statement) => new Proxy(statement, {
+    get(target, prop) {
+      if (prop === 'all') {
+        return (...args) => {
+          const rows = target.all(...args);
+          if (!fired) {
+            fired = true;
+            after();
+          }
+          return rows;
+        };
+      }
+      const value = target[prop];
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+  return new Proxy(db, {
+    get(target, prop) {
+      if (prop === 'prepare') return (sql) => (needle.test(sql) ? wrap(target.prepare(sql)) : target.prepare(sql));
+      const value = target[prop];
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
 }
 
 const MIGRATIONS = path.resolve(here, '../src/db/migrations');
@@ -266,10 +297,11 @@ describe('spelling publication and serving', () => {
       expect(fs.existsSync(path.join(audioDir, file))).toBe(true);
       expect((await kid.get(`/audio/${file}`)).status).toBe(200);
     }
-    // The course manifest kept the legacy text→file lookups, so a restarted lookup still resolves the old URLs.
+    // The course manifest kept the legacy text→file lookups in their own map, so a restarted lookup still resolves the
+    // old URLs while the course path never consults them.
     const keptManifest = JSON.parse(fs.readFileSync(path.join(audioDir, 'manifest.json'), 'utf8'));
-    expect(keptManifest.clips.de.normal.Haus).toBe(publishedManifest.clips.de.normal.Haus);
-    expect(keptManifest.clips.de.slow['Das Haus ist alt.']).toBe(publishedManifest.clips.de.slow['Das Haus ist alt.']);
+    expect(keptManifest.legacyClips.de.normal.Haus).toBe(publishedManifest.clips.de.normal.Haus);
+    expect(keptManifest.legacyClips.de.slow['Das Haus ist alt.']).toBe(publishedManifest.clips.de.slow['Das Haus ist alt.']);
 
     const restarted = makeApp(db, audioDir);
     const resumed = await login(restarted);
@@ -521,6 +553,149 @@ describe('spelling publication and serving', () => {
     const resumed = await login(restarted);
     const state = (await resumed.get(`/api/spelling/runs/${started.body.state.run.id}`)).body;
     expect((await resumed.get(state.current.word.audio)).status).toBe(200);
+  });
+
+  it('keeps an open run\'s legacy clips when an import commits between the preservation reads', async () => {
+    const dataDir = path.join(tmpRoot, 'snapshot-race-data');
+    const audioDir = path.join(tmpRoot, 'snapshot-race-audio');
+    const writer = openDb(dataDir);
+    const prep = openDb(path.join(tmpRoot, 'snapshot-race-prep'));
+    const tools = fakeTools();
+    try {
+      runMigrations(writer);
+      seedUsers(writer);
+      const old = await importBank(BANK_A, { db: writer, audioDir, tools });
+      const oldManifest = rootBank(audioDir, old.result.revision);
+      fs.rmSync(path.join(audioDir, 'spelling'), { recursive: true, force: true });
+      const legacyFiles = ['Haus', 'Das Haus ist alt.'].flatMap((text) =>
+        [oldManifest.clips.de.normal[text], oldManifest.clips.de.slow[text]]);
+
+      // The next bank is prepared in its own database and installs its immutable store; the live database still points
+      // at the old, store-less bank until the callback below commits it.
+      runMigrations(prep);
+      seedUsers(prep);
+      await importBank(BANK_A, { db: prep, audioDir: path.join(tmpRoot, 'snapshot-race-prep-audio'), tools });
+      const nextBank = bank(['de-AT', 'Berg', 'Der Berg ist hoch.', 'Nomen']);
+      const next = await importBank(nextBank, { db: prep, audioDir, tools });
+      expect(next.code).toBe(0);
+      expect(fs.existsSync(path.join(storeDir(audioDir, next.result.revision), 'manifest.json'))).toBe(true);
+
+      const cards = validateBank(nextBank, LOCALES).map(cardForRow);
+      const cardClips = clipsForCards(cards, VOICES);
+      const plan = planBank(cards, readLiveCards(writer));
+      plan.revision = bankRevision(plan.cards, cardClips);
+      plan.clips = cardClips;
+      expect(plan.revision).toBe(next.result.revision);
+
+      const reader = openDbReadOnly(dataDir);
+      let interleaved = false;
+      const racing = afterFirstRead(reader, /FROM spelling_runs\b/, () => {
+        // A child opens a round on the old bank while the first (open-run) read still holds its snapshot...
+        startRun(writer, writer.prepare("SELECT id FROM users WHERE username = 'kid1'").pluck().get());
+        // ...and an import commits the new bank and its already-installed store before the next preservation read.
+        expect(applyBankPlan(writer, plan)).toBe(next.result.revision);
+        interleaved = true;
+      });
+      try {
+        const before = loadAudio({ audioDir, contentDir: CONTENT_DIR, content: { packs: new Map() }, logger: pino({ level: 'silent' }) });
+        const preserveFiles = before.legacyAudioFiles(racing);
+        expect(interleaved).toBe(true);
+        expect(legacyFiles.every((file) => preserveFiles.has(file))).toBe(true);
+
+        // The ordinary course render and its prune run after the interleaving: the old round's clips must survive.
+        const courseClips = clipsForPacks([{
+          target: 'de', units: [{ vocabulary: [{ id: 'v-1', target: 'Hallo' }], sentences: [], lessons: [], texts: [] }],
+        }], VOICES);
+        await runRender({ clips: courseClips, voices: VOICES, audioDir, synthesizer: tools.synthesizer,
+          encode: tools.encode, modelPath: tools.modelPath, preserveFiles });
+        for (const file of legacyFiles) expect(fs.existsSync(path.join(audioDir, file))).toBe(true);
+
+        const restarted = makeApp(writer, audioDir);
+        const kid = await login(restarted);
+        const runId = writer.prepare('SELECT id FROM spelling_runs WHERE finished_at IS NULL ORDER BY id DESC LIMIT 1').pluck().get();
+        const state = (await kid.get(`/api/spelling/runs/${runId}`)).body;
+        expect(state.current).not.toBeNull();
+        expect((await kid.get(state.current.word.audio)).status).toBe(200);
+        expect((await kid.get(state.current.word.audioSlow)).status).toBe(200);
+      } finally {
+        reader.close();
+      }
+    } finally {
+      writer.close();
+      prep.close();
+    }
+  });
+
+  it('keeps a same-word legacy take for spelling without letting it win the course key', async () => {
+    const audioDir = path.join(tmpRoot, 'same-word-voice');
+    const contentDir = path.join(tmpRoot, 'same-word-voice-content');
+    fs.mkdirSync(contentDir, { recursive: true });
+    fs.writeFileSync(path.join(contentDir, 'voices.json'), JSON.stringify(VOICES));
+    const pack = {
+      id: 'de-same-word', target: 'de',
+      units: [{ vocabulary: [{ id: 'v-1', target: 'Haus' }], sentences: [], lessons: [], texts: [] }],
+    };
+    const courseClips = clipsForPacks([pack], VOICES);
+    const expectedNormal = courseClips.find((c) => c.text === 'Haus' && c.speed === 'normal');
+    const expectedSlow = courseClips.find((c) => c.text === 'Haus' && c.speed === 'slow');
+    const oldNormal = 'de/aaaaaaaaaaaaaaaa.mp3';
+    const oldSlow = 'de/bbbbbbbbbbbbbbbb.mp3';
+    fs.mkdirSync(path.join(audioDir, 'de'), { recursive: true });
+    fs.writeFileSync(path.join(audioDir, oldNormal), 'old normal take');
+    fs.writeFileSync(path.join(audioDir, oldSlow), 'old slow take');
+    const previous = buildManifest([
+      { file: oldNormal, track: 'de', speed: 'normal', text: 'Haus' },
+      { file: oldSlow, track: 'de', speed: 'slow', text: 'Haus' },
+    ], VOICES, { [oldNormal]: { bytes: 15 }, [oldSlow]: { bytes: 13 } });
+    fs.writeFileSync(path.join(audioDir, 'manifest.json'), JSON.stringify(previous));
+
+    const tools = fakeTools();
+    await runRender({ clips: courseClips, voices: VOICES, audioDir, synthesizer: tools.synthesizer,
+      encode: tools.encode, modelPath: tools.modelPath, preserveFiles: new Set([oldNormal, oldSlow]) });
+    const kept = JSON.parse(fs.readFileSync(path.join(audioDir, 'manifest.json'), 'utf8'));
+    expect(kept.clips.de.normal.Haus).toBe(expectedNormal.file);
+    expect(kept.clips.de.slow.Haus).toBe(expectedSlow.file);
+    expect(kept.legacyClips.de.normal.Haus).toBe(oldNormal);
+    expect(kept.legacyClips.de.slow.Haus).toBe(oldSlow);
+
+    const audio = loadAudio({
+      audioDir, contentDir, content: { packs: new Map([[pack.id, { pack, target: 'de' }]]) }, logger: pino({ level: 'silent' }),
+    });
+    expect(audio.url('de', 'normal', 'Haus')).toBe(`/audio/${expectedNormal.file}`);
+    expect(audio.url('de', 'slow', 'Haus')).toBe(`/audio/${expectedSlow.file}`);
+    expect(audio.missing).toBe(0);
+    const legacyRevision = `sha1:${'d'.repeat(40)}`;
+    expect(audio.spellingBoth(legacyRevision, 'de', 'Haus')).toEqual({ audio: `/audio/${oldNormal}`, audioSlow: `/audio/${oldSlow}` });
+  });
+
+  it('reports a course clip that resolves to another take as missing', () => {
+    const audioDir = path.join(tmpRoot, 'stale-take');
+    const contentDir = path.join(tmpRoot, 'stale-take-content');
+    fs.mkdirSync(contentDir, { recursive: true });
+    fs.writeFileSync(path.join(contentDir, 'voices.json'), JSON.stringify(VOICES));
+    const pack = {
+      id: 'de-stale-take', target: 'de',
+      units: [{ vocabulary: [{ id: 'v-1', target: 'Haus' }], sentences: [], lessons: [], texts: [] }],
+    };
+    const courseClips = clipsForPacks([pack], VOICES);
+    const expectedNormal = courseClips.find((c) => c.text === 'Haus' && c.speed === 'normal');
+    const expectedSlow = courseClips.find((c) => c.text === 'Haus' && c.speed === 'slow');
+    const stale = 'de/cccccccccccccccc.mp3';
+    const clips = { de: { normal: {}, slow: {} } };
+    for (const c of courseClips) clips[c.track][c.speed][c.text] = c.file;
+    clips.de.normal.Haus = stale;
+    fs.mkdirSync(path.join(audioDir, 'de'), { recursive: true });
+    for (const file of [...courseClips.map((c) => c.file), stale]) fs.writeFileSync(path.join(audioDir, file), 'take');
+    fs.writeFileSync(path.join(audioDir, 'manifest.json'), JSON.stringify({
+      clips,
+      files: Object.fromEntries([...courseClips.map((c) => [c.file, null]), [stale, null]]),
+    }));
+    const audio = loadAudio({
+      audioDir, contentDir, content: { packs: new Map([[pack.id, { pack, target: 'de' }]]) }, logger: pino({ level: 'silent' }),
+    });
+    expect(audio.url('de', 'normal', 'Haus')).toBe(`/audio/${stale}`);
+    expect(audio.url('de', 'slow', 'Haus')).toBe(`/audio/${expectedSlow.file}`);
+    expect(audio.missing).toBe(1);
   });
 
   it('preserves a pre-025 legacy round (no pinned_cards column) across a course render', async () => {

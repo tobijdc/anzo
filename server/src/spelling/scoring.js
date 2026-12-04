@@ -8,7 +8,7 @@ import { amsterdamDate, SPELLING_DAILY_CAP, XP_SPELLING_DUE } from '../lib/gamif
  * spans midnight therefore spends each day's own remaining allowance. Must run inside the completion transaction.
  */
 export function settleRunAwards(db, run) {
-  const eligible = db.prepare(`SELECT id, card_id, submitted_at FROM spelling_attempts
+  const eligible = db.prepare(`SELECT id, card_id, submitted_at, goal_at_answer FROM spelling_attempts
                                WHERE run_id = ? AND user_id = ? AND first_attempt = 1 AND correct = 1
                                  AND eligible = 1 AND awarded_day IS NULL
                                ORDER BY id`).all(run.id, run.userId);
@@ -25,7 +25,9 @@ export function settleRunAwards(db, run) {
     if (rank >= SPELLING_DAILY_CAP) continue; // that day is full; a later day of this run still has its own slots
     if (award.run(day, rank + 1, attempt.id).changes !== 1) continue;
     ranks.set(day, rank + 1);
-    awards.push({ attemptId: attempt.id, cardId: attempt.card_id, day, points: XP_SPELLING_DUE });
+    awards.push({
+      attemptId: attempt.id, cardId: attempt.card_id, day, points: XP_SPELLING_DUE, goal: attempt.goal_at_answer,
+    });
   }
   return awards;
 }

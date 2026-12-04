@@ -873,6 +873,15 @@ describe('spelling publication and serving', () => {
     const missingDry = await importBank(BANK_A, { db, audioDir, contentDir, tools, dryRun: true });
     expect(missingDry.code).toBe(1);
     expect(missingDry.error.name).toBe('SpellingRenderError');
+    expect(missingDry.error.failures).toEqual([expect.objectContaining({ file: pinFile, error: 'pinned clip is missing' })]);
+    expect(fs.existsSync(path.join(audioDir, 'spelling'))).toBe(false);
+
+    const missingLive = await importBank(BANK_A, { db, audioDir, contentDir, tools });
+    expect(missingLive.code).toBe(1);
+    expect(missingLive.error.name).toBe('SpellingRenderError');
+    expect(missingLive.error.failures).toEqual([
+      expect.objectContaining({ file: pinFile, error: 'pinned clip is missing (restore it from a backup, or remove its pin)' }),
+    ]);
     expect(fs.existsSync(path.join(audioDir, 'spelling'))).toBe(false);
 
     fs.mkdirSync(path.join(audioDir, 'de'), { recursive: true });
@@ -1141,6 +1150,50 @@ describe('spelling publication and serving', () => {
       expect(JSON.parse(fs.readFileSync(manifestFile, 'utf8')).clips.de.slow.Haus).toBe(slowHaus);
       expect(fs.readdirSync(storeDir(audioDir, revision)).filter((f) => f.endsWith('.tmp'))).toEqual([]);
     });
+  });
+
+  it('stages a pinned take from the previously committed store when a course prune removed the root copy', async () => {
+    const { db, audioDir, tools } = setup('pins-previous-store');
+    const contentDir = path.join(tmpRoot, 'pins-previous-store-content');
+    fs.mkdirSync(contentDir, { recursive: true });
+    const pinFile = 'de/bbbbbbbbbbbbbbbb.mp3';
+    fs.writeFileSync(path.join(contentDir, 'audio-overrides.json'), JSON.stringify({
+      pins: { de: { Haus: { normal: { file: pinFile, why: 'listeners preferred it' } } } },
+    }));
+    fs.mkdirSync(path.join(audioDir, 'de'), { recursive: true });
+    fs.writeFileSync(path.join(audioDir, pinFile), 'pinned take');
+    // The course root manifest declares the pin's size: an import only stages a pin whose bytes it can verify.
+    fs.writeFileSync(path.join(audioDir, 'manifest.json'), JSON.stringify({
+      files: { [pinFile]: { bytes: Buffer.byteLength('pinned take') } },
+    }));
+
+    const first = await importBank(BANK_A, { db, audioDir, contentDir, tools });
+    expect(first.code).toBe(0);
+    const previous = first.result.revision;
+    expect(fs.readFileSync(path.join(storeDir(audioDir, previous), pinFile), 'utf8')).toBe('pinned take');
+
+    // A course prune drops the root copy and its manifest entry; the committed revision's immutable store still holds the
+    // exact bytes, so the next import must find the pin there and nowhere else.
+    fs.rmSync(path.join(audioDir, 'de'), { recursive: true, force: true });
+    fs.writeFileSync(path.join(audioDir, 'manifest.json'), JSON.stringify({ clips: {}, files: {} }));
+    const extended = bank(
+      ['de-AT', 'Haus', 'Das Haus ist alt.', 'Nomen'],
+      ['de-AT', 'Schule', 'Die Schule ist groß.', 'Nomen'],
+      ['de-AT', 'Berg', 'Der Berg ist hoch.', 'Nomen'],
+    );
+
+    const planned = await importBank(extended, { db, audioDir, contentDir, tools, dryRun: true });
+    expect(planned.code).toBe(0);
+    expect(planned.result.revision).not.toBe(previous);
+    expect(planned.result.clipsToRender.some((clip) => clip.file === pinFile)).toBe(false);
+    expect(fs.existsSync(path.join(storeDir(audioDir, planned.result.revision), 'manifest.json'))).toBe(false);
+
+    const published = await importBank(extended, { db, audioDir, contentDir, tools });
+    expect(published.code).toBe(0);
+    expect(published.result.revision).toBe(planned.result.revision);
+    // The pinned take is copied byte for byte, never rendered afresh (the fake renderer would write "wav:…").
+    expect(fs.readFileSync(path.join(storeDir(audioDir, published.result.revision), pinFile), 'utf8')).toBe('pinned take');
+    expect(JSON.parse(storeManifestBytes(audioDir, published.result.revision)).clips.de.normal.Haus).toBe(pinFile);
   });
 
 });

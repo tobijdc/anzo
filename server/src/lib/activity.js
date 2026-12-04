@@ -136,13 +136,25 @@ export function recordSpellingDay(db, user, now = new Date()) {
 
 /**
  * At settlement, record goal attainment of every Amsterdam day on which an award was earned, independently of the day
- * the round is completed: a Sunday answer settled after midnight still reaches Sunday's goal. Returns the days this
- * write reached for the first time.
+ * the round is completed: a Sunday answer settled after midnight still reaches Sunday's goal, judged by the target that
+ * was in force when its answers were given. The completion day itself is judged by the target now in force, so lowering
+ * the goal that day still counts. A target chosen after an answer day is over never retroactively decides that day; an
+ * answer from before this snapshot existed (or a caller without one) falls back to the current target. Returns the days
+ * this write reached for the first time.
  */
-export function recordSpellingAwardDays(db, user, days, now = new Date()) {
-  const goal = effectiveDailyGoal(user.daily_goal);
+export function recordSpellingAwardDays(db, user, awards, now = new Date()) {
+  const current = effectiveDailyGoal(user.daily_goal);
+  const today = amsterdamDate(now);
+  // One target per answer day: the last snapshot stored with an awarded answer of that day (a goal changed mid-day is
+  // judged by the target its later answers saw). A snapshot-less award keeps the later known value of its day.
+  const targets = new Map();
+  for (const award of awards) {
+    const prior = targets.get(award.day) ?? null;
+    targets.set(award.day, award.goal ?? prior);
+  }
   const reached = [];
-  for (const day of new Set(days)) {
+  for (const [day, snapshot] of targets) {
+    const goal = day < today ? snapshot ?? current : current;
     const courseXp = courseXpOnDay(db, user.id, day);
     const xp = dayXpWithRecord(db, user.id, day, courseXp + spellingXpOnDay(db, user.id, day));
     if (writeGoalDay(db, { userId: user.id, day, goal, xp, courseReached: courseXp >= goal, now })) reached.push(day);

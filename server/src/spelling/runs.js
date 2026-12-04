@@ -1,7 +1,7 @@
 // Spelling runs on the database: selecting and pinning a round, resuming it, submitting attempts and
 // finishing it. Selection and replay are pure in queue.js; the schedule is in progress.js.
 import { createHash } from 'node:crypto';
-import { amsterdamDate } from '../lib/gamification.js';
+import { amsterdamDate, effectiveDailyGoal } from '../lib/gamification.js';
 import { recordSpellingAwardDays, recordSpellingDay } from '../lib/activity.js';
 import { gradeSpelling } from './grading.js';
 import { selectRound, roundQueue } from './queue.js';
@@ -197,6 +197,14 @@ function attemptResult(run, attempt, occurrence, replayed) {
   };
 }
 
+/** The daily goal in force right now, read from the user row when the caller carries only an id. */
+function currentDailyGoal(db, user) {
+  const stored = typeof user === 'object' && user !== null && user.daily_goal !== undefined
+    ? user.daily_goal
+    : db.prepare('SELECT daily_goal FROM users WHERE id = ?').pluck().get(userIdOf(user));
+  return effectiveDailyGoal(stored);
+}
+
 function expectedWord(db, run, cardId) {
   if (run.pinnedCards !== null) {
     const exists = db.prepare('SELECT 1 FROM spelling_cards WHERE card_id = ? LIMIT 1').get(cardId);
@@ -239,12 +247,14 @@ export function submitAttempt(db, user, { runId, promptId, answer, now = new Dat
     let info;
     try {
       // The retry is answered once whether or not it repeats the first answer, and repeats its schedule unchanged.
+      // The first attempt also snapshots the daily goal in force now: settlement after midnight judges its answer day by
+      // this target, not by one chosen later. A retry is never awarded, so it stores none.
       info = db.prepare(`INSERT INTO spelling_attempts
                          (run_id, user_id, card_id, first_attempt, submitted_text, correct, submitted_at,
-                          schedule_strength, schedule_due_day)
-                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+                          schedule_strength, schedule_due_day, goal_at_answer)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(run.id, run.userId, prompt.cardId, first ? 0 : 1, graded.answer, graded.correct ? 1 : 0, now.toISOString(),
-          first?.schedule_strength ?? null, first?.schedule_due_day ?? null);
+          first?.schedule_strength ?? null, first?.schedule_due_day ?? null, first ? null : currentDailyGoal(db, user));
     } catch (error) {
       // The partial unique index owns the one-first-attempt rule: a racing replay answers with that stored row.
       if (!/UNIQUE/.test(error.message)) throw error;
@@ -284,7 +294,7 @@ export function finishRun(db, user, runId, outcome, { now = new Date() } = {}) {
     if (info.changes === 0) return completionResult(db, getRun(db, user, runId));
     if (outcome === 'completed') {
       const awards = settleRunAwards(db, run);
-      recordSpellingAwardDays(db, userOf(user), awards.map((award) => award.day), now);
+      recordSpellingAwardDays(db, userOf(user), awards, now);
       recordSpellingDay(db, userOf(user), now);
     }
     return completionResult(db, getRun(db, user, runId));

@@ -204,6 +204,10 @@ noise (`noise_scale` 0.667, `noise_w` 0.8 — a lower 0.333 / 0.333 sounded clea
 - **Pins** — `content/audio-overrides.json` → `pins[track][text][speed] = { file, why }`: a clip listeners preferred to a new
   rendering keeps its file — no lexicon, no carrier, never rendered again (not even by `--force`; a missing pinned file fails
   the render). The clip list takes the file name from the pin. A pinned clip that the check flags counts as explained.
+  A spelling import stages a pin from the course root, the store it is writing, or the store of the previously committed
+  revision (a course prune can remove the root copy while the chosen take survives in the old immutable store); the dry run
+  and the real copy use the same lookup, and a bank is refused only when the pinned file exists nowhere. The copied bytes
+  are the pinned take, never a fresh rendering.
 
 ## Seeded noise, the intrusive r, `end: cut`, record again
 

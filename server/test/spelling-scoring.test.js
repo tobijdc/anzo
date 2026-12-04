@@ -59,13 +59,19 @@ function submitPrompt(db, userId, runId, text, now = NOW) {
 }
 
 function answerRun(db, userId, run, now = NOW) {
+  answerWithoutCompleting(db, userId, run, now);
+  return completeRun(db, userId, run.id, { now });
+}
+
+/** Answer the prompt the round is waiting for until the queue is empty, without finishing it. */
+function answerWithoutCompleting(db, userId, run, now = NOW) {
   const words = new Map(run.cards.map((card) => [card.cardId, card.word]));
   for (;;) {
     const state = roundState(db, userId, run.id);
     if (!state.current) break;
     submitAttempt(db, userId, { runId: run.id, promptId: state.promptId, answer: words.get(state.current), now });
   }
-  return completeRun(db, userId, run.id, { now });
+  return run;
 }
 
 describe('spelling scoring', () => {
@@ -244,6 +250,49 @@ describe('spelling scoring', () => {
       { day: '2026-09-27', xp: 20, reached: true },
       { day: '2026-09-28', xp: 0, reached: false },
     ]);
+  });
+
+  it('judges a late-settled answer day by the target in force for that day, not the target chosen before settlement', () => {
+    const { db, kid1 } = setup();
+    const sundayLate = new Date('2026-09-27T21:50:00Z'); // 23:50 CEST, Sunday 27 September, target 20
+    const mondayAfterMidnight = new Date('2026-09-27T22:10:00Z'); // 00:10 CEST, Monday 28 September
+    for (const word of ['Eins', 'Zwei', 'Drei', 'Vier']) addDueCard(db, kid1, word, { dueDay: '2026-09-27' });
+    const run = startRun(db, userOf(db, kid1), { now: sundayLate });
+    for (const card of run.cards) {
+      submitAttempt(db, userOf(db, kid1), {
+        runId: run.id, promptId: roundState(db, userOf(db, kid1), run.id).promptId, answer: card.word, now: sundayLate,
+      });
+    }
+    // The parent raises the goal overnight, before the round settles: Sunday's 20 points still reach Sunday's 20.
+    db.prepare('UPDATE users SET daily_goal = 100 WHERE id = ?').run(kid1);
+    const monday = userOf(db, kid1);
+    const result = completeRun(db, monday, run.id, { now: mondayAfterMidnight });
+
+    expect(result).toMatchObject({ points: 20, practiceDay: '2026-09-28' });
+    expect(db.prepare('SELECT day, goal, xp, spelling_only, reached_at FROM daily_goal_days WHERE user_id = ?').all(kid1))
+      .toEqual([{
+        day: '2026-09-27', goal: 20, xp: 20, spelling_only: 1, reached_at: mondayAfterMidnight.toISOString(),
+      }]);
+    expect(goalWeek(db, monday, mondayAfterMidnight).slice(-2)).toEqual([
+      { day: '2026-09-27', xp: 20, reached: true },
+      { day: '2026-09-28', xp: 0, reached: false },
+    ]);
+  });
+
+  it('judges the completion day by the target lowered after its answers, as it always has', () => {
+    const { db, kid1 } = setup();
+    db.prepare('UPDATE users SET daily_goal = 100 WHERE id = ?').run(kid1);
+    for (const word of ['Eins', 'Zwei', 'Drei', 'Vier']) addDueCard(db, kid1, word, { dueDay: TODAY });
+    // The answers are given under the 100-point target, then the goal is lowered before the round is finished that day.
+    const run = answerWithoutCompleting(db, userOf(db, kid1), startRun(db, userOf(db, kid1), { now: NOW }), NOW);
+    db.prepare('UPDATE users SET daily_goal = 20 WHERE id = ?').run(kid1);
+    const relaxed = userOf(db, kid1);
+    const result = completeRun(db, relaxed, run.id, { now: NOW });
+
+    expect(result).toMatchObject({ points: 20, practiceDay: TODAY });
+    expect(db.prepare('SELECT day, goal, xp, spelling_only FROM daily_goal_days WHERE user_id = ?').all(kid1))
+      .toEqual([{ day: TODAY, goal: 20, xp: 20, spelling_only: 1 }]);
+    expect(goalWeek(db, relaxed, NOW).at(-1)).toEqual({ day: TODAY, xp: 20, reached: true });
   });
 
   it('a lowered target turns an old unreached row into the day\u2019s first reach, keeping its course qualification', () => {

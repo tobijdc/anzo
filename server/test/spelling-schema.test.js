@@ -1,4 +1,4 @@
-// Migrations 023, 025 and 026: the spelling mode's own tables, card revisions, per-user progress, runs, idempotent first attempts and scoring.
+// Migrations 023, 025, 026 and 027: the spelling mode's own tables, card revisions, per-user progress, runs, idempotent first attempts, scoring and the answer-day goal snapshot.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -59,7 +59,7 @@ describe('migration 023: spelling tables', () => {
     ]);
     expect(columnNames(db, 'spelling_attempts')).toEqual([
       'id', 'run_id', 'user_id', 'card_id', 'first_attempt', 'submitted_text', 'correct', 'submitted_at',
-      'schedule_strength', 'schedule_due_day', 'eligible', 'awarded_day', 'award_rank',
+      'schedule_strength', 'schedule_due_day', 'eligible', 'awarded_day', 'award_rank', 'goal_at_answer',
     ]);
 
     expect(indexList(db, 'spelling_cards')).toMatchObject({
@@ -183,9 +183,9 @@ describe('migration 023: spelling tables', () => {
       insertAttempt(db, runId, kid1, cardId, { first: true });
       db.prepare("INSERT INTO daily_goal_days (user_id, day, goal, xp, reached_at) VALUES (?, '2026-09-01', 20, 30, 'x')").run(kid1);
 
-      expect(runMigrations(db)).toEqual(['026_spelling_scoring.sql']);
-      expect(db.prepare('SELECT eligible, awarded_day, award_rank FROM spelling_attempts').get())
-        .toEqual({ eligible: 0, awarded_day: null, award_rank: null });
+      expect(runMigrations(db)).toEqual(['026_spelling_scoring.sql', '027_spelling_goal_snapshot.sql']);
+      expect(db.prepare('SELECT eligible, awarded_day, award_rank, goal_at_answer FROM spelling_attempts').get())
+        .toEqual({ eligible: 0, awarded_day: null, award_rank: null, goal_at_answer: null });
       expect(db.prepare('SELECT spelling_only FROM daily_goal_days').pluck().get()).toBe(0);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });

@@ -33,14 +33,25 @@ export function filesOnDisk(audioDir) {
 }
 
 /**
- * What needs doing. A clip is reused when its file exists (names are content hashes). `pinSource` is another directory a
- * pinned take may live in (a spelling import stages a pin from the course root into its empty revision store); it only
- * answers whether the pin exists, it never counts as a file of the render target.
+ * The first directory that actually holds a pinned clip's file, or null. `pinSources` are authoring sources outside the
+ * render target, in lookup order; a spelling import checks the course root, the store being written and the store of the
+ * previously committed revision, where a take chosen by ear survives a course prune. The dry run and the real staged
+ * copy use this one resolver, so they agree on whether a pin exists.
  */
-export function planRender(clips, audioDir, { force = false, pinSource = null } = {}) {
+export function pinnedFileSource(file, pinSources = []) {
+  for (const dir of pinSources) if (dir && fs.existsSync(path.join(dir, file))) return dir;
+  return null;
+}
+
+/**
+ * What needs doing. A clip is reused when its file exists (names are content hashes). `pinSources` are other directories a
+ * pinned take may live in (a spelling import stages a pin from the course root or an earlier revision store into its
+ * empty revision store); they only answer whether the pin exists, they never count as files of the render target.
+ */
+export function planRender(clips, audioDir, { force = false, pinSources = [] } = {}) {
   const wanted = new Set(clips.map((c) => c.file));
   const onDisk = new Set(filesOnDisk(audioDir));
-  const pinnedPresent = (c) => onDisk.has(c.file) || (pinSource !== null && fs.existsSync(path.join(pinSource, c.file)));
+  const pinnedPresent = (c) => onDisk.has(c.file) || pinnedFileSource(c.file, pinSources) !== null;
   // a pinned clip is never rendered (not even with --force): it is the file chosen by ear; a missing one is a failure
   const render = clips.filter((c) => !c.pinned && (force || !onDisk.has(c.file)));
   const reuse = clips.filter((c) => onDisk.has(c.file) && (c.pinned || !force));

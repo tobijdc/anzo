@@ -180,6 +180,14 @@ function pinnedSource(clip, sourceDirs) {
   ));
 }
 
+/**
+ * Include the previously committed revision as an authoring source: course pruning may remove its root copy while
+ * the immutable store still has the pinned take. Use the same ordered sources for planning and staging.
+ */
+function pinSourcesFor(audioDir, store, currentRevision) {
+  return [audioDir, store, currentRevision ? spellingStoreDir(audioDir, currentRevision) : null].filter(Boolean);
+}
+
 function stagePinnedClips(clips, sourceDirs, targetDir) {
   const pins = clips.filter((clip) => clip.pinned).map((clip) => ({ clip, source: pinnedSource(clip, sourceDirs) }));
   const missing = pins.filter(({ source }) => !source).map(({ clip }) => clip);
@@ -311,6 +319,7 @@ export async function publishSpellingBank({
   plan.clips = lookups;
   plan.currentRevision = readBankRevision(db);
   const store = spellingStoreDir(audioDir, plan.revision);
+  const pinSources = pinSourcesFor(audioDir, store, plan.currentRevision);
   const alreadyInstalled = storeInstalled(store) && storeCovers(store, lookups);
   const summary = {
     total: plan.cards.length,
@@ -324,11 +333,12 @@ export async function publishSpellingBank({
   };
 
   if (dryRun) {
-    // The same pin check the render will do: a pin may live in the course root (or an existing store), never in the stage.
-    const planned = planClips(cardClips, store, { pinSource: audioDir });
+    // The same pin check the render will do: a pin may live in the course root or an existing revision store, never in
+    // the stage.
+    const planned = planClips(cardClips, store, { pinSources });
     if (planned.lostPins.length) throw new SpellingRenderError(planned.lostPins.map((c) => ({ ...c, error: 'pinned clip is missing' })));
     // Reject pins whose owning manifest does not verify the source file's complete size.
-    const unplayablePins = cardClips.filter((c) => c.pinned && !pinnedSource(c, [audioDir, store]));
+    const unplayablePins = cardClips.filter((c) => c.pinned && !pinnedSource(c, pinSources));
     if (unplayablePins.length) throw new SpellingRenderError(unplayablePins.map((c) => ({ ...c, error: 'pinned clip is missing' })));
     // Fail closed on the mapping too, before rendering: the planned store manifest must carry every required lookup.
     const unresolved = unresolvedInManifest(buildManifest(cardClips, voices, {}), lookups);
@@ -353,7 +363,7 @@ export async function publishSpellingBank({
   try {
     if (!alreadyInstalled) {
       const stagedStore = path.join(stageRoot, 'store');
-      const lostPins = stagePinnedClips(cardClips, [audioDir, store], stagedStore);
+      const lostPins = stagePinnedClips(cardClips, pinSources, stagedStore);
       if (lostPins.length) throw new SpellingRenderError(lostPins.map((c) => ({ ...c, error: 'pinned clip is missing (restore it from a backup, or remove its pin)' })));
       log(`rendering ${cardClips.length} clip(s) for bank revision ${plan.revision}`);
       rendered = await render({ clips: cardClips, voices, audioDir: stagedStore, synthesizer, encode, modelPath, log });

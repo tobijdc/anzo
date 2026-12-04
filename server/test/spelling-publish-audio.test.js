@@ -980,6 +980,51 @@ describe('spelling publication and serving', () => {
       expect((await kid.get(after.current.word.audioSlow)).status).toBe(200);
     });
 
+    it('repairs non-empty truncated and unverifiable files using recorded byte sizes', async () => {
+      const { db, audioDir } = setup('truncated-and-unverifiable');
+      const first = await importBank(BANK_A, { db, audioDir });
+      const revision = first.result.revision;
+      const dir = storeDir(audioDir, revision);
+      const manifestFile = path.join(dir, 'manifest.json');
+      const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+      const truncated = manifest.clips.de.normal.Haus;
+      const truncatedPath = path.join(dir, truncated);
+      const original = fs.readFileSync(truncatedPath);
+      fs.truncateSync(truncatedPath, Math.max(1, original.length - 1));
+      const audio = loadAudio({ audioDir, contentDir: CONTENT_DIR, content: { packs: new Map() }, logger: pino({ level: 'silent' }) });
+      expect(audio.spellingBoth(revision, 'de', 'Haus').audio).toBeNull();
+      await importBank(BANK_A, { db, audioDir });
+      expect(fs.readFileSync(truncatedPath)).toEqual(original);
+
+      const repairedManifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+      const unverified = repairedManifest.clips.de.normal.Schule;
+      delete repairedManifest.files[unverified].bytes;
+      fs.writeFileSync(manifestFile, JSON.stringify(repairedManifest));
+      const unverifiedPath = path.join(dir, unverified);
+      const expected = fs.readFileSync(unverifiedPath);
+      fs.truncateSync(unverifiedPath, Math.max(1, expected.length - 1));
+      await importBank(BANK_A, { db, audioDir });
+      expect(fs.readFileSync(unverifiedPath)).toEqual(expected);
+      expect(JSON.parse(fs.readFileSync(manifestFile, 'utf8')).files[unverified].bytes).toBe(expected.length);
+    });
+
+    it('refreshes a cached serving manifest after an installed-store repair', async () => {
+      const { db, audioDir } = setup('cached-store-manifest-repair');
+      const first = await importBank(BANK_A, { db, audioDir });
+      const revision = first.result.revision;
+      const manifestFile = path.join(storeDir(audioDir, revision), 'manifest.json');
+      const damaged = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+      delete damaged.clips.de.slow.Haus;
+      fs.writeFileSync(manifestFile, JSON.stringify(damaged));
+      const audio = loadAudio({ audioDir, contentDir: CONTENT_DIR, content: { packs: new Map() }, logger: pino({ level: 'silent' }) });
+      expect(audio.spellingBoth(revision, 'de', 'Haus')).toEqual({ audio: expect.any(String), audioSlow: null });
+
+      await importBank(BANK_A, { db, audioDir });
+      const resolved = audio.spellingBoth(revision, 'de', 'Haus');
+      expect(resolved.audio).toBe(`/audio/spelling/${revision}/${damaged.clips.de.normal.Haus}`);
+      expect(resolved.audioSlow).toBe(`/audio/spelling/${revision}/${damaged.clips.de.normal.Haus}`);
+    });
+
     it('an interrupted repair copy leaves no truncated clip, and a retry repairs it', async () => {
       const { db, audioDir } = setup('interrupted-repair');
       const first = await importBank(BANK_A, { db, audioDir });

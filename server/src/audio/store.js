@@ -39,10 +39,10 @@ export const readStoreManifest = (dir) => {
  * A clip is playable only when it is a regular file with bytes. An interrupted copy or repair leaves the name behind
  * with zero (or partial) bytes; the next import must repair it instead of trusting the name.
  */
-export const isPlayableClip = (file) => {
+export const isPlayableClip = (file, expectedBytes) => {
   try {
     const stat = fs.statSync(file);
-    return stat.isFile() && stat.size > 0;
+    return stat.isFile() && Number.isSafeInteger(expectedBytes) && expectedBytes > 0 && stat.size === expectedBytes;
   } catch {
     return false;
   }
@@ -65,5 +65,5 @@ export const manifestClip = (manifest, track, speed, text) => {
  */
 export const resolveStoreClip = (dir, manifest, track, speed, text) => {
   const file = manifestClip(manifest, track, speed, text);
-  return file && isPlayableClip(path.join(dir, file)) ? file : null;
+  return file && isPlayableClip(path.join(dir, file), manifest?.files?.[file]?.bytes) ? file : null;
 };

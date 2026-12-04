@@ -175,13 +175,17 @@ const unresolvedInStore = (dir, lookups) => {
 const unresolvedInManifest = (manifest, lookups) => lookups.filter((c) => manifestClip(manifest, c.track, c.speed, c.text) !== c.file);
 
 /** Copy the pinned takes a render will reuse from their authoring source into the empty stage (never render them again). */
+const hasBytes = (file) => {
+  try { const stat = fs.statSync(file); return stat.isFile() && stat.size > 0; } catch { return false; }
+};
+
 function stagePinnedClips(clips, sourceDirs, targetDir) {
   const missing = [];
   for (const clip of clips) {
     if (!clip.pinned) continue;
     const dest = path.join(targetDir, clip.file);
-    if (isPlayableClip(dest)) continue;
-    const source = sourceDirs.map((dir) => path.join(dir, clip.file)).find((file) => isPlayableClip(file));
+    if (hasBytes(dest)) continue;
+    const source = sourceDirs.map((dir) => path.join(dir, clip.file)).find(hasBytes);
     if (!source) {
       missing.push(clip);
       continue;
@@ -208,11 +212,12 @@ const filesUnder = (dir, base = dir) => {
  */
 function copyMissingFiles(from, to, hooks = {}) {
   const copyFile = hooks.copyFile ?? fs.copyFileSync;
+  const installedManifest = readStoreManifest(to);
   for (const relative of filesUnder(from)) {
     if (relative === 'manifest.json') continue;
     const source = path.join(from, relative);
     const dest = path.join(to, relative);
-    if (isPlayableClip(dest)) continue;
+    if (isPlayableClip(dest, installedManifest?.files?.[relative]?.bytes)) continue;
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     const temp = tempSibling(dest);
     copyFile(source, temp);
@@ -222,7 +227,7 @@ function copyMissingFiles(from, to, hooks = {}) {
   }
 }
 
-const mergedStoreManifest = (before, staged) => {
+const mergedStoreManifest = (before, staged, storeDir) => {
   const merged = { version: before?.version ?? staged?.version ?? 1, voices: { ...(before?.voices ?? {}), ...(staged?.voices ?? {}) }, clips: {}, files: {} };
   for (const source of [before, staged]) {
     for (const [track, speeds] of Object.entries(source?.clips ?? {})) {
@@ -234,6 +239,15 @@ const mergedStoreManifest = (before, staged) => {
       }
     }
     Object.assign(merged.files, source?.files ?? {});
+  }
+  const namedFiles = new Set(Object.keys(merged.files));
+  for (const speeds of Object.values(merged.clips)) {
+    for (const byText of Object.values(speeds)) for (const file of Object.values(byText)) namedFiles.add(file);
+  }
+  for (const file of namedFiles) {
+    try {
+      merged.files[file] = { ...(merged.files[file] && typeof merged.files[file] === 'object' ? merged.files[file] : {}), bytes: fs.statSync(path.join(storeDir, file)).size };
+    } catch { /* installation verification rejects missing named files */ }
   }
   return merged;
 };
@@ -257,7 +271,7 @@ function installStore(stagedStore, finalStore, hooks, lookups) {
   if (storeCovers(finalStore, lookups)) return false;
   copyMissingFiles(stagedStore, finalStore, hooks);
   const manifestFile = path.join(finalStore, 'manifest.json');
-  const merged = JSON.stringify(mergedStoreManifest(readStoreManifest(finalStore), readStoreManifest(stagedStore)));
+  const merged = JSON.stringify(mergedStoreManifest(readStoreManifest(finalStore), readStoreManifest(stagedStore), finalStore));
   const temp = tempSibling(manifestFile);
   fs.writeFileSync(temp, merged);
   hooks.beforeManifestRename?.({ file: manifestFile, temp });
@@ -318,7 +332,7 @@ export async function publishSpellingBank({
     const planned = planClips(cardClips, store, { pinSource: audioDir });
     if (planned.lostPins.length) throw new SpellingRenderError(planned.lostPins.map((c) => ({ ...c, error: 'pinned clip is missing' })));
     // A pin is reused only as a regular, non-empty file — the same rule the render's staging applies.
-    const unplayablePins = cardClips.filter((c) => c.pinned && ![audioDir, store].some((dir) => isPlayableClip(path.join(dir, c.file))));
+    const unplayablePins = cardClips.filter((c) => c.pinned && ![audioDir, store].some((dir) => hasBytes(path.join(dir, c.file))));
     if (unplayablePins.length) throw new SpellingRenderError(unplayablePins.map((c) => ({ ...c, error: 'pinned clip is missing' })));
     // Fail closed on the mapping too, before rendering: the planned store manifest must carry every required lookup.
     const unresolved = unresolvedInManifest(buildManifest(cardClips, voices, {}), lookups);

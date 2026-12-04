@@ -146,12 +146,17 @@ export function loadAudio({ audioDir, contentDir, content, logger }) {
     const key = spellingKeyOf(revision);
     if (!key) return null;
     const dir = path.join(audioDir, 'spelling', key);
-    if (spellingManifests.has(revision)) return { dir, manifest: spellingManifests.get(revision) };
+    const manifestPath = path.join(dir, 'manifest.json');
     try {
-      const storeManifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
-      spellingManifests.set(revision, storeManifest);
+      const stat = fs.statSync(manifestPath);
+      const stamp = `${stat.dev}:${stat.ino}:${stat.mtimeMs}:${stat.size}`;
+      const cached = spellingManifests.get(revision);
+      if (cached?.stamp === stamp) return { dir, manifest: cached.manifest };
+      const storeManifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+      spellingManifests.set(revision, { stamp, manifest: storeManifest });
       return { dir, manifest: storeManifest };
     } catch {
+      spellingManifests.delete(revision);
       return null;
     }
   };

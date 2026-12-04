@@ -6,15 +6,17 @@
 // and never rewrites an older one, so a round pinned to an old revision keeps every clip it was opened with. The course
 // renderer owns only the two-letter track directories at the audio root; it never sees or prunes this store.
 // Authoring time only (an operator command); nothing here runs in the server.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { clipsForCards, readAudioOverrides, readPronunciations } from '../../server/src/audio/clips.js';
+import { clipsForCards, readAudioOverrides, readPronunciations, spellingLookups } from '../../server/src/audio/clips.js';
+import { isPlayableClip, manifestClip, readStoreManifest, resolveStoreClip, spellingStoreDir, storeInstalled } from '../../server/src/audio/store.js';
 import { parseSpellingBank } from '../../server/src/spelling/bank.js';
 import { spellingCardId } from '../../server/src/spelling/cards.js';
 import { bankRevision, readBankRevision, BANK_REVISION_KEY } from '../../server/src/spelling/revision.js';
-import { planRender, runRender } from '../render-audio/render.js';
+import { buildManifest, planRender, runRender } from '../render-audio/render.js';
 
-export { bankRevision, readBankRevision, BANK_REVISION_KEY };
+export { bankRevision, readBankRevision, BANK_REVISION_KEY, spellingStoreDir };
 
 const LIVE_COLUMNS = 'card_id, locale, word, example_sentence, category';
 
@@ -35,6 +37,20 @@ export class SpellingRenderError extends Error {
     this.failures = failures;
   }
 }
+
+/** Audio that does not resolve for every required lookup: `unresolved` are { track, speed, text, file, word, kind }. */
+export class SpellingCoverageError extends Error {
+  constructor(unresolved) {
+    super(`audio for ${unresolved.length} required lookup(s) does not resolve in the bank's audio store; nothing was changed: ${unresolved.map(formatUnresolved).join(', ')}`);
+    this.name = 'SpellingCoverageError';
+    this.unresolved = unresolved;
+  }
+}
+
+/** One unresolved required lookup, naming the card's word, its example when that is the text, and the speed. */
+export const formatUnresolved = ({ word, kind, text, speed, track }) => (kind === 'example'
+  ? `${word} example "${text}" (${track}, ${speed})`
+  : `${word} (${track}, ${speed})`);
 
 /** One line for a validation error, with its source line number. */
 export const formatBankError = ({ line, field, reason }) => `line ${line}: ${field}: ${reason}`;
@@ -74,11 +90,6 @@ export function cardFromLiveRow(row) {
 export function readLiveCards(db) {
   return db.prepare(`SELECT ${LIVE_COLUMNS} FROM spelling_cards WHERE archived = 0 ORDER BY card_id`).all();
 }
-
-/** The immutable audio store of one published bank revision. */
-export const spellingStoreDir = (audioDir, revision) => path.join(audioDir, 'spelling', revision);
-
-const storeInstalled = (dir) => fs.existsSync(path.join(dir, 'manifest.json'));
 
 const sameCard = (a, b) => a.locale === b.locale && a.word === b.word
   && (a.example_sentence ?? '') === (b.example_sentence ?? '') && a.category === b.category;
@@ -141,22 +152,27 @@ export function applyBankPlan(db, plan, { now = () => new Date().toISOString(), 
   return tx.immediate();
 }
 
-/** A store's manifest, or null when it is absent or unreadable. */
-const readStoreManifest = (dir) => {
-  try {
-    return JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
-  } catch {
-    return null;
-  }
-};
+/** A unique temporary sibling of a file: the final name appears only once its bytes are complete. */
+const tempSibling = (file) => `${file}.${crypto.randomUUID()}.tmp`;
 
-/** Whether a store manifest names every clip this bank needs and every named file is on disk. */
-export const storeCovers = (dir, clips) => {
+/**
+ * Whether an installed store resolves every required lookup to its own playable clip, through the API's resolution
+ * (manifest text → file, then a regular non-empty file on disk). A zero-length clip counts as missing.
+ */
+export const storeCovers = (dir, lookups) => {
   const manifest = readStoreManifest(dir);
   if (!manifest) return false;
-  return clips.every((c) => manifest.clips?.[c.track]?.[c.speed]?.[c.text] === c.file
-    && fs.existsSync(path.join(dir, c.file)));
+  return lookups.every((c) => resolveStoreClip(dir, manifest, c.track, c.speed, c.text) === c.file);
 };
+
+/** The required lookups of `lookups` that the store at `dir` does not resolve to their own playable clip. */
+const unresolvedInStore = (dir, lookups) => {
+  const manifest = readStoreManifest(dir);
+  return lookups.filter((c) => resolveStoreClip(dir, manifest, c.track, c.speed, c.text) !== c.file);
+};
+
+/** The required lookups a planned (in-memory) manifest does not map to their own file; bytes do not exist yet. */
+const unresolvedInManifest = (manifest, lookups) => lookups.filter((c) => manifestClip(manifest, c.track, c.speed, c.text) !== c.file);
 
 /** Copy the pinned takes a render will reuse from their authoring source into the empty stage (never render them again). */
 function stagePinnedClips(clips, sourceDirs, targetDir) {
@@ -164,8 +180,8 @@ function stagePinnedClips(clips, sourceDirs, targetDir) {
   for (const clip of clips) {
     if (!clip.pinned) continue;
     const dest = path.join(targetDir, clip.file);
-    if (fs.existsSync(dest)) continue;
-    const source = sourceDirs.map((dir) => path.join(dir, clip.file)).find((file) => fs.existsSync(file));
+    if (isPlayableClip(dest)) continue;
+    const source = sourceDirs.map((dir) => path.join(dir, clip.file)).find((file) => isPlayableClip(file));
     if (!source) {
       missing.push(clip);
       continue;
@@ -184,14 +200,25 @@ const filesUnder = (dir, base = dir) => {
   });
 };
 
-/** Add every file the staged store has and the target lacks; an existing file with the same content-addressed name is kept. */
-function copyMissingFiles(from, to) {
+/**
+ * Add every staged clip the installed store lacks or holds as an unusable (empty or non-regular) file. Each clip is
+ * copied to a unique temporary sibling and renamed into place: an interrupted repair leaves the old file or the new one,
+ * never a partial one, and the next import repairs the name the interruption left behind.
+ * `hooks.copyFile` is the test seam for that interruption.
+ */
+function copyMissingFiles(from, to, hooks = {}) {
+  const copyFile = hooks.copyFile ?? fs.copyFileSync;
   for (const relative of filesUnder(from)) {
     if (relative === 'manifest.json') continue;
+    const source = path.join(from, relative);
     const dest = path.join(to, relative);
-    if (fs.existsSync(dest)) continue;
+    if (isPlayableClip(dest)) continue;
     fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.copyFileSync(path.join(from, relative), dest);
+    const temp = tempSibling(dest);
+    copyFile(source, temp);
+    // a non-regular entry (say, a directory left by a broken tool) cannot be replaced by a rename alone
+    if (fs.existsSync(dest) && !fs.statSync(dest).isFile()) fs.rmSync(dest, { recursive: true, force: true });
+    fs.renameSync(temp, dest);
   }
 }
 
@@ -201,8 +228,9 @@ const mergedStoreManifest = (before, staged) => {
     for (const [track, speeds] of Object.entries(source?.clips ?? {})) {
       for (const [speed, byText] of Object.entries(speeds ?? {})) {
         merged.clips[track] ??= {};
-        merged.clips[track][speed] ??= {};
-        Object.assign(merged.clips[track][speed], byText ?? {});
+        (merged.clips[track][speed] ??= Object.create(null));
+        // own keys only: a bank text is arbitrary, "__proto__" must stay an ordinary text key
+        for (const [text, file] of Object.entries(byText ?? {})) merged.clips[track][speed][text] = file;
       }
     }
     Object.assign(merged.files, source?.files ?? {});
@@ -212,10 +240,10 @@ const mergedStoreManifest = (before, staged) => {
 
 /**
  * Install a fully rendered store atomically. An installed store for the same revision wins; if it is present but does
- * not yet cover every clip this bank needs, the staged clips are added to it (never deleting an old revision) and its
- * manifest is replaced atomically.
+ * not yet resolve every required lookup, the staged clips are added to it (never deleting an old revision) and its
+ * manifest is replaced atomically. `lookups` are the required (track, speed, text, file) rows, not the physical list.
  */
-function installStore(stagedStore, finalStore, hooks, clips) {
+function installStore(stagedStore, finalStore, hooks, lookups) {
   fs.mkdirSync(path.dirname(finalStore), { recursive: true });
   hooks.beforeStoreInstall?.({ finalStore });
   if (!fs.existsSync(finalStore)) {
@@ -226,12 +254,15 @@ function installStore(stagedStore, finalStore, hooks, clips) {
       if (!['EEXIST', 'ENOTEMPTY', 'EISDIR'].includes(err.code)) throw err;
     }
   }
-  if (storeCovers(finalStore, clips)) return false;
-  copyMissingFiles(stagedStore, finalStore);
+  if (storeCovers(finalStore, lookups)) return false;
+  copyMissingFiles(stagedStore, finalStore, hooks);
   const manifestFile = path.join(finalStore, 'manifest.json');
-  fs.writeFileSync(`${manifestFile}.tmp`, JSON.stringify(mergedStoreManifest(readStoreManifest(finalStore), readStoreManifest(stagedStore))));
-  fs.renameSync(`${manifestFile}.tmp`, manifestFile);
-  if (!storeCovers(finalStore, clips)) throw new Error(`bank store ${finalStore} is still incomplete after rendering`);
+  const merged = JSON.stringify(mergedStoreManifest(readStoreManifest(finalStore), readStoreManifest(stagedStore)));
+  const temp = tempSibling(manifestFile);
+  fs.writeFileSync(temp, merged);
+  hooks.beforeManifestRename?.({ file: manifestFile, temp });
+  fs.renameSync(temp, manifestFile);
+  if (!storeCovers(finalStore, lookups)) throw new Error(`bank store ${finalStore} is still incomplete after rendering`);
   return true;
 }
 
@@ -247,7 +278,8 @@ function installStore(stagedStore, finalStore, hooks, clips) {
  * @param render        runRender, injectable for tests
  * @param planClips     planRender, for the dry-run report
  * @param dryRun        report the plan and the clips to render, without writing or rendering anything
- * @param hooks         test seams: beforeCommit({ plan, stamp }) inside the transaction; beforeStoreInstall()
+ * @param hooks         test seams: beforeCommit({ plan, stamp }) inside the transaction; beforeStoreInstall(),
+ *                      afterStoreInstall(), beforeManifestRename({ file, temp }), copyFile(from, to)
  */
 export async function publishSpellingBank({
   db, csvText, supportedLocales, voices, audioDir, contentDir = null,
@@ -260,13 +292,16 @@ export async function publishSpellingBank({
   const overrides = contentDir ? readAudioOverrides(contentDir) : null;
   const lexicon = contentDir ? readPronunciations(contentDir) : null;
   const cardClips = clipsForCards(plan.cards, voices, overrides, lexicon);
-  // The publication identity is the cards plus the clips they actually resolve to: a changed voice, lexicon or override
-  // that moves a file must not reuse the old store, while identical inputs are still idempotent.
-  plan.revision = bankRevision(plan.cards, cardClips);
-  plan.clips = cardClips;
+  // The required lookups come from the cards (word and example, normal and slow), never from the deduplicated render
+  // list: two lookups that name one physical clip both have to resolve before the pointer may move.
+  const lookups = spellingLookups(plan.cards, voices, overrides, lexicon);
+  // The publication identity is the cards plus the lookups they actually resolve to: a changed voice, lexicon or
+  // override that moves a file must not reuse the old store, while identical inputs are still idempotent.
+  plan.revision = bankRevision(plan.cards, lookups);
+  plan.clips = lookups;
   plan.currentRevision = readBankRevision(db);
   const store = spellingStoreDir(audioDir, plan.revision);
-  const alreadyInstalled = storeInstalled(store) && storeCovers(store, cardClips);
+  const alreadyInstalled = storeInstalled(store) && storeCovers(store, lookups);
   const summary = {
     total: plan.cards.length,
     added: plan.added.length,
@@ -282,6 +317,12 @@ export async function publishSpellingBank({
     // The same pin check the render will do: a pin may live in the course root (or an existing store), never in the stage.
     const planned = planClips(cardClips, store, { pinSource: audioDir });
     if (planned.lostPins.length) throw new SpellingRenderError(planned.lostPins.map((c) => ({ ...c, error: 'pinned clip is missing' })));
+    // A pin is reused only as a regular, non-empty file — the same rule the render's staging applies.
+    const unplayablePins = cardClips.filter((c) => c.pinned && ![audioDir, store].some((dir) => isPlayableClip(path.join(dir, c.file))));
+    if (unplayablePins.length) throw new SpellingRenderError(unplayablePins.map((c) => ({ ...c, error: 'pinned clip is missing' })));
+    // Fail closed on the mapping too, before rendering: the planned store manifest must carry every required lookup.
+    const unresolved = unresolvedInManifest(buildManifest(cardClips, voices, {}), lookups);
+    if (unresolved.length) throw new SpellingCoverageError(unresolved);
     return {
       ok: true, dryRun: true, summary, revision: plan.revision, currentRevision: plan.currentRevision,
       clipsToRender: planned.render, clipsToDelete: [], clips: cardClips.length, storeInstalled: alreadyInstalled,
@@ -300,8 +341,13 @@ export async function publishSpellingBank({
       rendered = await render({ clips: cardClips, voices, audioDir: stagedStore, synthesizer, encode, modelPath, log });
       const failed = rendered.failed ?? [];
       if (failed.length) throw new SpellingRenderError(failed);
-      if (!installStore(stagedStore, store, hooks, cardClips)) log(`bank revision ${plan.revision} was already installed`);
+      if (!installStore(stagedStore, store, hooks, lookups)) log(`bank revision ${plan.revision} was already installed`);
     }
+    hooks.afterStoreInstall?.({ finalStore: store });
+    // Fail closed before the pointer moves: every required lookup, for every card's word and example at normal and slow
+    // speed, must resolve in the store this revision names, through the exact resolution the API serves.
+    const unresolved = unresolvedInStore(store, lookups);
+    if (unresolved.length) throw new SpellingCoverageError(unresolved);
 
     // The store is complete before this transaction commits: a committed revision always has its clips.
     const revision = applyBankPlan(db, plan, { now, hooks });

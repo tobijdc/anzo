@@ -49,6 +49,17 @@ server/src/audio/manifest.js spellingBoth(revision, …)   ·   /audio/spelling/
   and then publishes the cards and `spellingBankRevision` pointer to `app_settings` in one database transaction. The store
   is installed before that commit, so a committed bank never names audio that is absent; the running server reads a
   revision's store lazily, so a successful import is serveable immediately and needs no restart or reload.
+  Before the pointer may move, the import proves that **every required lookup** resolves in the installed store — each
+  card's word and its example sentence, each at normal and slow speed — through the same store resolution the API serves
+  (`server/src/audio/store.js`: manifest text → file, then a regular non-empty file on disk). The list of lookups comes
+  from the cards, not from the deduplicated render list, so a word whose normal and slow takes name one physical clip
+  keeps both lookups; if any of them would come back empty, the import fails, changes nothing, and names the unresolved
+  words and speeds. A `--dry-run` checks the planned manifest the same way before anything is rendered. Text maps in a
+  manifest are own-key maps, so a bank text such as `__proto__` is an ordinary lookup.
+  A store that is already installed is repaired rather than trusted: a clip counts as present only when it is a regular,
+  non-empty file, and every clip copied into the installed store is written to a unique temporary sibling and renamed into
+  place (the store manifest likewise). An interrupted repair therefore leaves either the old file or the new one, never a
+  partial clip, and the next import repairs the name the interruption left behind.
   Removed words are archived (progress stays); row order and repeating an unchanged import do not change the bank, while a
   corrected spelling gets a new card id and archives the old one. The revision is a digest of the cards **and the clips
   they resolve to**, so a changed voice, lexicon entry or override makes a new revision and store instead of silently

@@ -14,7 +14,7 @@ import { loadConfig } from '../../server/src/config.js';
 import { openDb, openDbReadOnly, runMigrations } from '../../server/src/db/index.js';
 import { readVoices, SPELLING_LOCALES } from '../render-audio/collect.js';
 import { lameEncode, modelPath, piperSynthesizer } from '../render-audio/tools.js';
-import { formatBankError, publishSpellingBank, SpellingBankError, SpellingRenderError, validateBank } from './publish.js';
+import { formatBankError, formatUnresolved, publishSpellingBank, SpellingBankError, SpellingCoverageError, SpellingRenderError, validateBank } from './publish.js';
 
 const USAGE = `Usage: npm run spelling:import -- <bank.csv> [--dry-run]
 
@@ -63,6 +63,9 @@ export function reportImportError(err, { error = console.error } = {}) {
   } else if (err instanceof SpellingRenderError) {
     error('Audio could not be rendered; nothing was changed.');
     for (const f of err.failures) error(`  ${f.file} "${f.text}": ${f.error}`);
+  } else if (err instanceof SpellingCoverageError) {
+    error('The bank\'s audio is incomplete; nothing was changed.');
+    for (const lookup of err.unresolved) error(`  ${formatUnresolved(lookup)}: no playable clip in the bank's audio store`);
   } else {
     error(`Spelling import failed; nothing was changed: ${err.message}`);
   }

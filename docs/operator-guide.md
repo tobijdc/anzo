@@ -123,7 +123,7 @@ user* opens a form; tapping an account opens the same form to edit it.
 
 - **Username:** 2–24 characters, lower-case letters, digits, `-` and `_`; unique. It cannot be changed later.
 - **Name** shown in the app, **role** (learner or admin), the **app language** (Nederlands, English or Deutsch), and a **picture**.
-- **Native language** (learners): the language the meanings in the exercises are given in — Dutch, English or German. Courses are
+- **Native language** (learners): the language the meanings in the exercises are given in — Dutch or English. Courses are
   offered for it: English and French are courses for Dutch speakers, Dutch and French are courses for English speakers.
   Changing it keeps all progress; the courses of the old native language disappear from the learner's list and come back
   when it is changed back.

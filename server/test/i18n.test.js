@@ -20,8 +20,8 @@ const flat = Object.fromEntries(Object.entries(locales).map(([lang, cat]) => [la
 const placeholders = (s) => [...String(s).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 
 describe('locale files', () => {
-  it('Dutch and English exist', () => {
-    expect(Object.keys(locales).sort()).toEqual(['en', 'nl']);
+  it('Dutch, English and German exist', () => {
+    expect(Object.keys(locales).sort()).toEqual(['de', 'en', 'nl']);
   });
 
   it('have exactly the same keys', () => {
@@ -40,7 +40,9 @@ describe('locale files', () => {
   });
 
   it('use the same {placeholders} for each key', () => {
-    for (const key of Object.keys(flat.nl)) expect(placeholders(flat.en[key]), key).toEqual(placeholders(flat.nl[key]));
+    for (const lang of Object.keys(flat).filter((l) => l !== 'nl')) {
+      for (const key of Object.keys(flat.nl)) expect(placeholders(flat[lang][key]), `${lang}:${key}`).toEqual(placeholders(flat.nl[key]));
+    }
   });
 
   it('contain every default exercise instruction', () => {
@@ -50,6 +52,7 @@ describe('locale files', () => {
   it('name the reset confirmation word per language', () => {
     expect(flat.nl['settings.resetWord']).toBe('WISSEN');
     expect(flat.en['settings.resetWord']).toBe('RESET');
+    expect(flat.de['settings.resetWord']).toBe('LÖSCHEN');
   });
 });
 

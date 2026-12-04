@@ -17,7 +17,7 @@ installed as an app.
   recordings — A1.1 → A1 → A2 → B1 → B2.
 - An **admin** account manages the accounts: it adds learners, edits and removes them, sets passwords and resets progress.
 
-Each account has its own interface language, Dutch or English (for example Dutch for the children and English for an admin
+Each account has its own interface language, Dutch, English or German (for example Dutch for the children and English for an admin
 who reads no Dutch). The English or French being learned never changes with that setting, and the meanings in the exercises
 are in the learner's native language (Dutch for English and French, English for Dutch and French for English speakers).
 Lessons are short: multiple choice, matching pairs, building a sentence from word tiles (plain words, so no capital or full
@@ -104,9 +104,10 @@ learning Dutch — are added in *Admin → Users*. The seed files only add accou
 - The login screen shows a picture for every account marked *Shown on the login screen*, sorted by name; a child taps their
   picture and types their password. Other accounts (the admin, or a child who is hidden from the grid) use the *Other
   account* link and type their username.
-- The small **NL | EN** switch at the top of the login screen always shows the language that will be used:
-  - Before anyone is chosen it shows the device's language: what was last chosen on the switch on that device, or
-    else the browser's (English browsers get English, all others Dutch).
+- The small **NL | EN | DE** switch at the top of the login screen always shows the language that will be used:
+  - Before anyone is chosen, the last language chosen on that device wins; otherwise German browsers get German,
+    English browsers English, and unsupported browser languages Dutch. After login, the account's stored app language
+    takes precedence on every device.
   - Tapping a child's picture switches it to that child's own app language.
   - Changing the switch after choosing a picture (or while typing a username under *Other account*) changes that
     account's app language when the login succeeds — only that account's. A wrong password changes nothing.
@@ -122,7 +123,7 @@ The admin page (*Admin → Users*) lists every account with its picture, role, c
 user* opens a form; tapping an account opens the same form to edit it.
 
 - **Username:** 2–24 characters, lower-case letters, digits, `-` and `_`; unique. It cannot be changed later.
-- **Name** shown in the app, **role** (learner or admin), the **app language** (Nederlands or English), and a **picture**.
+- **Name** shown in the app, **role** (learner or admin), the **app language** (Nederlands, English or Deutsch), and a **picture**.
 - **Native language** (learners): the language the meanings in the exercises are given in — Dutch or English. Courses are
   offered for it: English and French are courses for Dutch speakers, Dutch and French are courses for English speakers.
   Changing it keeps all progress; the courses of the old native language disappear from the learner's list and come back
@@ -156,7 +157,7 @@ user* opens a form; tapping an account opens the same form to edit it.
 
 The gear icon opens *Settings*:
 
-- **App language** — Nederlands or English; the whole app switches at once.
+- **App language** — Nederlands, English or Deutsch; the whole app switches at once.
 - **Theme** (*Thema*) — *System* (follows the phone's or computer's own light or dark setting; the default), *Light* or
   *Dark*. Saved with the account, so every device the account logs in on shows it from the first moment; the login screen
   always follows the device.
@@ -250,7 +251,7 @@ Resetting progress:
   achievements.
 - **Resetting your own progress:** when the admin ticks *May reset own progress*, the account gets a *Reset progress*
   section in Settings. The learner chooses a level or a whole course, then confirms with their password and by typing
-  **WISSEN** (Dutch app language) or **RESET** (English). This is off by default so that a young child cannot wipe months of
+  **WISSEN** (Dutch app language), **RESET** (English) or **LÖSCHEN** (German). This is off by default so that a young child cannot wipe months of
   work by accident.
 - Every reset is written to the log (`"msg":"progress reset"`, who, whose, what).
 

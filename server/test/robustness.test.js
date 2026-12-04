@@ -196,7 +196,7 @@ describe('S9: a seed file follows the account rules', async () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/packs/manifest.json'), 'utf8'));
   it('the example passes (a seeded admin may start with a short first password); a typo is refused with a message', async () => {
     expect(await seedProblems(readSeedFile(SEED_EXAMPLE), manifest)).toEqual([]);
-    const bad = parseSeed({ accounts: [{ username: 'x1', password: 'abcd', role: 'child', displayName: 'X', uiLang: 'de' }] });
+    const bad = parseSeed({ accounts: [{ username: 'x1', password: 'abcd', role: 'child', displayName: 'X', uiLang: 'xx' }] });
     expect(await seedProblems(bad, manifest)).toEqual([expect.stringMatching(/x1: ui_lang/)]);
   });
 });

@@ -127,7 +127,7 @@ Capital letters and the final full stop are **never** the reason an answer is wr
 ## 7. Why the admin can see the rules but not switch or add them
 
 - **(a) A page that lists the rules** (Admin → *What counts as correct*, section 8): the rules are fixed code; the page shows
-  them with their examples in both interface languages, so the admin can answer "why was this wrong?" alone.
+  them with their examples in every interface language, so the admin can answer "why was this wrong?" alone.
 - **(b) Switching rules per language at runtime** (stored in an `app_settings` row, read per request, no rebuild): feasible
   for the rules that are already separate steps — accents note, one-letter slips in dictation, unheard French endings,
   digits, English contractions/variants, hyphen as space. Each becomes a flag passed in `grade(…, { rules })`. Risks: (1) the
@@ -145,98 +145,98 @@ Capital letters and the final full stop are **never** the reason an answer is wr
 
 So: (a) exists; missing leniencies are fixed in the grader; Corrections → `acceptAlso` handles one-off cases.
 
-## 8. The rules page (Admin → *What counts as correct* / *Wat telt als goed*)
+## 8. The rules page (Admin → *What counts as correct* / *Wat telt als goed* / *Was als richtig zählt*)
 
-The page shows the rules below, one line each with one example, in the interface language (English or Dutch), filtered by
+The page shows the rules below, one line each with one example, in the interface language (English, Dutch or German), filtered by
 course language and searchable. **This section is its only source**: `npm run docs:rules` compiles it into
 `client/src/data/grading-rules.json` (committed), and `server/test/rules-page.test.js` fails when the JSON is out of date or
 when an example does not grade as its `result` says (it runs every example through `grade()` with the course's real words).
-Format: a `###` line `id | English title | Dutch title` per section, then a table. `lang`: the course languages the rule is
+Format: a `###` line `id | English title | Dutch title | German title` per section, then a table. `lang`: the course languages the rule is
 about (`all`, or some of `en fr nl`); `kind`: how the example is graded (`typed` fill-in, `dictation`, `build` tiles, `pairs`
 with `typed` = the number of wrong taps); `result`: `right`, `accents`, `spelling` (right, with that tip) or `wrong`.
 
-### capitals | Capitals and punctuation | Hoofdletters en leestekens
+### capitals | Capitals and punctuation | Hoofdletters en leestekens | Groß- und Kleinschreibung, Satzzeichen
 
-| id | lang | track | en | nl | kind | expected | typed | result |
-|---|---|---|---|---|---|---|---|---|
-| case | all | en | Capital letters never matter. | Hoofdletters tellen nooit mee. | typed | The horse is big. | the horse is big | right |
-| final | all | en | A full stop, question mark or exclamation mark at the end never matters. | Een punt, vraagteken of uitroepteken op het einde telt nooit mee. | typed | Clap your hands! | Clap your hands | right |
-| inside | all | fr | In a dictation, commas and other marks inside the sentence don't matter. | Bij een dictee tellen komma's en andere tekens in de zin niet mee. | dictation | Au revoir, Rose ! | au revoir rose | right |
-| frspace | fr | fr | The space before ? ! : ; may be left out. | De spatie voor ? ! : ; mag je weglaten. | typed | Quel est ton nom ? | Quel est ton nom? | right |
-| tiles | all | en | Word tiles have no capitals or marks: only the order of the words counts. | Woordtegels hebben geen hoofdletters of leestekens: alleen de volgorde van de woorden telt. | build | My bed is big. | my bed is big | right |
+| id | lang | track | en | nl | de | kind | expected | typed | result |
+|---|---|---|---|---|---|---|---|---|---|
+| case | all | en | Capital letters never matter. | Hoofdletters tellen nooit mee. | Großbuchstaben zählen nie. | typed | The horse is big. | the horse is big | right |
+| final | all | en | A full stop, question mark or exclamation mark at the end never matters. | Een punt, vraagteken of uitroepteken op het einde telt nooit mee. | Ein Punkt, Fragezeichen oder Ausrufezeichen am Ende zählt nie. | typed | Clap your hands! | Clap your hands | right |
+| inside | all | fr | In a dictation, commas and other marks inside the sentence don't matter. | Bij een dictee tellen komma's en andere tekens in de zin niet mee. | Bei einem Diktat zählen Kommas und andere Zeichen im Satz nicht. | dictation | Au revoir, Rose ! | au revoir rose | right |
+| frspace | fr | fr | The space before ? ! : ; may be left out. | De spatie voor ? ! : ; mag je weglaten. | Das Leerzeichen vor ? ! : ; darfst du weglassen. | typed | Quel est ton nom ? | Quel est ton nom? | right |
+| tiles | all | en | Word tiles have no capitals or marks: only the order of the words counts. | Woordtegels hebben geen hoofdletters of leestekens: alleen de volgorde van de woorden telt. | Wortkacheln haben keine Großbuchstaben und keine Satzzeichen: Nur die Reihenfolge der Wörter zählt. | build | My bed is big. | my bed is big | right |
 
-### spaces | Spaces, apostrophes and hyphens | Spaties, apostrofs en koppeltekens
+### spaces | Spaces, apostrophes and hyphens | Spaties, apostrofs en koppeltekens | Leerzeichen, Apostrophe und Bindestriche
 
-| id | lang | track | en | nl | kind | expected | typed | result |
-|---|---|---|---|---|---|---|---|---|
-| extra | all | en | Extra spaces never matter. | Extra spaties tellen nooit mee. | typed | Look at the donkey! | LOOK at the   donkey | right |
-| comma | all | fr | A comma, ; or : counts as a space between words. | Een komma, ; of : telt als een spatie tussen woorden. | dictation | Oui, ça va bien. | Oui,ça va bien | right |
-| apostrophe | all | fr | Spaces around an apostrophe don't matter. | Spaties rond een apostrof tellen niet mee. | dictation | J'ai huit ans. | j ' ai huit ans | right |
-| curly | all | fr | Every kind of apostrophe counts as '. | Elke soort apostrof telt als '. | typed | J'ai huit ans. | J’ai huit ans | right |
-| hyphen | all | en | A hyphen may be typed as a space or left out. | Een koppelteken mag je als spatie typen of weglaten. | typed | ice-cream | ice cream | right |
-| hyphen2 | all | en | A space may be typed as a hyphen. | Een spatie mag je als koppelteken typen. | typed | well made | well-made | right |
+| id | lang | track | en | nl | de | kind | expected | typed | result |
+|---|---|---|---|---|---|---|---|---|---|
+| extra | all | en | Extra spaces never matter. | Extra spaties tellen nooit mee. | Zusätzliche Leerzeichen zählen nie. | typed | Look at the donkey! | LOOK at the   donkey | right |
+| comma | all | fr | A comma, ; or : counts as a space between words. | Een komma, ; of : telt als een spatie tussen woorden. | Ein Komma, ; oder : zählt als Leerzeichen zwischen Wörtern. | dictation | Oui, ça va bien. | Oui,ça va bien | right |
+| apostrophe | all | fr | Spaces around an apostrophe don't matter. | Spaties rond een apostrof tellen niet mee. | Leerzeichen um einen Apostroph zählen nicht. | dictation | J'ai huit ans. | j ' ai huit ans | right |
+| curly | all | fr | Every kind of apostrophe counts as '. | Elke soort apostrof telt als '. | Jede Art von Apostroph zählt als '. | typed | J'ai huit ans. | J’ai huit ans | right |
+| hyphen | all | en | A hyphen may be typed as a space or left out. | Een koppelteken mag je als spatie typen of weglaten. | Ein Bindestrich darf als Leerzeichen getippt oder weggelassen werden. | typed | ice-cream | ice cream | right |
+| hyphen2 | all | en | A space may be typed as a hyphen. | Een spatie mag je als koppelteken typen. | Ein Leerzeichen darf als Bindestrich getippt werden. | typed | well made | well-made | right |
 
-### accents | Accents | Accenten
+### accents | Accents | Accenten | Akzente
 
-| id | lang | track | en | nl | kind | expected | typed | result |
-|---|---|---|---|---|---|---|---|---|
-| missing | fr nl | fr | A missing accent is almost right: it counts, with a tip. | Een ontbrekend accent is bijna goed: het telt, met een tip. | typed | café | cafe | accents |
-| missing-nl | nl | nl | Dutch too: één, ideeën, België without their accents count, with a tip. | Ook in het Nederlands: één, ideeën, België zonder accenten tellen, met een tip. | typed | één | een | accents |
-| changed | fr nl | fr | An accent that was added or changed makes another word: not right. | Een accent dat erbij kwam of veranderde, maakt een ander woord: niet goed. | typed | ou | où | wrong |
-| ligature | fr | fr | œ may be typed as oe. | œ mag je typen als oe. | typed | Ma sœur | Ma soeur | right |
+| id | lang | track | en | nl | de | kind | expected | typed | result |
+|---|---|---|---|---|---|---|---|---|---|
+| missing | fr nl | fr | A missing accent is almost right: it counts, with a tip. | Een ontbrekend accent is bijna goed: het telt, met een tip. | Ein fehlender Akzent ist fast richtig: Er zählt, mit einem Tipp. | typed | café | cafe | accents |
+| missing-nl | nl | nl | Dutch too: één, ideeën, België without their accents count, with a tip. | Ook in het Nederlands: één, ideeën, België zonder accenten tellen, met een tip. | Auch im Niederländischen: één, ideeën, België ohne Akzente zählen, mit einem Tipp. | typed | één | een | accents |
+| changed | fr nl | fr | An accent that was added or changed makes another word: not right. | Een accent dat erbij kwam of veranderde, maakt een ander woord: niet goed. | Ein Akzent, der dazukommt oder sich ändert, macht ein anderes Wort: nicht richtig. | typed | ou | où | wrong |
+| ligature | fr | fr | œ may be typed as oe. | œ mag je typen als oe. | œ darfst du als oe tippen. | typed | Ma sœur | Ma soeur | right |
 
-### spelling | Small spelling slips | Kleine tikfouten
+### spelling | Small spelling slips | Kleine tikfouten | Kleine Schreibfehler
 
-| id | lang | track | en | nl | kind | expected | typed | result |
-|---|---|---|---|---|---|---|---|---|
-| slip | all | en | In a dictation, one wrong letter in a word of 5 or more letters counts, with a tip. | Bij een dictee telt één verkeerde letter in een woord van 5 letters of meer, met een tip. | dictation | The horse is big. | The hors is big | spelling |
-| short | all | en | Words of 4 letters or fewer must be exactly right. | Woorden van 4 letters of minder moeten precies kloppen. | dictation | The cat is big. | The kat is big | wrong |
-| other | all | en | Not when the typed word is another word of the course: then another word was heard. | Niet als het getypte woord een ander woord uit de cursus is: dan werd een ander woord gehoord. | dictation | I have three cats. | I have tree cats | wrong |
-| fill | all | en | A typed fill-in must be spelled right: no slips there. | Een getypt invulwoord moet juist gespeld zijn: daar geen tikfouten. | typed | giraffe | girafe | wrong |
+| id | lang | track | en | nl | de | kind | expected | typed | result |
+|---|---|---|---|---|---|---|---|---|---|
+| slip | all | en | In a dictation, one wrong letter in a word of 5 or more letters counts, with a tip. | Bij een dictee telt één verkeerde letter in een woord van 5 letters of meer, met een tip. | Bei einem Diktat zählt ein falscher Buchstabe in einem Wort ab 5 Buchstaben, mit einem Tipp. | dictation | The horse is big. | The hors is big | spelling |
+| short | all | en | Words of 4 letters or fewer must be exactly right. | Woorden van 4 letters of minder moeten precies kloppen. | Wörter mit 4 oder weniger Buchstaben müssen genau stimmen. | dictation | The cat is big. | The kat is big | wrong |
+| other | all | en | Not when the typed word is another word of the course: then another word was heard. | Niet als het getypte woord een ander woord uit de cursus is: dan werd een ander woord gehoord. | Nicht, wenn das getippte Wort ein anderes Wort des Kurses ist: Dann wurde ein anderes Wort gehört. | dictation | I have three cats. | I have tree cats | wrong |
+| fill | all | en | A typed fill-in must be spelled right: no slips there. | Een getypt invulwoord moet juist gespeld zijn: daar geen tikfouten. | Ein getipptes Lückenwort muss richtig geschrieben sein: Dort gibt es keine Tippfehler. | typed | giraffe | girafe | wrong |
 
-### numbers | Numbers | Getallen
+### numbers | Numbers | Getallen | Zahlen
 
-| id | lang | track | en | nl | kind | expected | typed | result |
-|---|---|---|---|---|---|---|---|---|
-| digits-fr | fr | fr | In a dictation, a number may be typed in digits. | Bij een dictee mag je een getal in cijfers typen. | dictation | J'ai vingt et un ans. | J'ai 21 ans | right |
-| digits-en | en | en | English: number words up to a hundred, and hundreds, as digits. | Engels: getallen tot honderd, en honderdtallen, in cijfers. | dictation | I have a hundred books. | I have 100 books | right |
-| digits-nl | nl | nl | Dutch: numbers up to a thousand, written as one word, as digits. | Nederlands: getallen tot duizend, als één woord geschreven, in cijfers. | dictation | Ik ben eenentwintig. | Ik ben 21 | right |
-| article | nl | nl | The Dutch article een is never the number 1. | Het lidwoord een is nooit het getal 1. | dictation | Ik heb een kat. | Ik heb 1 kat | wrong |
+| id | lang | track | en | nl | de | kind | expected | typed | result |
+|---|---|---|---|---|---|---|---|---|---|
+| digits-fr | fr | fr | In a dictation, a number may be typed in digits. | Bij een dictee mag je een getal in cijfers typen. | Bei einem Diktat darfst du eine Zahl in Ziffern tippen. | dictation | J'ai vingt et un ans. | J'ai 21 ans | right |
+| digits-en | en | en | English: number words up to a hundred, and hundreds, as digits. | Engels: getallen tot honderd, en honderdtallen, in cijfers. | Englisch: Zahlwörter bis hundert und Hunderter in Ziffern. | dictation | I have a hundred books. | I have 100 books | right |
+| digits-nl | nl | nl | Dutch: numbers up to a thousand, written as one word, as digits. | Nederlands: getallen tot duizend, als één woord geschreven, in cijfers. | Niederländisch: Zahlen bis tausend, als ein Wort geschrieben, in Ziffern. | dictation | Ik ben eenentwintig. | Ik ben 21 | right |
+| article | nl | nl | The Dutch article een is never the number 1. | Het lidwoord een is nooit het getal 1. | Der niederländische Artikel een ist nie die Zahl 1. | dictation | Ik heb een kat. | Ik heb 1 kat | wrong |
 
-### english | English spellings | Engelse spelling
+### english | English spellings | Engelse spelling | Englische Schreibweisen
 
-| id | lang | track | en | nl | kind | expected | typed | result |
-|---|---|---|---|---|---|---|---|---|
-| contraction | en | en | A short form may be written out: haven't = have not, can't = cannot. | Een korte vorm mag voluit: haven't = have not, can't = cannot. | dictation | I haven't got a dog. | I have not got a dog | right |
-| us | en | en | American spellings are right too: color, favorite, center, theater. | Amerikaanse spelling is ook goed: color, favorite, center, theater. | dictation | My favourite colour is red. | My favorite color is red | right |
-| past | en | en | Both learnt and learned, spelt and spelled are right. | Zowel learnt als learned, spelt als spelled is goed. | typed | I learnt it. | I learned it | right |
-| ize | en | en | -ize and -ise are both right where both exist: realise, realize. | -ize en -ise zijn allebei goed waar beide bestaan: realise, realize. | typed | I realise it. | I realize it | right |
-| single-l | en | en | One l or two: canceled, cancelled; traveling, travelling. | Eén l of twee: canceled, cancelled; traveling, travelling. | typed | The train was cancelled. | The train was canceled | right |
-| apostrophe-s | en | en | 's is not written out: it can mean is, has or belong to. | 's wordt niet voluit geschreven: het kan is, has of van iemand betekenen. | typed | It's red. | It is red | wrong |
+| id | lang | track | en | nl | de | kind | expected | typed | result |
+|---|---|---|---|---|---|---|---|---|---|
+| contraction | en | en | A short form may be written out: haven't = have not, can't = cannot. | Een korte vorm mag voluit: haven't = have not, can't = cannot. | Eine Kurzform darf ausgeschrieben werden: haven't = have not, can't = cannot. | dictation | I haven't got a dog. | I have not got a dog | right |
+| us | en | en | American spellings are right too: color, favorite, center, theater. | Amerikaanse spelling is ook goed: color, favorite, center, theater. | Amerikanische Schreibweisen sind auch richtig: color, favorite, center, theater. | dictation | My favourite colour is red. | My favorite color is red | right |
+| past | en | en | Both learnt and learned, spelt and spelled are right. | Zowel learnt als learned, spelt als spelled is goed. | Sowohl learnt als auch learned, spelt als auch spelled sind richtig. | typed | I learnt it. | I learned it | right |
+| ize | en | en | -ize and -ise are both right where both exist: realise, realize. | -ize en -ise zijn allebei goed waar beide bestaan: realise, realize. | -ize und -ise sind beide richtig, wo beide vorkommen: realise, realize. | typed | I realise it. | I realize it | right |
+| single-l | en | en | One l or two: canceled, cancelled; traveling, travelling. | Eén l of twee: canceled, cancelled; traveling, travelling. | Ein l oder zwei: canceled, cancelled; traveling, travelling. | typed | The train was cancelled. | The train was canceled | right |
+| apostrophe-s | en | en | 's is not written out: it can mean is, has or belong to. | 's wordt niet voluit geschreven: het kan is, has of van iemand betekenen. | 's wird nicht ausgeschrieben: Es kann is, has oder „gehört zu“ bedeuten. | typed | It's red. | It is red | wrong |
 
-### french | French | Frans
+### french | French | Frans | Französisch
 
-| id | lang | track | en | nl | kind | expected | typed | result |
-|---|---|---|---|---|---|---|---|---|
-| agreement | fr | fr | In a dictation, an ending you cannot hear (allé, allée) counts, with a tip. | Bij een dictee telt een uitgang die je niet hoort (allé, allée), met een tip. | dictation | Elle est allée au parc. | Elle est allé au parc | spelling |
+| id | lang | track | en | nl | de | kind | expected | typed | result |
+|---|---|---|---|---|---|---|---|---|---|
+| agreement | fr | fr | In a dictation, an ending you cannot hear (allé, allée) counts, with a tip. | Bij een dictee telt een uitgang die je niet hoort (allé, allée), met een tip. | Bei einem Diktat zählt eine Endung, die du nicht hörst (allé, allée), mit einem Tipp. | dictation | Elle est allée au parc. | Elle est allé au parc | spelling |
 
-### dutch | Dutch | Nederlands
+### dutch | Dutch | Nederlands | Niederländisch
 
-| id | lang | track | en | nl | kind | expected | typed | result |
-|---|---|---|---|---|---|---|---|---|
-| compound | nl | nl | A compound typed as two words of the course counts, with a spelling tip: it is written as one word. | Een samengesteld woord in twee woorden uit de cursus telt, met een spellingtip: je schrijft het aan elkaar. | dictation | Ik ben net thuisgekomen. | Ik ben net thuis gekomen | spelling |
-| heard-order | nl | nl | A dictation accepts the words in the order you heard them. | Een dictee aanvaardt de woorden in de volgorde waarin je ze hoorde. | dictation | Morgen ga ik naar school. | Ik ga morgen naar school | wrong |
+| id | lang | track | en | nl | de | kind | expected | typed | result |
+|---|---|---|---|---|---|---|---|---|---|
+| compound | nl | nl | A compound typed as two words of the course counts, with a spelling tip: it is written as one word. | Een samengesteld woord in twee woorden uit de cursus telt, met een spellingtip: je schrijft het aan elkaar. | Ein zusammengesetztes Wort, das als zwei Wörter des Kurses getippt wird, zählt, mit einem Tipp zur Schreibweise: Man schreibt es zusammen. | dictation | Ik ben net thuisgekomen. | Ik ben net thuis gekomen | spelling |
+| heard-order | nl | nl | A dictation accepts the words in the order you heard them. | Een dictee aanvaardt de woorden in de volgorde waarin je ze hoorde. | Ein Diktat akzeptiert die Wörter in der Reihenfolge, in der du sie gehört hast. | dictation | Morgen ga ik naar school. | Ik ga morgen naar school | wrong |
 
-### order | Word order and matching | Woordvolgorde en paren
+### order | Word order and matching | Woordvolgorde en paren | Wortstellung und Paare
 
-| id | lang | track | en | nl | kind | expected | typed | result |
-|---|---|---|---|---|---|---|---|---|
-| order | all | en | Word tiles in another order are not right, unless the lesson allows that order. | Woordtegels in een andere volgorde zijn niet goed, tenzij de les die volgorde toelaat. | build | My bed is big. | is my bed big | wrong |
-| pairs | all | en | Matching pairs: right only without a wrong tap. | Paren zoeken: alleen goed zonder een verkeerde tik. | pairs | 0 | 1 | wrong |
+| id | lang | track | en | nl | de | kind | expected | typed | result |
+|---|---|---|---|---|---|---|---|---|---|
+| order | all | en | Word tiles in another order are not right, unless the lesson allows that order. | Woordtegels in een andere volgorde zijn niet goed, tenzij de les die volgorde toelaat. | Wortkacheln in einer anderen Reihenfolge sind nicht richtig, außer die Lektion erlaubt diese Reihenfolge. | build | My bed is big. | is my bed big | wrong |
+| pairs | all | en | Matching pairs: right only without a wrong tap. | Paren zoeken: alleen goed zonder een verkeerde tik. | Paare finden: richtig nur ohne einen falschen Tipp. | pairs | 0 | 1 | wrong |
 
-### not | What is not accepted | Wat niet goed is
+### not | What is not accepted | Wat niet goed is | Was nicht gilt
 
-| id | lang | track | en | nl | kind | expected | typed | result |
-|---|---|---|---|---|---|---|---|---|
-| synonym | all | en | Another word with the same meaning, unless the lesson lists it. | Een ander woord met dezelfde betekenis, tenzij de les het vermeldt. | typed | big | large | wrong |
-| missing-word | all | en | A dictation needs every word you heard. | Een dictee heeft elk woord nodig dat je hoorde. | dictation | I have a dog. | I have dog | wrong |
+| id | lang | track | en | nl | de | kind | expected | typed | result |
+|---|---|---|---|---|---|---|---|---|---|
+| synonym | all | en | Another word with the same meaning, unless the lesson lists it. | Een ander woord met dezelfde betekenis, tenzij de les het vermeldt. | Ein anderes Wort mit derselben Bedeutung, außer die Lektion führt es an. | typed | big | large | wrong |
+| missing-word | all | en | A dictation needs every word you heard. | Een dictee heeft elk woord nodig dat je hoorde. | Ein Diktat braucht jedes Wort, das du gehört hast. | dictation | I have a dog. | I have dog | wrong |

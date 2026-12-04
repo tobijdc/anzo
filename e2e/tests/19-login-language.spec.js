@@ -3,7 +3,7 @@ import Database from 'better-sqlite3';
 import { test, expect } from '@playwright/test';
 import { loginAdmin, logoutAnywhere, t } from './helpers.js';
 
-// The login screen's NL | EN toggle always shows the language that will be used: the device's until an
+// The login screen's NL | EN | DE toggle always shows the language that will be used: the device's until an
 // account is tapped, then that account's saved language; a change made then is saved to that account only.
 
 /** users.ui_lang as stored by the test server (read-only look at its temp DB). */

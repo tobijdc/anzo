@@ -6,7 +6,7 @@ import { orderToken } from '../../server/src/content/grading.js';
 export { orderToken } from '../../server/src/content/grading.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const catalogs = Object.fromEntries(['nl', 'en'].map((l) => [l, JSON.parse(fs.readFileSync(path.join(root, `client/src/i18n/${l}.json`), 'utf8'))]));
+const catalogs = Object.fromEntries(['nl', 'en', 'de'].map((l) => [l, JSON.parse(fs.readFileSync(path.join(root, `client/src/i18n/${l}.json`), 'utf8'))]));
 
 /** UI string from client/src/i18n/<lang>.json (default Dutch), so tests follow the i18n files instead of duplicating text. */
 export function t(key, lang = 'nl', params = {}) {

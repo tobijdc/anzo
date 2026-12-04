@@ -17,7 +17,8 @@
   },
   "uiLanguages": {
     "nl": "Nederlands",
-    "en": "English"
+    "en": "English",
+    "de": "German"
   },
   "login": {
     "title": "Who are you?",
@@ -852,6 +853,9 @@
       "note": "Note:",
       "noAnswer": "(no answer recorded)",
       "audioOnly": "(audio only)",
+      "options": "options:",
+      "tiles": "tiles:",
+      "hint": "hint:",
       "question": "Is the {language} and the {native} correct and natural for a {who}? If not, give the corrected text.",
       "who": {
         "child": "child (age 8–10)",

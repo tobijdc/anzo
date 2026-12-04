@@ -4,8 +4,9 @@
 import { useSyncExternalStore } from 'react';
 import nl from './nl.json';
 import en from './en.json';
+import de from './de.json';
 
-const catalogs = { nl, en };
+const catalogs = { nl, en, de };
 export const UI_LANGS = Object.keys(catalogs);
 const STORAGE_KEY = 'anzo.uiLang';
 
@@ -36,7 +37,7 @@ export function useLang() {
   );
 }
 
-/** Language for the login screen: last used on this device, else English browsers get English, else Dutch. */
+/** Language for the login screen: last used on this device, else the browser language when supported. */
 export function deviceLang() {
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
@@ -45,7 +46,9 @@ export function deviceLang() {
     /* storage blocked: fall through */
   }
   const nav = typeof navigator !== 'undefined' ? navigator.language || '' : '';
-  return nav.toLowerCase().startsWith('en') ? 'en' : 'nl';
+  const lower = nav.toLowerCase();
+  if (lower.startsWith('de')) return 'de';
+  return lower.startsWith('en') ? 'en' : 'nl';
 }
 
 export function rememberDeviceLang(value) {
@@ -62,7 +65,7 @@ export function t(key, params) {
 
 /**
  * The same, in a given language rather than the interface language: the inbox prefills a message in the child's language,
- * and "Copy question" questions are always in English.
+ * and "Copy question" questions are in German for a German interface and English otherwise.
  */
 export function tIn(language, key, params) {
   const lookup = (catalog) => key.split('.').reduce((node, part) => (node == null ? undefined : node[part]), catalog);

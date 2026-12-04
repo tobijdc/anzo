@@ -1,4 +1,4 @@
-// NL | EN segmented switch for the interface language.
+// NL | EN | DE segmented switch for the interface language.
 import { t, UI_LANGS } from '../i18n/index.js';
 
 export default function LangToggle({ value, onChange, label, testId = 'lang-toggle', size = 'normal', disabled = false }) {

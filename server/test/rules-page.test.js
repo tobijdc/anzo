@@ -1,5 +1,5 @@
 // Admin → What counts as correct. The page's content comes from docs/grading-rules.md section 8 only:
-// the committed JSON must be what `npm run docs:rules` compiles from it, every rule has both interface languages, and every
+// the committed JSON must be what `npm run docs:rules` compiles from it, every rule has all interface languages, and every
 // example grades exactly as its `result` says — so the page can never promise what the grader does not do.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -34,14 +34,18 @@ describe('the rules page and docs/grading-rules.md', () => {
   it('client/src/data/grading-rules.json is compiled from section 8 (npm run docs:rules)', () => {
     expect(fs.readFileSync(OUT, 'utf8')).toBe(rulesJson());
   });
-  it('8–10 sections, each rule in English and Dutch, with an example', () => {
+  it('8–10 sections, each rule in English, Dutch and German, with an example', () => {
     expect(data.sections.length).toBeGreaterThanOrEqual(8);
     expect(data.sections.length).toBeLessThanOrEqual(10);
-    for (const s of data.sections) expect(s.title.en && s.title.nl, s.id).toBeTruthy();
+    for (const s of data.sections) expect(s.title.en && s.title.nl && s.title.de, s.id).toBeTruthy();
+    expect(data.sections.find((s) => s.id === 'capitals').title.de).toBe('Groß- und Kleinschreibung, Satzzeichen');
+    expect(data.sections.find((s) => s.id === 'capitals').rules.find((r) => r.id === 'case').text.de).toBe('Großbuchstaben zählen nie.');
     for (const r of rules) {
       expect(r.text.en, r.id).toMatch(/\S/);
       expect(r.text.nl, r.id).toMatch(/\S/);
+      expect(r.text.de, r.id).toMatch(/\S/);
       expect(r.text.en, r.id).not.toBe(r.text.nl);
+      expect(r.text.de, r.id).not.toBe(r.text.en);
     }
     // every course language has rules of its own
     for (const l of ['en', 'fr', 'nl']) expect(rules.some((r) => r.langs.includes(l)), l).toBe(true);
@@ -53,7 +57,7 @@ describe('the rules page and docs/grading-rules.md', () => {
   }
   it('a malformed section 8 is refused', () => {
     expect(() => parseRules('# x\n')).toThrow(/no section/);
-    expect(() => parseRules('# x\n\n## 8. Page\n\n### a | A | B\n\n| id | lang | track | en | nl | kind | expected | typed | result |\n|---|\n| r | xx | en | e | n | typed | a | b | right |\n'))
+    expect(() => parseRules('# x\n\n## 8. Page\n\n### a | A | B | C\n\n| id | lang | track | en | nl | de | kind | expected | typed | result |\n|---|\n| r | xx | en | e | n | d | typed | a | b | right |\n'))
       .toThrow(/lang "xx"/);
   });
 });

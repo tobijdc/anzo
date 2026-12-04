@@ -102,14 +102,16 @@ describe('validateUserInput', () => {
   });
 
   it('native language and audience come from their lists, passwords follow the role minimum, avatars come from the set', () => {
-    expect(errorsOf({ ...NEW_KID, nativeLang: 'de' }).nativeLang).toBe('invalid');
+    expect(errorsOf({ ...NEW_KID, nativeLang: 'xx' }).nativeLang).toBe('invalid');
     expect(errorsOf({ ...NEW_KID, nativeLang: 'en' })).toEqual({});
+    expect(errorsOf({ ...NEW_KID, nativeLang: 'de' }).nativeLang).toBe('invalid');
     expect(errorsOf({ ...NEW_KID, audience: 'teen' }).audience).toBe('invalid');
     expect(errorsOf({ ...NEW_KID, role: 'admin', password: 'kort' })).toEqual({ password: 'too_short' });
     expect(validateUserInput(db, { ...NEW_KID, password: 'abc' }).min).toBe(4);
     expect(errorsOf({ ...NEW_KID, avatar: 'mickey' }).avatar).toBe('invalid');
     expect(errorsOf({ ...NEW_KID, avatarBg: 'red' }).avatarBg).toBe('invalid');
-    expect(errorsOf({ ...NEW_KID, uiLang: 'de' }).uiLang).toBe('invalid');
+    expect(errorsOf({ ...NEW_KID, uiLang: 'xx' }).uiLang).toBe('invalid');
+    expect(errorsOf({ ...NEW_KID, uiLang: 'de' })).toEqual({});
     expect(errorsOf({ ...NEW_KID, displayName: ' ' }).displayName).toBe('invalid');
     expect(errorsOf({ ...NEW_KID, displayName: 'x'.repeat(31) }).displayName).toBe('invalid');
   });
@@ -285,7 +287,8 @@ describe('preferences (PATCH /api/auth/me)', () => {
     const kid1 = await login(app, 'kid1');
     expect((await kid1.get('/api/auth/me')).body.user).toMatchObject({ uiLang: 'nl', avatar: 'cat', avatarBg: 'sky', nativeLang: 'nl' });
     expect((await kid1.patch('/api/auth/me').send({ uiLang: 'en' })).body.user.uiLang).toBe('en');
-    expect((await kid1.patch('/api/auth/me').send({ avatar: 'panda', avatarBg: 'rose' })).body.user).toMatchObject({ avatar: 'panda', avatarBg: 'rose', uiLang: 'en' });
+    expect((await kid1.patch('/api/auth/me').send({ uiLang: 'de' })).body.user.uiLang).toBe('de');
+    expect((await kid1.patch('/api/auth/me').send({ avatar: 'panda', avatarBg: 'rose' })).body.user).toMatchObject({ avatar: 'panda', avatarBg: 'rose', uiLang: 'de' });
     expect((await kid1.patch('/api/auth/me').send({ uiLang: 'fr' })).body).toEqual({ error: 'invalid_preferences', fields: { uiLang: 'invalid' } });
     expect((await kid1.patch('/api/auth/me').send({ role: 'admin' })).body).toEqual({ error: 'invalid_preferences', fields: { body: 'empty' } });
     expect((await kid1.get('/api/auth/me')).body.user.role).toBe('child');
@@ -412,9 +415,12 @@ describe('progress reset API', () => {
     expect(ok.status).toBe(200);
     expect(ok.body).toMatchObject({ xpBefore: XP_L1, xpAfter: 0, stats: { xp: 0, streak: 1 } });
 
-    // In English the word is RESET.
+    // In English the word is RESET; in German LÖSCHEN.
     await kid1.patch('/api/auth/me').send({ uiLang: 'en' });
     expect((await kid1.post('/api/progress/reset').send({ ...body, confirm: 'RESET' })).status).toBe(200);
+    await kid1.patch('/api/auth/me').send({ uiLang: 'de' });
+    expect((await kid1.post('/api/progress/reset').send({ ...body, confirm: 'RESET' })).body).toEqual({ error: 'confirm_mismatch', word: 'LÖSCHEN' });
+    expect((await kid1.post('/api/progress/reset').send({ ...body, confirm: 'LÖSCHEN' })).status).toBe(200);
 
     // Admins have no courses, so nothing to reset; a course the learner is not in is not theirs to reset.
     expect((await admin.post('/api/progress/reset').send({ scope: 'track', password: 'beheer-test-1', confirm: 'RESET' })).body).toEqual({ error: 'invalid_scope' });
@@ -446,8 +452,9 @@ describe('migration 003 on a database of the shape before it', () => {
     ]);
     expect(db.prepare('SELECT user_id, lesson_id, xp FROM lesson_completions').all()).toEqual([{ user_id: 1, lesson_id: null, xp: 50 }]);
     expect(db.prepare('SELECT xp, streak_current FROM user_stats WHERE user_id = 1').get()).toEqual({ xp: 50, streak_current: 2 });
-    expect(() => db.prepare("UPDATE users SET ui_lang = 'fr' WHERE id = 1").run()).toThrow(/CHECK/);
-    // native_lang has no CHECK since 008: the list lives in server/src/lib/langs.js (API validation, integrity check).
+    expect(db.prepare("UPDATE users SET ui_lang = 'de' WHERE id = 1").run().changes).toBe(1);
+    // ui_lang has no CHECK since 028: values are validated against server/src/lib/langs.js (API validation, integrity check).
+    // native_lang has no CHECK since 008, for the same reason.
     expect(db.prepare('SELECT track FROM user_courses ORDER BY user_id').pluck().all()).toEqual(['en', 'fr']);
   });
 });

@@ -46,7 +46,7 @@ and every word a learner sees can be tapped to hear it, at normal or slow speed.
   a dictation that is not quite right comes back with every word marked. The rules are listed in the app (*What counts as correct*).
 - Practice of the words a learner finds hardest, XP, a daily streak and goal, badges, a mascot per course, and a family board
   with a shared family goal.
-- Each account has its own interface language (Dutch or English), its own courses and a light or dark theme.
+- Each account has its own interface language (Dutch, English or German), its own courses and a light or dark theme.
 
 **For the admin (in the browser)**
 

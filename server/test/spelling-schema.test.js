@@ -183,7 +183,7 @@ describe('migration 023: spelling tables', () => {
       insertAttempt(db, runId, kid1, cardId, { first: true });
       db.prepare("INSERT INTO daily_goal_days (user_id, day, goal, xp, reached_at) VALUES (?, '2026-09-01', 20, 30, 'x')").run(kid1);
 
-      expect(runMigrations(db)).toEqual(['026_spelling_scoring.sql', '027_spelling_goal_snapshot.sql']);
+      expect(runMigrations(db)).toEqual(['026_spelling_scoring.sql', '027_spelling_goal_snapshot.sql', '028_ui_lang_check.sql']);
       expect(db.prepare('SELECT eligible, awarded_day, award_rank, goal_at_answer FROM spelling_attempts').get())
         .toEqual({ eligible: 0, awarded_day: null, award_rank: null, goal_at_answer: null });
       expect(db.prepare('SELECT spelling_only FROM daily_goal_days').pluck().get()).toBe(0);

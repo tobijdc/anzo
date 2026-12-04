@@ -1,0 +1,1254 @@
+{
+  "app": {
+    "name": "Anzo",
+    "loading": "Einen Moment…",
+    "error": "Da ist etwas schiefgelaufen. Versuch es noch einmal.",
+    "offline": "Keine Verbindung zu Anzo.",
+    "retry": "Noch einmal",
+    "back": "Zurück",
+    "cancel": "Abbrechen",
+    "save": "Speichern"
+  },
+  "languages": {
+    "en": "Englisch",
+    "fr": "Französisch",
+    "nl": "Niederländisch",
+    "fr-en": "Französisch"
+  },
+  "uiLanguages": {
+    "nl": "Niederländisch",
+    "en": "Englisch",
+    "de": "Deutsch"
+  },
+  "login": {
+    "title": "Wer bist du?",
+    "hello": "Hallo {name}!",
+    "password": "Passwort",
+    "username": "Benutzername",
+    "submit": "Anmelden",
+    "wrong": "Das Passwort stimmt nicht.",
+    "tooMany": "Zu oft versucht. Warte eine Minute.",
+    "otherAccount": "Anderes Konto",
+    "otherTitle": "Mit deinem Benutzernamen anmelden",
+    "language": "Sprache der App"
+  },
+  "home": {
+    "greeting": "Hallo {name}!",
+    "levels": "Niveaus",
+    "settings": "Einstellungen",
+    "xp": "XP",
+    "xpLabel": "{n} XP",
+    "streakLabel": "{n} Tage in Folge",
+    "empty": "Es gibt noch keine Lektionen.",
+    "lessonDone": "{title}: fertig",
+    "lessonCurrent": "{title}: Start",
+    "lessonLocked": "{title}: gesperrt",
+    "start": "Start",
+    "lessonOptional": "{title}: darfst du überspringen",
+    "optionalLevel": "Darfst du überspringen: du beginnst weiter oben",
+    "levelBarLabel": "Niveau {level}, {unit}, {n}% fertig. Öffne die Übersicht der Niveaus",
+    "currentLesson": "Aktuelle Lektion",
+    "practice": "Üben",
+    "practiceLabel": "Üben: {n} Wörter zum Wiederholen",
+    "practiceCaughtUp": "Üben: alles wiederholt",
+    "profile": "Mein Profil",
+    "todayXp": "{xp} / {goal} XP heute",
+    "goalRingLabel": "Tagesziel: {xp} von {goal} XP",
+    "adminLink": "Verwaltung",
+    "lessonExtraDone": "{title}: Zusatzübung, erledigt",
+    "branchLevel": "so viele Lektionen, wie du willst, oder keine",
+    "extraNumbered": "{title} {n}"
+  },
+  "levels": {
+    "title": "Niveaus",
+    "available": "Verfügbar",
+    "planned": "Demnächst",
+    "roadmap": "Später",
+    "percentDone": "{n}% fertig",
+    "goHere": "Hier entlang",
+    "close": "Schließen",
+    "optional": "Darfst du überspringen: du beginnst weiter oben",
+    "current": "Hier bist du jetzt",
+    "preview": "Vorschau",
+    "extrasDone": "Zusatzübung: {n} von {total}",
+    "branch": "Wahlrichtung",
+    "branchOf": "Wähle sie nach {level}: so viele du willst, oder keine"
+  },
+  "exercise": {
+    "multiple_choice": {
+      "fromTarget": "Was bedeutet das?",
+      "toTarget": "Wie sagt man das auf {language}?"
+    },
+    "match_pairs": "Finde die Paare",
+    "build_sentence": "Übersetze diesen Satz",
+    "fill_blank": {
+      "choose": "Füll ein",
+      "type": "Tippe das Wort",
+      "finiteVerb": "Tippe das Verb in der richtigen Form",
+      "wordForm": "Mach aus dem Wort in Großbuchstaben ein Wort, das in die Lücke passt"
+    },
+    "listen_choose": {
+      "target": "Was hörst du?",
+      "native": "Was bedeutet das Wort, das du hörst?",
+      "nativeSentence": "Was bedeutet der Satz, den du hörst?"
+    },
+    "listen_type": "Tippe, was du hörst",
+    "speak": "Sprich nach",
+    "reading": {
+      "mc": "Lies den Text und beantworte die Frage",
+      "true_false_notgiven": "Lies den Text: stimmt das, stimmt das nicht, oder steht es nicht drin?",
+      "match_heading": "Lies den Text: Welche Überschrift passt zum Absatz?",
+      "summary": "Lies den Text: Welche Zusammenfassung passt am besten?",
+      "match_texts": "Lies die Texte: Wer sagt was? Wähle zu jedem Satz eine Person"
+    },
+    "dialogue": {
+      "mc": "Lies das Gespräch und beantworte die Frage",
+      "true_false_notgiven": "Lies das Gespräch: stimmt das, stimmt das nicht, oder steht es nicht drin?",
+      "summary": "Lies das Gespräch: Welche Zusammenfassung passt am besten?"
+    },
+    "listening": {
+      "mc": "Hör zu und beantworte die Frage",
+      "true_false_notgiven": "Hör zu: stimmt das, stimmt das nicht, oder wird es nicht gesagt?",
+      "match_heading": "Hör zu: Welche Überschrift passt zum Absatz?",
+      "complete": "Hör zu und ergänze den Satz (1 bis 3 Wörter)"
+    },
+    "order_paragraphs": "Bring die Teile in die richtige Reihenfolge",
+    "cloze": {
+      "choose": "Füll die Lücken",
+      "type": "Tippe die fehlenden Wörter"
+    },
+    "open_cloze": "Tippe in jede Lücke ein Wort",
+    "word_form": "Mach in jeder Lücke aus dem Wort in Großbuchstaben ein passendes Wort",
+    "gap_sentence": "Im Text fehlen Sätze: Setze in jede Lücke den richtigen Satz (ein Satz bleibt übrig)",
+    "transform": "Vervollständige den zweiten Satz so, dass er dasselbe bedeutet wie der erste. Verwende das vorgegebene Wort unverändert (2 bis 6 Wörter)"
+  },
+  "lesson": {
+    "backHome": "Zurück zur Startseite",
+    "check": "Prüfen",
+    "continue": "Weiter",
+    "quit": "Beenden",
+    "progress": "{done} von {total}",
+    "correct": "Super!",
+    "wrong": "Noch nicht richtig",
+    "correctAnswer": "Richtige Antwort:",
+    "accents": "Achte auf die Akzente:",
+    "pairsWrong": "Ein Paar war falsch.",
+    "comesBack": "Das kommt gleich noch einmal.",
+    "hint": "Tipp: {hint}",
+    "typeHere": "Hier tippen…",
+    "typeLabel": "Deine Antwort",
+    "blank": "leeres Feld",
+    "yourSentence": "Dein Satz",
+    "wordBank": "Wörter",
+    "reservedTitle": "Demnächst",
+    "reservedText": "Diese Art von Übung kommt bald.",
+    "skip": "Überspringen",
+    "listen": "Hör zu",
+    "notFound": "Diese Lektion gibt es nicht.",
+    "spelling": "Fast! So schreibt man das:",
+    "typeWhatYouHear": "Tippe, was du hörst…",
+    "listenAgain": "Noch einmal hören",
+    "alsoNL": "In den Niederlanden: {nl} (für {word})",
+    "capsNote": "Großbuchstaben und Punkte zählen nicht.",
+    "extraWords": "Nicht im Satz: {words}",
+    "mark": {
+      "wrong": "falsch",
+      "missing": "vergessen",
+      "accents": "achte auf die Akzente",
+      "spelling": "fast richtig"
+    }
+  },
+  "done": {
+    "title": "Lektion geschafft!",
+    "score": "Punkte",
+    "scoreValue": "{n}%",
+    "xpEarned": "+{n}",
+    "streak": "{n} Tage in Folge",
+    "streakOne": "1 Tag in Folge",
+    "again": "Noch einmal",
+    "goalReached": "Tagesziel erreicht!",
+    "badgeClose": "Weiter",
+    "continue": "Weiter",
+    "lowScore": "Schwierig? Mach sie noch einmal: beim zweiten Mal merkst du sie dir besser."
+  },
+  "settings": {
+    "title": "Einstellungen",
+    "language": "Sprache der App",
+    "languageHelp": "Die Sprachen in den Lektionen bleiben, wie sie sind.",
+    "avatar": "Wähle deinen Avatar",
+    "avatarColour": "Farbe",
+    "avatarSaved": "Dein Avatar wurde geändert.",
+    "changePassword": "Passwort ändern",
+    "current": "Aktuelles Passwort",
+    "next": "Neues Passwort",
+    "repeat": "Neues Passwort noch einmal",
+    "save": "Speichern",
+    "saved": "Dein Passwort wurde geändert.",
+    "mismatch": "Die neuen Passwörter sind nicht gleich.",
+    "tooShort": "Wähle mindestens {min} Zeichen.",
+    "wrongCurrent": "Dein aktuelles Passwort stimmt nicht.",
+    "logout": "Abmelden",
+    "reset": "Fortschritt löschen",
+    "resetIntro": "Starte mit einem Niveau oder mit allem neu. Deine XP aus diesen Lektionen gehen verloren; deine Serie bleibt.",
+    "resetNothing": "Dieses Konto hat keinen Fortschritt zum Löschen.",
+    "resetScope": "Was möchtest du löschen?",
+    "resetScopeTrack": "Alles von {language}",
+    "resetScopePack": "Niveau {cefr} ({title})",
+    "resetNext": "Weiter",
+    "resetConfirmTitle": "Bist du sicher?",
+    "resetConfirmText": "Du löschst: {scope}. Das kann nicht rückgängig gemacht werden.",
+    "resetPassword": "Dein Passwort",
+    "resetTypeWord": "Tippe {word} zur Bestätigung",
+    "resetWord": "LÖSCHEN",
+    "resetSubmit": "Löschen",
+    "resetDone": "Gelöscht: {scope}.",
+    "resetWrongPassword": "Das Passwort stimmt nicht.",
+    "resetWrongWord": "Tippe genau {word}.",
+    "dailyGoal": "Tagesziel",
+    "dailyGoalHelp": "So viele XP möchtest du jeden Tag schaffen. Der Ring um deinen Begleiter auf der Startseite zeigt, wie weit du bist.",
+    "soundEffects": "Soundeffekte",
+    "soundEffectsHelp": "Ein Klingeln bei einer richtigen Antwort, ein leiser Ton bei einer falschen und ein Tusch am Ende einer Lektion.",
+    "autoplay": "Wörter automatisch abspielen",
+    "autoplayHelp": "Fragen und Hörübungen in der Sprache, die du lernst, werden einmal vorgelesen, wenn sie erscheinen. Die Knöpfe 🔊 und 🐢 funktionieren immer.",
+    "showOnBoard": "Zeig mich auf dem Familienbrett",
+    "showOnBoardHelp": "Deine XP dieser Woche und die Tage, an denen du geübt hast, neben denen der anderen. Jeden Montag beginnt das Brett neu.",
+    "theme": "Darstellung",
+    "themeHelp": "System folgt der Einstellung des Geräts.",
+    "themeSystem": "System",
+    "themeLight": "Hell",
+    "themeDark": "Dunkel"
+  },
+  "admin": {
+    "title": "Verwaltung",
+    "users": "Benutzer",
+    "addUser": "Benutzer hinzufügen",
+    "newUserTitle": "Neuer Benutzer",
+    "editUserTitle": "{name} bearbeiten",
+    "edit": "Bearbeiten",
+    "name": "Name",
+    "role": "Rolle",
+    "roleChild": "Lernende",
+    "roleAdmin": "Administrator",
+    "track": "Sprache",
+    "noTrack": "—",
+    "xp": "XP",
+    "streak": "Serie",
+    "lessons": "Lektionen",
+    "statsLine": "{xp} XP · Serie {streak} · Lektionen fertig: {lessons}",
+    "xpStreak": "{xp} XP · Serie {streak}",
+    "hiddenFromLogin": "nicht auf dem Anmeldebildschirm",
+    "userCreated": "{name} wurde hinzugefügt.",
+    "userSaved": "Gespeichert.",
+    "form": {
+      "username": "Benutzername",
+      "usernameHelp": "2–24 Zeichen: Kleinbuchstaben, Ziffern, - und _. Kann später nicht geändert werden.",
+      "displayName": "Name auf dem Bildschirm",
+      "role": "Rolle",
+      "uiLang": "Sprache der App",
+      "avatar": "Avatar",
+      "password": "Startpasswort",
+      "newPassword": "Neues Passwort (leer lassen, um es zu behalten)",
+      "passwordHelp": "Mindestens {min} Zeichen.",
+      "mustChange": "Muss das Passwort bei der ersten Anmeldung ändern",
+      "showOnLogin": "Auf dem Anmeldebildschirm sichtbar",
+      "canSelfReset": "Darf den eigenen Fortschritt löschen",
+      "create": "Hinzufügen",
+      "startPack": "Startniveau",
+      "startPackHelp": "Lektionen früherer Niveaus bleiben spielbar, sind aber nicht verpflichtend; der Pfad beginnt bei der ersten Lektion dieses Niveaus.",
+      "nativeLang": "Muttersprache",
+      "nativeLangHelp": "Die Bedeutungen in den Übungen stehen in dieser Sprache, und dafür werden Kurse angeboten. Ändern behält den ganzen Fortschritt.",
+      "audience": "Anrede",
+      "audienceHelp": "Erwachsene werden in den wenigen Texten, die sich an ein Kind wenden, als Erwachsene angesprochen.",
+      "canSelfEnroll": "Darf selbst Kurse hinzufügen und verbergen",
+      "firstCourse": "Erster Kurs",
+      "firstCourseNone": "Noch keiner",
+      "onBoard": "Auf dem Familienbrett sichtbar"
+    },
+    "errors": {
+      "username": {
+        "invalid": "Verwende 2–24 Zeichen: Kleinbuchstaben, Ziffern, - oder _.",
+        "taken": "Dieser Benutzername existiert bereits."
+      },
+      "displayName": "Gib einen Namen ein (höchstens 30 Zeichen).",
+      "password": "Mindestens {min} Zeichen.",
+      "last_admin": "Der letzte Administrator kann nicht entfernt oder zum Kind gemacht werden.",
+      "cannot_delete_self": "Du kannst dein eigenes Konto nicht löschen.",
+      "cannot_demote_self": "Du kannst dich nicht selbst zum Kind machen.",
+      "confirm_mismatch": "Der Benutzername stimmt nicht.",
+      "startPack": "Dieses Startniveau gibt es für diese Sprache nicht.",
+      "course": "Dieser Kurs wird für diese Muttersprache nicht angeboten."
+    },
+    "newPassword": "Neues Passwort für {name}",
+    "setPassword": "Passwort festlegen",
+    "passwordSet": "Passwort für {name} festgelegt.",
+    "tooShort": "Mindestens {min} Zeichen.",
+    "viewProgress": "Lektionen anzeigen",
+    "hideProgress": "Lektionen ausblenden",
+    "lesson": "Lektion",
+    "status": "Status",
+    "score": "Punkte",
+    "times": "Mal",
+    "statusDone": "Fertig",
+    "statusOpen": "Noch nicht",
+    "resetProgress": "Fortschritt löschen",
+    "resetScope": "Was löschen?",
+    "confirmReset": "{scope} von {name} löschen? Die XP dieser Lektionen gehen verloren, die Serie bleibt. Das kann nicht rückgängig gemacht werden.",
+    "confirmYes": "Ja, löschen",
+    "confirmNo": "Abbrechen",
+    "resetDone": "Gelöscht für {name}: {scope}.",
+    "noLessons": "Keine Lektionen für diesen Benutzer.",
+    "deleteUser": "Benutzer löschen",
+    "deleteTitle": "{name} löschen?",
+    "deleteText": "Alles von {name} geht verloren: Konto, XP, Serie und Fortschritt. Das kann nicht rückgängig gemacht werden.",
+    "deleteTypeName": "Tippe {username} zur Bestätigung",
+    "deleteConfirm": "Löschen",
+    "deleted": "{name} wurde gelöscht.",
+    "logout": "Abmelden",
+    "progress": "Fortschritt",
+    "openReport": "Fortschrittsbericht",
+    "reportTitle": "Fortschritt von {name}",
+    "summary": "Überblick",
+    "xpTotal": "XP",
+    "streakNow": "Serie",
+    "streakBestLabel": "Längste Serie",
+    "wordsLearned": "Wörter gelernt",
+    "practiceSessions": "Übungssitzungen",
+    "badgesEarned": "Abzeichen",
+    "levelsDone": "Lektionen pro Niveau",
+    "levelLine": "{done} von {total} Lektionen ({n} %)",
+    "activity": "Aktivität, letzte 30 Tage",
+    "legendLessons": "Lektionen",
+    "legendPractice": "Üben",
+    "chartLabel": "XP pro Tag, letzte 30 Tage: Lektionen und Üben",
+    "dayXp": "{day}: {lessons} XP Lektionen, {practice} XP Üben",
+    "daysActive": "Tage mit einer Lektion oder Übung",
+    "dayActive": "{day}: aktiv",
+    "dayInactive": "{day}: nicht aktiv",
+    "timeSpent": "Zeit pro Tag",
+    "minutes": "{n} Min.",
+    "unknown": "unbekannt",
+    "timeNote": "Lektionen von vor dieser Messung haben keine Dauer; diese Tage stehen als unbekannt.",
+    "dayMinutes": "{day}: {n} Min.",
+    "dayUnknown": "{day}: Dauer unbekannt",
+    "accuracy": "Richtig beim ersten Versuch",
+    "typeCol": "Art",
+    "last30": "30 Tage",
+    "allTime": "Immer",
+    "accuracyCell": "{pct} % ({correct}/{total})",
+    "none": "—",
+    "weakest": "Schwächste Wörter",
+    "itemCol": "Wort oder Satz (Bedeutung)",
+    "strengthCol": "Stärke",
+    "lastSeenCol": "Zuletzt gesehen",
+    "wrongCol": "Falsch",
+    "noWeakest": "Noch keine Wörter geübt.",
+    "reportBack": "Zurück zu {name}",
+    "dayCol": "Tag",
+    "showTable": "Als Tabelle anzeigen",
+    "audience": {
+      "child": "Kind",
+      "adult": "Erwachsener"
+    },
+    "courses": {
+      "title": "Kurse",
+      "active": "Aktiv",
+      "hidden": "Verborgen",
+      "notOffered": "Für diese Muttersprache nicht angeboten",
+      "makeActive": "Aktiv machen",
+      "hide": "Verbergen",
+      "restore": "Zurückholen",
+      "add": "Kurs hinzufügen",
+      "addButton": "Hinzufügen",
+      "none": "Noch keine Kurse.",
+      "line": "{n}% der Lektionen · {xp} XP",
+      "startLevel": "Startniveau",
+      "progressFor": "Kurs"
+    },
+    "reportCourse": "Kurs: {language} (XP, Serie und Aktivität: alle Kurse zusammen)",
+    "xpCourse": "XP in diesem Kurs",
+    "preview": {
+      "title": "Vorschau: {level}",
+      "open": "Ansehen",
+      "intro": "Spiele eine Lektion, wie eine Lernende sie sieht. Es wird nichts gespeichert: kein Fortschritt, keine XP und keine Antworten.",
+      "lessons": "{n} Übungen",
+      "extra": "freiwillig",
+      "back": "Zurück zu den Lektionen",
+      "done": "Lektion gespielt: {score}% auf Anhieb richtig (nichts gespeichert).",
+      "quit": "Zurück zu den Lektionen",
+      "banner": "Vorschau — es wird nichts gespeichert"
+    },
+    "myCourse": "Mein Kurs: {language}",
+    "learn": "Selbst eine Sprache lernen",
+    "statusOptional": "Nicht verpflichtend"
+  },
+  "audio": {
+    "play": "Hör zu",
+    "playSlow": "Langsam hören",
+    "playWord": "Hör zu: {word}",
+    "missing": "Der Ton für diese Übung fehlt."
+  },
+  "avatars": {
+    "fox": "Fuchs",
+    "owl": "Eule",
+    "cat": "Katze",
+    "dog": "Hund",
+    "bear": "Bär",
+    "rabbit": "Kaninchen",
+    "panda": "Panda",
+    "frog": "Frosch",
+    "penguin": "Pinguin",
+    "lion": "Löwe",
+    "mouse": "Maus",
+    "koala": "Koala",
+    "pig": "Schwein",
+    "hedgehog": "Igel",
+    "robot": "Roboter",
+    "dino": "Dino"
+  },
+  "colours": {
+    "sky": "Himmel",
+    "mint": "Minze",
+    "sun": "Sonne",
+    "peach": "Pfirsich",
+    "lilac": "Flieder",
+    "rose": "Rosé",
+    "sand": "Sand",
+    "teal": "Blaugrün"
+  },
+  "forcePassword": {
+    "title": "Ändere zuerst dein Passwort",
+    "text": "Dieses Konto hat noch ein Passwort, das jemand anders festgelegt hat. Wähle ein eigenes Passwort mit mindestens {min} Zeichen, um weiterzumachen.",
+    "submit": "Passwort speichern"
+  },
+  "voices": {
+    "title": "Stimmen",
+    "intro": "Alle Lektionen sind vorab mit einer Stimme pro Sprache eingesprochen. Die Stimme wird auf dem Server gewählt (siehe die Anleitung für die Verwaltung, Abschnitt Audio).",
+    "voice": "Stimme",
+    "licence": "Lizenz",
+    "tempoLabel": "Sprechtempo",
+    "tempo": "{normal} (normal), {slow} (langsam)",
+    "noSample": "Die Probeaufnahme ist noch nicht gemacht (npm run audio:render).",
+    "assessment": {
+      "permissive": "frei verwendbar",
+      "share-alike": "frei, gleich teilen",
+      "copyleft": "Copyleft",
+      "non-commercial": "nicht kommerziell",
+      "unclear": "unklar"
+    },
+    "dialogueTitle": "Zweite Stimme (Gespräche)"
+  },
+  "mascot": {
+    "idle1": "Wollen wir zusammen lernen?",
+    "idle2": "Ich habe Lust auf eine Lektion!",
+    "idle3": "Hallo! Bereit für heute?",
+    "sleeping1": "Üben wir heute noch ein bisschen?",
+    "sleeping2": "Zzz… noch eine Lektion heute?",
+    "sleeping3": "Deine Serie wartet auf dich!",
+    "correct1": "Super!",
+    "correct2": "Gut gemacht!",
+    "correct3": "Genau richtig!",
+    "correct4": "Du schaffst das!",
+    "wrong1": "Fast! Du bekommst ihn gleich noch einmal.",
+    "wrong2": "Macht nichts, so lernst du.",
+    "wrong3": "Beim nächsten Mal klappt es!",
+    "wrong4": "Gut versucht!",
+    "celebrate1": "Wie toll von dir!",
+    "celebrate2": "Hurra, geschafft!",
+    "celebrate3": "Du bist klasse!",
+    "goal1": "Tagesziel erreicht, hurra!",
+    "goal2": "Dein Tagesziel ist geschafft!"
+  },
+  "spelling": {
+    "title": "Rechtschreibung",
+    "intro": "Hör ein Wort und tippe es. Für die Rechtschreibung brauchst du keinen Kurs.",
+    "tileWords": "{n} Wörter warten",
+    "tileWordsOne": "1 Wort wartet",
+    "tileResume": "Es wartet noch eine Runde",
+    "tileCaughtUp": "Gerade nichts zu wiederholen",
+    "tileNoBank": "Noch keine Wörterliste",
+    "start": "Start",
+    "resume": "Runde fortsetzen",
+    "hearPrompt": "Tippe das Wort, das du hörst.",
+    "sentence": "So klingt es in einem Satz",
+    "progress": "Wort {n} von {total}",
+    "progressLabel": "Rechtschreibung, Wort {n} von {total}",
+    "quit": "Rechtschreibung beenden",
+    "youWrote": "Du hast geschrieben:",
+    "correctSpelling": "Richtig geschrieben:",
+    "marked": "Die Buchstaben, die sich unterscheiden, sind markiert.",
+    "audioFailed": "Der Ton wurde nicht abgespielt. Tippe noch einmal auf den Lautsprecher.",
+    "stale": "Dieses Wort wurde schon beantwortet. Hier ist das nächste.",
+    "notBack": "Dieses Wort kommt in dieser Runde nicht zurück.",
+    "loadFailed": "Die Rechtschreibung kann jetzt nicht starten.",
+    "reason": {
+      "no_bank": "Es gibt noch keine Wörterliste für die Rechtschreibung. Eine erwachsene Person kann eine hinzufügen.",
+      "nothing_due": "Gerade gibt es nichts zu wiederholen. Komm später zurück!",
+      "no_cards": "Gerade gibt es nichts zu üben. Komm später zurück.",
+      "run_finished": "Diese Runde ist schon fertig.",
+      "run_not_found": "Wir finden diese Runde nicht. Vielleicht gehört sie zu einem anderen Konto.",
+      "audio_missing": "Der Ton für dieses Wort fehlt. Versuch es später noch einmal.",
+      "card_missing": "Dieses Wort steht nicht mehr in der Wörterliste."
+    },
+    "doneTitle": "Runde geschafft!",
+    "doneScore": "{correct} von {answered} Wörtern richtig geschrieben.",
+    "doneScoreOne": "Du hast das Wort richtig geschrieben.",
+    "doneFamily": "Zum Familienbrett",
+    "doneAgain": "Noch eine Runde"
+  },
+  "practice": {
+    "title": "Üben",
+    "sheetTitle": "Üben",
+    "close": "Schließen",
+    "dueTitle": "Wiederholen",
+    "dueText": "{n} Wörter sind zum Wiederholen bereit.",
+    "dueTextOne": "1 Wort ist zum Wiederholen bereit.",
+    "caughtUp": "Alles wiederholt!",
+    "caughtUpText": "Du übst jetzt deine letzten Lektionen.",
+    "mistakesTitle": "Meine Fehler",
+    "mistakesText": "{n} Übungen, die du zuletzt falsch hattest.",
+    "mistakesTextOne": "1 Übung, die du zuletzt falsch hattest.",
+    "mistakesNone": "Keine Fehler zum Üben. Super!",
+    "start": "Start",
+    "locked": "Üben geht nach deiner ersten Lektion.",
+    "lockedTitle": "Einen Moment noch",
+    "loadFailed": "Üben geht gerade nicht.",
+    "doneTitle": "Gut geübt!",
+    "again": "Noch einmal üben",
+    "quit": "Üben beenden"
+  },
+  "goal": {
+    "title": "Wähle dein Tagesziel",
+    "text": "Wie viele XP möchtest du jeden Tag schaffen?",
+    "calm": "Ruhig",
+    "normal": "Normal",
+    "fanatic": "Ehrgeizig",
+    "xp": "{n} XP pro Tag",
+    "reached": "Tagesziel erreicht!",
+    "label": "Tagesziel"
+  },
+  "badges": {
+    "first-lesson": {
+      "title": "Erste Lektion",
+      "condition": "Mach deine erste Lektion"
+    },
+    "first-practice": {
+      "title": "Erstes Üben",
+      "condition": "Mach deine erste Übungssitzung"
+    },
+    "lessons-10": {
+      "title": "10 Lektionen",
+      "condition": "Mach 10 Lektionen"
+    },
+    "lessons-50": {
+      "title": "50 Lektionen",
+      "condition": "Mach 50 Lektionen"
+    },
+    "lessons-100": {
+      "title": "100 Lektionen",
+      "condition": "Mach 100 Lektionen"
+    },
+    "streak-3": {
+      "title": "3 Tage in Folge",
+      "condition": "Lerne 3 Tage in Folge"
+    },
+    "streak-7": {
+      "title": "7 Tage in Folge",
+      "condition": "Lerne 7 Tage in Folge"
+    },
+    "streak-30": {
+      "title": "30 Tage in Folge",
+      "condition": "Lerne 30 Tage in Folge"
+    },
+    "streak-100": {
+      "title": "100 Tage in Folge",
+      "condition": "Lerne 100 Tage in Folge"
+    },
+    "perfect-lesson": {
+      "title": "Fehlerfrei",
+      "condition": "Mach eine Lektion ohne Fehler"
+    },
+    "unit-complete": {
+      "title": "Einheit fertig",
+      "condition": "Mach alle Lektionen einer Einheit"
+    },
+    "words-50": {
+      "title": "50 Wörter",
+      "condition": "Lerne 50 Wörter richtig"
+    },
+    "words-250": {
+      "title": "250 Wörter",
+      "condition": "Lerne 250 Wörter richtig"
+    },
+    "words-500": {
+      "title": "500 Wörter",
+      "condition": "Lerne 500 Wörter richtig"
+    },
+    "words-1000": {
+      "title": "1000 Wörter",
+      "condition": "Lerne 1000 Wörter richtig"
+    },
+    "goal-week": {
+      "title": "Eine Woche voller Ziele",
+      "condition": "Erreiche 7 Tage in Folge dein Tagesziel"
+    },
+    "level": {
+      "title": "{level} fertig",
+      "condition": "Mach alle Lektionen von {level}"
+    },
+    "newTitle": "Neues Abzeichen!",
+    "newTitleMany": "{n} neue Abzeichen!",
+    "unitsCount": "Einheiten fertig: {n}",
+    "earnedOn": "Erreicht am {date}",
+    "locked": "Noch nicht erreicht",
+    "bug-hunter": {
+      "title": "Fehlersucher",
+      "condition": "Melde einen Fehler, der danach behoben wird"
+    }
+  },
+  "profile": {
+    "title": "Mein Profil",
+    "xp": "XP",
+    "streak": "Serie",
+    "streakBest": "Längste Serie",
+    "words": "Wörter gelernt",
+    "badges": "Abzeichen",
+    "goalWeek": "Tagesziel diese Woche",
+    "goalDayReached": "{day}: Tagesziel erreicht ({xp} XP)",
+    "goalDayMissed": "{day}: {xp} XP",
+    "days": "{n} Tage",
+    "daysOne": "1 Tag",
+    "courses": "Deine Kurse",
+    "courseLine": "{xp} XP · {words} Wörter gelernt · {lessons} Lektionen"
+  },
+  "exerciseTypes": {
+    "multiple_choice": "Mehrfachauswahl",
+    "listen_choose": "Hören und wählen",
+    "match_pairs": "Paare finden",
+    "fill_blank": "Ausfüllen",
+    "build_sentence": "Satz bauen",
+    "listen_type": "Hören und tippen"
+  },
+  "messages": {
+    "fixed": "Danke! Deine Meldung hat einen Fehler behoben.",
+    "checked": "Danke! Wir haben es geprüft: Es war richtig.",
+    "fixedAdult": "Danke für deine Meldung: Ein Fehler wurde damit behoben.",
+    "checkedAdult": "Danke für deine Meldung. Wir haben die Übung geprüft: Sie war richtig.",
+    "title": "Nachricht für dich",
+    "ok": "Okay!",
+    "badge": "Du hast ein neues Abzeichen!"
+  },
+  "report": {
+    "flag": "Fehler melden",
+    "info": "Was ist das?",
+    "infoText": "Glaubst du, dass hier ein Fehler ist? Tippe auf die Fahne, dann schaut eine erwachsene Person danach.",
+    "infoTextAdult": "Glaubst du, dass hier ein Fehler ist? Tippe auf die Fahne, dann schaut die Verwaltung danach.",
+    "title": "Was stimmt nicht?",
+    "note": "Möchtest du etwas dazu sagen? (darf auch leer bleiben)",
+    "pick": "Tippe an, was nicht stimmt:",
+    "reason": {
+      "native": "Die Bedeutung auf {native} stimmt nicht",
+      "target": "Der Text auf {language} stimmt nicht",
+      "audio": "Der Ton stimmt nicht",
+      "other": "Etwas anderes"
+    },
+    "thanks": "Danke! 🙂",
+    "sent": "Gemeldet",
+    "close": "Schließen",
+    "failed": "Das Senden hat nicht geklappt. Versuch es noch einmal.",
+    "limit": "Du hast heute schon viel gemeldet. Morgen geht es wieder!"
+  },
+  "ops": {
+    "tools": "Verwaltungswerkzeuge",
+    "details": "Details",
+    "loadFailed": "Laden hat nicht geklappt. Prüfe die Verbindung und versuch es noch einmal.",
+    "copyFailed": "Kopieren funktioniert in diesem Browser nicht. Verwende den Download-Knopf.",
+    "time": {
+      "never": "nie",
+      "justNow": "gerade eben",
+      "minutes": "vor {n} Min.",
+      "hours": "vor {n} Std.",
+      "days": "vor {n} Tagen",
+      "durationMinutes": "{n} Min.",
+      "durationHours": "{n} Std.",
+      "durationDays": "{n} Tage"
+    },
+    "card": {
+      "hint": "Tipp: {hint}",
+      "heard": "Zu hören:",
+      "answer": "Richtige Antwort:",
+      "acceptAlso": "Auch richtig: {list}"
+    },
+    "corrections": {
+      "title": "Korrekturen",
+      "tab": {
+        "search": "Suchen und verbessern",
+        "history": "Verlauf"
+      },
+      "intro": "Suche ein Wort oder einen Satz eines Kurses (Englisch, Französisch, Niederländisch), eine Bedeutung oder eine Id aus einer Meldung. Öffne es, um es zu verbessern.",
+      "searchPlaceholder": "Wörter und Sätze suchen",
+      "none": "Nichts gefunden.",
+      "exerciseHit": "Übung {id} ({lesson}) verwendet die Teile unten.",
+      "vocabulary": "Wörter",
+      "sentences": "Sätze",
+      "where": "{language} · {level} · {unit}",
+      "usedIn": "in {n} Übung(en)",
+      "kind": {
+        "vocabulary": "Wort",
+        "sentence": "Satz"
+      },
+      "editTitle": "{kind} verbessern",
+      "id": "Id",
+      "levelUnit": "Wo",
+      "pos": "Wortart",
+      "source": "Quelldatei",
+      "gender": {
+        "m": "männlich",
+        "f": "weiblich"
+      },
+      "readOnlyNote": "Id, Wortart und Genus können hier nicht geändert werden: Der Fortschritt der Kinder ist pro Id gespeichert.",
+      "change": "Ändern",
+      "field": {
+        "target": "Text auf {language}",
+        "native": "Bedeutung",
+        "acceptAlso": "Auch als richtig zählen (eines pro Zeile)",
+        "nativeIn": "Bedeutung auf {native}"
+      },
+      "acceptHelp": "Andere Arten, dieselbe Antwort zu schreiben, für Tipp- und Satzbauübungen. Beim Satzbau müssen es dieselben Wörter sein.",
+      "reason": "Warum (darf leer bleiben, bleibt im Verlauf)",
+      "warnAudio": "Der Text auf {language} wurde geändert, deshalb wird die Aufnahme neu gemacht — etwa eine Minute.",
+      "warnUsed": {
+        "vocabulary": "Dieses Wort steht in {n} Übung(en).",
+        "sentence": "Dieser Satz steht in {n} Übung(en)."
+      },
+      "nothingChanged": "Es wurde noch nichts geändert.",
+      "invalid": "Im Formular stimmt etwas nicht; sieh dir die Meldungen oben an.",
+      "error": {
+        "required": "Das darf nicht leer sein.",
+        "too_long": "Das ist zu lang (höchstens 200 Zeichen).",
+        "invalid": "Hier stehen Zeichen, die nicht erlaubt sind.",
+        "too_many": "Höchstens 10 Alternativen."
+      },
+      "submit": "Korrektur speichern",
+      "submitFailed": "Speichern hat nicht geklappt. Versuch es noch einmal.",
+      "submitNote": "Korrekturen werden nacheinander im Hintergrund umgesetzt, meist innerhalb einer Minute; der Verlauf zeigt, wie es gelaufen ist.",
+      "preview": "So sehen die Übungen danach aus",
+      "after": "Nach der Korrektur",
+      "mayChange": "Der Lektionsbauer baut diese Übung vielleicht etwas anders neu.",
+      "exercises": "Übungen, die es verwenden ({n})",
+      "hide": "Diese Übung verbergen",
+      "hideExplain": "Verberge diese Übung, wenn sie als Ganzes nicht stimmt. Die Kinder bekommen sie nicht mehr; ihr Fortschritt bleibt gültig.",
+      "hideReason": "Warum (Pflichtfeld)",
+      "hideYes": "Verbergen",
+      "forReport": "Diese Korrektur gehört zur Meldung der Kinder über Übung {id}. Wenn sie umgesetzt ist, schließt die Meldung und die Kinder bekommen ein Dankeschön.",
+      "queueLine": "{n} Korrektur(en) warten.",
+      "noHistory": "Noch keine Korrekturen.",
+      "status": {
+        "queued": "Wartet",
+        "running": "Läuft",
+        "applied": "Umgesetzt",
+        "rejected": "Nicht umgesetzt",
+        "undone": "Rückgängig gemacht"
+      },
+      "step": {
+        "start": "starten",
+        "preflight": "prüfen",
+        "apply": "die Quelle anpassen",
+        "generate": "die Lektionen neu bauen",
+        "trace": "die Wörterliste prüfen",
+        "lock": "die Ids prüfen",
+        "audio": "Aufnahmen machen",
+        "tests": "die Prüfungen laufen lassen",
+        "commit": "die Version speichern",
+        "reload": "in die App laden",
+        "integrity": "den Fortschritt prüfen",
+        "orphans": "Aufnahmen aufräumen",
+        "push": "pushen"
+      },
+      "reasonLine": "Grund: {reason}",
+      "commit": "Version {commit}",
+      "undoneBy": "Rückgängig gemacht durch Korrektur #{id}.",
+      "nothing": "nichts",
+      "undo": "Rückgängig machen",
+      "undoConfirm": "Diese Korrektur rückgängig machen? Das läuft durch dieselben Prüfungen.",
+      "undoYes": "Ja, rückgängig machen",
+      "undoFailed": "Das Rückgängigmachen konnte nicht eingeplant werden.",
+      "showAll": "Alle {n} Übungen anzeigen",
+      "how": {
+        "title": "So funktioniert es",
+        "what": {
+          "title": "Was du hier tun kannst",
+          "text": "Suche ein Wort oder einen Satz eines Kurses (die Zielsprache, eine Bedeutung oder eine Id aus einer Meldung), öffne es und ändere den Text, die Bedeutung oder die anderen richtigen Antworten, verbirge eine Übung, die als Ganzes falsch ist, oder nimm die Aufnahme neu auf."
+        },
+        "job": {
+          "title": "Wer eine Korrektur umsetzt",
+          "text": "Speichern stellt die Korrektur in eine Warteschlange. Die Inhaltsaufgabe auf diesem Server setzt eine nach der anderen um, meist innerhalb einer Minute: Sie passt die Quelle der Lektion an, baut die Lektionen neu, prüft die Wörterliste und die Ids, macht neue Aufnahmen, wenn sich der Text geändert hat, lässt die Tests laufen, speichert eine Version im Verlauf und lädt die App neu, ohne jemanden abzumelden. Schlägt ein Schritt fehl, wird alles zurückgesetzt und der Verlauf sagt, warum. Künstliche Intelligenz ist daran nicht beteiligt."
+        },
+        "audio": {
+          "title": "Aufnahmen",
+          "text": "Änderst du den Text, werden die Aufnahmen von selbst neu gemacht. Neu aufnehmen (unter der Aufnahme) macht eine neue Aufnahme desselben Textes: Du hörst die alte und die neue und behältst eine. Die Hörprüfung zeigt, wie gut die Aufnahmen sind, und lässt die neue zuerst hören."
+        },
+        "undo": {
+          "title": "Rückgängig machen",
+          "text": "Der Verlauf zeigt jede Korrektur mit ihrem Status. Eine umgesetzte Korrektur kann rückgängig gemacht werden; das läuft über dieselbe Aufgabe."
+        },
+        "reports": {
+          "title": "Die Meldungen der Kinder",
+          "text": "Eine Meldung in Meldungen öffnet die Korrekturseite ihres Wortes oder Satzes. Wird die Korrektur umgesetzt, schließt die Meldung und das Kind bekommt ein Dankeschön."
+        },
+        "limits": {
+          "title": "Was eine Entwicklerin braucht",
+          "text": "Neue Wörter, Sätze, Lektionen oder Einheiten, ein neues Niveau und Regeln in der Ausspracheliste sind Schreibarbeit: Eine Entwicklerin macht sie auf dem Server, mit den Werkzeugen zum Schreiben von Lektionen (docs/developer/content.md), nie in der laufenden App."
+        }
+      },
+      "courseFor": "{language} für alle, die {native} sprechen",
+      "sharedTarget": "Der Text auf {language} gehört auch zu {courses}: Änderst du ihn hier, ändert er sich dort ebenfalls, mit der Aufnahme. Die Bedeutung gehört nur zu diesem Kurs."
+    },
+    "inbox": {
+      "title": "Meldungen",
+      "intro": "Meldungen der Kinder (die 🚩 nach einer Antwort), eine Karte pro Übung, die neueste zuerst.",
+      "empty": "Keine offenen Meldungen.",
+      "count": "{n} Meldung(en)",
+      "reason": {
+        "native": "Die Bedeutung auf {native} stimmt nicht",
+        "target": "Der Text auf {language} stimmt nicht",
+        "audio": "Der Ton stimmt nicht",
+        "other": "Etwas anderes"
+      },
+      "childAnswer": "Antwort: {answer}",
+      "right": "als richtig gezählt",
+      "wrong": "als falsch gezählt",
+      "pairMistakes": "{n} Fehler beim Zuordnen",
+      "asSeen": "So hat es das Kind gesehen",
+      "answerClip": "Aufnahme der richtigen Antwort",
+      "hidden": "Diese Übung ist inzwischen verborgen; die Kinder bekommen sie nicht mehr.",
+      "alreadyCorrect": "War schon richtig",
+      "fix": "Verbessere „{text}“",
+      "ask": "Frage kopieren",
+      "dismiss": "Ablehnen",
+      "sendMessage": "Danke dem Kind mit einer Nachricht auf der Startseite (einmal angezeigt)",
+      "messageLabel": "Nachricht",
+      "multiLang": "Diese Kinder verwenden verschiedene App-Sprachen: Lass den Text so, dann bekommt ihn jede in der eigenen Sprache.",
+      "closeCorrect": "Als richtig schließen",
+      "dismissConfirm": "Ohne Nachricht schließen?",
+      "closedCorrect": "Als richtig geschlossen; {n} Nachricht(en) gesendet.",
+      "closedDismissed": "Abgelehnt.",
+      "copied": "Kopiert: eine fertige Frage auf Deutsch mit der Übung und den Meldungen, um jemanden um eine zweite Meinung zu bitten.",
+      "actionFailed": "Das hat nicht geklappt. Versuch es noch einmal.",
+      "markFixed": "Anders gelöst",
+      "fixedConfirm": "Schon außerhalb der Korrekturen gelöst (z. B. neue Audio)? Jede Lernende bekommt „Deine Meldung hat einen Fehler behoben“ und beim ersten Mal das Abzeichen Fehlersucher.",
+      "closedFixed": "Als gelöst geschlossen: {n} Nachricht(en) gesendet."
+    },
+    "ask": {
+      "intro": "Meldung: {who} mit {native} als Muttersprache hat diese Übung beim Lernen von {language} als falsch gemeldet ({n} Meldung(en)).",
+      "type": "Übungsart:",
+      "instruction": "Angezeigte Anweisung:",
+      "shown": "Angezeigt:",
+      "correct": "Richtige Antwort:",
+      "heard": "Audio:",
+      "meaning": "Bedeutung auf {native} von „{text}“:",
+      "childAnswer": "Antwort des Kindes:",
+      "markedWrong": "als falsch markiert",
+      "markedRight": "als richtig markiert",
+      "reason": "Grund der Meldung:",
+      "note": "Notiz:",
+      "noAnswer": "(keine Antwort erfasst)",
+      "audioOnly": "(nur Audio)",
+      "options": "Optionen:",
+      "tiles": "Wortkacheln:",
+      "hint": "Tipp:",
+      "question": "Sind {language} und {native} für {who} richtig und natürlich? Wenn nicht, formuliere bitte die passende Version.",
+      "who": {
+        "child": "ein Kind (8–10 Jahre)",
+        "adult": "eine erwachsene lernende Person"
+      }
+    },
+    "system": {
+      "title": "System",
+      "refresh": "Aktualisieren",
+      "summary": {
+        "green": "Alles funktioniert.",
+        "amber": "Es funktioniert, aber etwas braucht Aufmerksamkeit (orange).",
+        "red": "Etwas ist kaputt (rot). Kopiere unten die Diagnose."
+      },
+      "level": {
+        "green": "in Ordnung",
+        "amber": "braucht Aufmerksamkeit",
+        "red": "Problem"
+      },
+      "app": {
+        "title": "App",
+        "version": "Version {version} · Commit {commit}",
+        "uptime": "Läuft seit {time} (seit {started})",
+        "restartedBy": "Zuletzt neu gestartet von {by}: {reason}",
+        "restartUnknown": "Grund des letzten Starts unbekannt (manueller Neustart, Update oder Reboot).",
+        "proxyNone": "Proxy: noch keine Anmeldung über den Reverse-Proxy gesehen.",
+        "proxy": "Proxy: letzte Anmeldung über {peer}, {when}; {trust}; Login-Cookie {cookie}.",
+        "proxyTrusted": "vertrauenswürdig (ANZO_TRUST_PROXY)",
+        "proxyUntrusted": "NICHT der vertrauenswürdige Proxy — setze ANZO_TRUST_PROXY auf diese Adresse",
+        "cookieSecure": "als Secure markiert",
+        "cookieNotSecure": "NICHT als Secure markiert",
+        "cookieUnknown": "Secure-Flag nicht festgehalten"
+      },
+      "health": {
+        "title": "Zustand",
+        "ok": "Alle Prüfungen bestehen (/api/health)",
+        "problem": "Problem: {problem}"
+      },
+      "content": {
+        "title": "Inhalt",
+        "packs": "{n} Niveaus geladen",
+        "audioOk": "Alle Aufnahmen sind da",
+        "audioMissing": "{n} Aufnahme(n) fehlen",
+        "reloadFailed": "Das letzte Neuladen des Inhalts ist fehlgeschlagen, die vorigen Lektionen werden noch verwendet: {error}",
+        "lockProblems": "{n} Id-Lock-Problem(e)",
+        "loaded": "Geladen {when}"
+      },
+      "backups": {
+        "title": "Backups",
+        "db": "Datenbank: {when}, {size} ({n} aufbewahrt)",
+        "dbNone": "Noch kein Datenbank-Backup",
+        "dbFailed": "Das letzte Datenbank-Backup ist FEHLGESCHLAGEN: {line}",
+        "archive": "Vollständiges Archiv: {when}, {size}",
+        "archiveNone": "Noch kein vollständiges Archiv (wird am Sonntag um 04:00 erstellt)",
+        "archiveFailed": "Das letzte vollständige Archiv ist FEHLGESCHLAGEN: {error}",
+        "archiveBudget": "{n} Archiv(e) aufbewahrt: {size} von einem Budget von {limit} (25 % der Festplatte), {free} frei",
+        "archiveFewer": "Weniger als 3 aufbewahrt: 3 passen nicht ins Budget (25 % der Festplatte, mindestens 4 GB frei)"
+      },
+      "disk": {
+        "title": "Festplatte",
+        "free": "{free} frei von {total}",
+        "unknown": "Freier Speicherplatz unbekannt"
+      },
+      "integrity": {
+        "title": "Datenprüfung",
+        "ok": "Geprüft {when}: Fortschritt passt zu den Lektionen",
+        "failed": "Geprüft {when}: {n} Problem(e)",
+        "none": "Noch nicht gelaufen (jede Nacht um 03:15)",
+        "warnings": "{n} Warnung(en)",
+        "info": "{n} Hinweis(e), nichts zu tun"
+      },
+      "jobs": {
+        "title": "Inhaltsaufgaben",
+        "idle": "Nichts in der Warteschlange",
+        "queued": "{n} Korrektur(en) warten",
+        "running": "Läuft an #{id}: {step}",
+        "last": "Zuletzt: #{id} {status}, {when}",
+        "stuck": "Korrekturen warten, aber die Inhaltsaufgabe nimmt sie nicht an"
+      },
+      "watchdog": {
+        "title": "Wachhund",
+        "checked": "Geprüft {when}: die App antwortet",
+        "restarts": "{n} Neustart(s) in den letzten 7 Tagen",
+        "noRestarts": "Keine Neustarts in den letzten 7 Tagen",
+        "stopped": "Nach zu vielen Neustarts innerhalb einer Stunde nicht mehr neu gestartet",
+        "none": "Läuft noch nicht"
+      },
+      "reports": {
+        "title": "Meldungen von Kindern",
+        "open": "{n} offen",
+        "none": "Keine offenen Meldungen"
+      },
+      "helpTitle": "Diagnose",
+      "helpText": "Kopiert alles, was eine Entwicklerin braucht, um ein Problem auf dem Server zu untersuchen (die Version, die Kacheln, die Probleme, die letzte fehlgeschlagene Aufgabe; Passwörter und Geheimnisse entfernt). Die Anleitung für die Verwaltung sagt, was du damit machst (docs/operator-guide.md).",
+      "copy": "Diagnose kopieren",
+      "download": "Als Datei herunterladen",
+      "copied": "Kopiert ({size}).",
+      "downloaded": "{file} heruntergeladen ({size}).",
+      "problemsTitle": "Probleme (neueste zuerst)",
+      "noProblems": "Keine Warnungen oder Fehler in den Logs.",
+      "source": {
+        "app": "App",
+        "jobs": "Aufgaben",
+        "content-job": "Inhaltsaufgabe",
+        "watchdog": "Wachhund",
+        "backup": "Backup",
+        "full-backup": "vollständiges Archiv",
+        "disk": "Festplatte",
+        "cleanup": "Aufräumen"
+      },
+      "audiocheck": {
+        "title": "Audioprüfung",
+        "ok": "{n} Aufnahmen geprüft {when}: nichts markiert",
+        "flagged": "Audioprüfung: jetzt {n} markiert (letzte vollständige Prüfung {when})",
+        "heardBad": "{n} davon in der Hörprüfung als schlecht gehört",
+        "explained": "{n} erklärt (Grenzen der Spracherkennung)",
+        "unchecked": "{n} Aufnahme(n) seither gemacht: führe npm run audio:check aus",
+        "failed": "{n} Aufnahme(n) konnten nicht analysiert werden",
+        "none": "Noch nicht gelaufen (npm run audio:check, nach dem Aufnehmen)",
+        "worst": "{language} „{text}“: {flags}"
+      },
+      "ackAll": "Alles gesehen",
+      "ack": "Gesehen",
+      "problemsHelp": "Die letzten 14 Tage. Ein als gesehen markiertes Problem bleibt verborgen, bis es wieder auftritt.",
+      "acknowledged": "{n} als gesehen markiert (verborgen)."
+    },
+    "rerecord": {
+      "title": "Neu aufnehmen",
+      "intro": "Klingt es falsch? Nimm diese Aufnahme neu auf: Der Server macht eine neue Aufnahme auf die jetzige Art (eine Minute oder zwei), prüft sie, und du hörst beide, bevor du wählst. Es ändert sich nichts, bis du die neue behältst.",
+      "normal": "Normale Geschwindigkeit",
+      "slow": "Langsam",
+      "start": "Neu aufnehmen",
+      "old": "Alt",
+      "new": "Neu",
+      "flags": "die Prüfung merkt an: {flags}",
+      "noFlags": "die Prüfung hat nichts gefunden",
+      "playOld": "Alte Aufnahme abspielen",
+      "playNew": "Neue Aufnahme abspielen",
+      "keepNew": "Neue behalten",
+      "keepOld": "Alte behalten",
+      "neither": "Keine von beiden — noch einmal versuchen",
+      "heardBad": "Als schlecht gehört: {reason}",
+      "noReason": "kein Grund angegeben",
+      "failed": "Das hat nicht geklappt. Versuch es gleich noch einmal.",
+      "status": {
+        "making": "Wird aufgenommen…",
+        "review": "Hör beide an und wähle.",
+        "keeping": "Die neue Aufnahme wird übernommen…",
+        "kept": "Die neue Aufnahme ist in Verwendung.",
+        "dropping": "Die alte wird behalten…",
+        "dropped": "Die alte Aufnahme bleibt.",
+        "failed": "Nicht aufgenommen."
+      }
+    }
+  },
+  "courses": {
+    "title": "Deine Kurse",
+    "close": "Schließen",
+    "chip": "Kurs: {language}. Tippe, um zu wechseln oder einen Kurs hinzuzufügen.",
+    "active": "Gerade aktiv",
+    "progress": "{n}% der Lektionen · {xp} XP",
+    "add": "+ Kurs hinzufügen",
+    "addTitle": "Wähle einen Kurs",
+    "new": "Neu",
+    "restore": "Zurückholen (dein Fortschritt ist gespeichert)",
+    "remove": "Verbergen",
+    "removeTitle": "{language} verbergen?",
+    "removeText": "{language} verschwindet aus deiner Liste. Dein Fortschritt bleibt gespeichert: Füge den Kurs später wieder hinzu und du machst weiter, wo du warst.",
+    "askAdmin": "Du hast noch keinen Kurs. Bitte die Verwaltung, einen für dich bereitzustellen.",
+    "noneTitle": "Wähle einen Kurs",
+    "noneText": "Welche Sprache möchtest du lernen?",
+    "noneOffered": "Noch keine anderen Kurse für deine Sprache.",
+    "soonTitle": "Demnächst"
+  },
+  "nativeLanguages": {
+    "nl": "Niederländisch",
+    "en": "Englisch"
+  },
+  "text": {
+    "play": "Text anhören",
+    "playSlow": "Text langsam anhören",
+    "stop": "Stopp",
+    "hide": "Text verbergen",
+    "show": "Text anzeigen",
+    "noMeaning": "(keine Bedeutung angegeben)",
+    "missing": "Dieser Text fehlt.",
+    "headingFor": "Absatz {n}",
+    "showTranscript": "Text anzeigen",
+    "closeWord": "Schließen",
+    "tfng": {
+      "true": "Stimmt",
+      "false": "Stimmt nicht",
+      "not_given": "Steht nicht drin"
+    },
+    "questionOf": "Frage {n} von {total}",
+    "pause": "Pause",
+    "resume": "Weiterhören",
+    "progress": "Satz {n} von {total}",
+    "matchStatement": "Satz {n}",
+    "completeLabel": "Deine Antwort",
+    "formNote": "Richtiges Wort, andere Form:",
+    "gapSentence": "Lücke {n}",
+    "sentences": "Sätze",
+    "leftOver": "Bleibt übrig"
+  },
+  "order": {
+    "yourOrder": "Deine Reihenfolge",
+    "parts": "Teile",
+    "correctOrder": "Die richtige Reihenfolge:",
+    "tapInOrder": "Tippe die Teile in der richtigen Reihenfolge an"
+  },
+  "cloze": {
+    "gap": "Lücke {n}"
+  },
+  "arrange": {
+    "hint": "Tippe auf ein anderes Wort, um zu tauschen, oder auf einen Strich zwischen Wörtern, um es dorthin zu verschieben. Tippe noch einmal darauf, um es zurückzulegen.",
+    "hintParts": "Tippe auf einen anderen Teil, um zu tauschen, oder auf einen Strich zwischen Teilen, um es dorthin zu verschieben. Tippe noch einmal darauf, um es zurückzulegen.",
+    "hintGaps": "Tippe auf eine andere Lücke, um die Wörter zu tauschen (oder es in eine leere Lücke zu verschieben). Tippe noch einmal auf diese Lücke, um sie zu leeren.",
+    "moveHere": "Hierher verschieben (Platz {n})",
+    "keys": "Enter wählt. Mit den Pfeiltasten verschiebt sich der gewählte Teil um eine Stelle; Delete legt es zurück.",
+    "emptyBlank": "{word} — tippe, um die Lücke zu leeren"
+  },
+  "transform": {
+    "keyWord": "Das Wort, das du verwenden sollst",
+    "yourAnswer": "Deine Wörter",
+    "correct": "Eine richtige Antwort:",
+    "meaning": "Bedeutung:"
+  },
+  "family": {
+    "title": "Familie",
+    "thisWeek": "Diese Woche",
+    "viewLabel": "Brett wählen",
+    "view": {
+      "course": "Lektionen",
+      "spelling": "Rechtschreibung"
+    },
+    "spellingHint": "Rechtschreibpunkte zählen extra: Sie zählen nicht für Lektionen, das Familienziel, Serien oder Kronen. Eine abgeschlossene Rechtschreibrunde markiert den Tag als geübt.",
+    "spellingPoints": "{n} Rechtschreibpunkte",
+    "spellingEmpty": "Diese Woche hat noch niemand Rechtschreibung geübt.",
+    "cardLabel": "Familienbrett: diese Woche zusammen {xp} von {goal} XP. Öffne das Brett",
+    "week": "{from} – {to}",
+    "resets": "Jeden Montag beginnt das Brett neu.",
+    "goalTitle": "Familienziel",
+    "goalText": "{xp} von {goal} XP zusammen",
+    "goalReached": "Familienziel erreicht! Gut gemacht, alle zusammen.",
+    "xp": "{n} XP",
+    "you": "du",
+    "crown": "Krone: Beste(r) der letzten Woche",
+    "crownLegend": "= Beste(r) der letzten Woche",
+    "days": "Geübte Tage diese Woche: {n} von 7",
+    "dayDone": "{day}: geübt",
+    "dayNot": "{day}: nicht geübt",
+    "rank": "Platz {n}",
+    "empty": "Auf dem Familienbrett steht noch niemand.",
+    "offSelf": "Du stehst nicht auf dem Brett.",
+    "offAdmin": "Die Verwaltung hat dich vom Brett genommen.",
+    "settingsLink": "Schalte es in den Einstellungen ein",
+    "adminGoal": "Familienziel pro Woche (XP)",
+    "adminGoalHelp": "Von 50 bis 10.000. Alle auf dem Brett zählen mit; jeden Montag beginnt es neu.",
+    "save": "Ziel speichern",
+    "saved": "Gespeichert.",
+    "invalidGoal": "Wähle eine Zahl von 50 bis 10.000.",
+    "moreMembers": "+{n} weitere"
+  },
+  "listen": {
+    "title": "Hörprüfung",
+    "intro": "Hör dir eine Aufnahme nach der anderen an, genau so, wie Lernende sie hören, und sag, ob sie stimmt. Kurze Sitzungen sind völlig okay: Die Prüfung macht weiter, wo sie aufgehört hat. Die Tabelle unten zeigt, wie gut die Aufnahmen sind; sie aktualisiert sich von selbst.",
+    "again": "Dieser Ausschnitt war falsch und wurde neu gemacht: Hör ihn dir noch einmal an.",
+    "kind": {
+      "word": "einzelnes Wort",
+      "short": "kurzer Satz",
+      "sentence": "Satz",
+      "text": "Satz aus einem Text"
+    },
+    "play": "Abspielen",
+    "ok": "Richtig",
+    "bad": "Falsch",
+    "whatWrong": "Was war falsch? (nicht verpflichtend)",
+    "reason": {
+      "babble": "Gebrabbel",
+      "cut-off": "Abgeschnitten",
+      "wrong-word": "Falsches Wort",
+      "wrong-pronunciation": "Falsche Aussprache",
+      "other": "Etwas anderes"
+    },
+    "note": "Anmerkung (nicht verpflichtend)",
+    "saveBad": "Als falsch speichern",
+    "cancel": "Abbrechen",
+    "done": "Alle Ausschnitte sind angehört.",
+    "queueTitle": "Warteschlange zum Reparieren",
+    "queue": "Warten auf eine neue Aufnahme: {waiting} · neu gemacht, noch einmal hören: {again} · repariert: {fixed}",
+    "statsTitle": "Wie viele Ausschnitte falsch sind",
+    "statsAbout": "Pro Sprache und Art des Ausschnitts: wie viele Ausschnitte es gibt, wie viele angehört wurden und wie viele davon falsch waren. „Höchstens“ ist die Obergrenze (95 %) des Anteils falscher Ausschnitte (ohne Fehler: 3 geteilt durch die Anzahl der angehörten), und die Zeile darunter wendet sie auf alle Ausschnitte dieser Art an.",
+    "col": {
+      "stratum": "Art",
+      "heard": "Angehört",
+      "bad": "Falsch",
+      "upper": "Höchstens"
+    },
+    "heardOf": "{heard} von {clips}",
+    "mayBeBad": "≤ {n} Ausschnitte",
+    "speed": {
+      "normal": "normale Geschwindigkeit",
+      "slow": "langsam"
+    },
+    "queueAbout": "Öffne einen Ausschnitt, um ihn neu aufzunehmen (eine neue Aufnahme, automatisch geprüft; du wählst, welche du behältst).",
+    "needsLexicon": "Wegen der Aussprache als falsch gewählt: Eine neue Aufnahme hilft selten. Es braucht eine Regel in der Ausspracheliste, gemacht von einer Entwicklerin auf dem Server (docs/developer/audio.md).",
+    "heardOkNow": "Jetzt gut gehört",
+    "noteSaid": "Notiz:",
+    "how": {
+      "title": "So funktioniert es",
+      "what": {
+        "title": "Was du hörst",
+        "text": "Jeder Ausschnitt ist eine der Aufnahmen, die die App Lernenden vorspielt, genau diese Datei: ein Wort oder kurzer Satz, ein Satz oder ein Satz aus einem Lesetext oder Dialog, in normaler oder langsamer Geschwindigkeit. Alles läuft auf diesem Server; künstliche Intelligenz und Internetdienste sind nicht beteiligt."
+      },
+      "picked": {
+        "title": "Wie Ausschnitte gewählt werden",
+        "text": "Der Server wählt den nächsten Ausschnitt: zuerst einen falschen Ausschnitt, der neu aufgenommen wurde (zum nochmaligen Anhören), dann eine neue Aufnahme, die noch niemand gehört hat, dann eine zufällige — zwei von drei Mal ein Satz, sonst ein Wort oder kurzer Satz, in einer zufälligen Sprache. Eine Aufnahme kommt nie zweimal. Hör auf, wann du willst: Nur deine Urteile werden gespeichert, die nächste Sitzung macht also einfach weiter."
+      },
+      "verdict": {
+        "title": "Dein Urteil",
+        "text": "Richtig oder Falsch wird genau bei dieser Aufnahme gespeichert, mit der Verwaltung, die es abgegeben hat. Wähle Falsch bei Gebrabbel, einem abgeschnittenen Anfang oder Ende, einem falschen Wort oder einer falschen Aussprache; ein Grund und eine Notiz helfen der Person, die es repariert. Wird eine Aufnahme ersetzt, bleibt das Urteil bei der alten Datei und die neue wartet darauf, gehört zu werden."
+      },
+      "bad": {
+        "title": "Was mit einem falschen Ausschnitt passiert",
+        "text": "Es passiert nichts von selbst: Die Aufnahme kommt in die Reparaturliste hier unten, mit dem Grund und der Notiz. Öffne sie: Jetzt gut gehört markiert genau diese Aufnahme als richtig (sie klang doch in Ordnung) und sie verlässt die Liste. Neu aufnehmen macht eine neue Aufnahme von dieser einen Aufnahme (dieselbe Stimme, eine andere zufällige Variante), gemessen von der automatischen Audioprüfung; du hörst Alt (die Aufnahme in Verwendung) und Neu und wählst. Neue behalten nimmt sie sofort in Verwendung (im Versionsverlauf gespeichert) und sie kommt hierher zurück, um gehört zu werden. Alte behalten behält die Aufnahme in Verwendung und markiert sie als gut gehört. Keine von beiden — noch einmal versuchen wirft die neue Aufnahme weg und behält die Aufnahme in der Liste, um sie später neu aufzunehmen. Dafür braucht es keine Entwicklerin."
+      },
+      "pronunciation": {
+        "title": "Eine falsche Aussprache",
+        "text": "Eine neue Aufnahme derselben Schreibweise spricht ein Wort meistens gleich aus. Eine falsche Aussprache wird mit einer Regel in der Ausspracheliste repariert (content/src/<sprache>/pronunciations.yaml: wie die Stimme das Wort sagen soll), geschrieben von einer Entwicklerin auf dem Server, mit den Werkzeugen zum Schreiben von Lektionen (docs/developer/audio.md), und danach hier angehört. Solche Ausschnitte bleiben in der Warteschlange, markiert als „Aussprache reparieren“."
+      },
+      "machine": {
+        "title": "Die automatische Audioprüfung",
+        "text": "npm run audio:check ist ein Skript auf diesem Server, keine KI. Es misst jede Aufnahme (Lautstärke, Länge, Stille, ein zweites Stück Stimme), schreibt auf, was eine Offline-Spracherkennung hört, und markiert Aufnahmen, die falsch erscheinen. Es läuft, nachdem Aufnahmen gemacht wurden, und bei jedem Neu aufnehmen. Ob ein Wort natürlich klingt, kann es nicht sagen: Dafür ist diese Seite da."
+      },
+      "table": {
+        "title": "Die Tabelle Audioqualität",
+        "text": "Pro Sprache, für Wörter und kurze Sätze und für Sätze: wie viele Aufnahmen die App hat, wie viele hier angehört wurden, wie viele davon jetzt Falsch sind, und „höchstens“: Mit 95 % Sicherheit liegt der Anteil falscher Aufnahmen in der ganzen Gruppe unter dieser Zahl (ohne einen einzigen Fehler: 3 geteilt durch die Anzahl der angehörten). Je mehr du hörst, desto niedriger wird sie. „Neu gemacht“ zählt die Aufnahmen mit einer eigenen Reparatur (eine andere Aufnahme, eine Kürzung, festgelegt). Die Zahlen werden bei jedem Öffnen der Seite berechnet, jede neue Aufnahme zählt also sofort mit."
+      },
+      "later": {
+        "title": "Später",
+        "text": "Die Urteile bleiben in der Datenbank. Später kann eine Entwicklerin auf dem Server sie lesen und verbessern, was gefunden wurde (docs/developer/audio.md beschreibt wie)."
+      }
+    }
+  },
+  "rules": {
+    "title": "Was als richtig zählt",
+    "intro": "Wie die App Antworten beurteilt: eine Regel pro Abmachung, mit einem Beispiel. Öffne eine Überschrift oder suche. Diese Regeln gelten für jede Lernende gleich.",
+    "languages": "Sprache des Kurses",
+    "all": "Alle",
+    "search": "In den Regeln suchen",
+    "none": "Keine Regel gefunden.",
+    "count": "{n} Regeln",
+    "you": {
+      "typed": "Du tippst „{typed}“ für „{expected}“",
+      "dictation": "Du hörst „{expected}“ und tippst „{typed}“",
+      "build": "Du legst die Kacheln „{typed}“ für „{expected}“",
+      "pairs": "{n} falsche Tipps beim Paarefinden"
+    },
+    "result": {
+      "right": "richtig",
+      "accents": "richtig, mit einem Tipp zu den Akzenten",
+      "spelling": "richtig, mit einem Tipp zur Schreibweise",
+      "wrong": "nicht richtig"
+    },
+    "countOne": "1 Regel"
+  },
+  "quality": {
+    "title": "Audioqualität",
+    "group": {
+      "words": "Wörter und kurze Sätze",
+      "sentences": "Sätze (mit Dialogbeiträgen und Sätzen aus Texten)"
+    },
+    "col": {
+      "language": "Sprache",
+      "clips": "Aufnahmen",
+      "heard": "Angehört",
+      "bad": "Jetzt falsch",
+      "upper": "Höchstens falsch",
+      "redone": "Neu gemacht"
+    },
+    "check": "Automatische Prüfung: letzter vollständiger Lauf {at} — {clips} Aufnahmen, {flagged} markiert, {explained} erklärt.",
+    "noCheck": "Automatische Prüfung: noch kein vollständiger Lauf.",
+    "fixing": "Wird repariert: {again} neu aufgenommen, noch einmal zu hören · {waiting} falsch, warten auf Reparatur ({pronunciation} davon wegen der Aussprache) · {fixed} repariert und gut befunden.",
+    "footnote": "„Höchstens falsch“: Mit 95 % Sicherheit ist höchstens dieser Anteil der Gruppe falsch — auf Basis der hier angehörten Aufnahmen, die zufällig gewählt werden.",
+    "line": "Audioqualität: {clips} Aufnahmen, {heard} in der Hörprüfung angehört, {bad} jetzt falsch, {again} neu aufgenommen und noch zu hören.",
+    "lineLink": "Details in der Hörprüfung"
+  },
+  "sample": {
+    "title": "Vor der Freigabe: neue Aufnahmen zum Vergleichen",
+    "intro": "Diese Aufnahmen wurden mit einer Änderung neu gemacht, die noch nicht in Verwendung ist. Spiele bei jeder Aufnahme Alt (was Lernende jetzt hören) und Neu ab, und wähle: Neue behalten, Alte behalten oder Keine von beiden — noch einmal versuchen. Eine Notiz hilft. In der App ändert sich nichts, bis eine Entwicklerin auf dem Server deine Entscheidungen liest.",
+    "progress": "{voted} von {total} gewählt",
+    "done": "Alles gewählt. Danke! Eine Entwicklerin auf dem Server gibt frei, was du behalten hast.",
+    "choose": "Deine Wahl"
+  }
+}

@@ -42,6 +42,27 @@ test('kid1 switches the app to English: Home and a lesson instruction follow at 
   expect((await (await page.request.get('/api/auth/me')).json()).user.uiLang).toBe('nl');
 });
 
+test('kid1 switches the app to German: Settings and Home follow at once, then back to Dutch', async ({ page }) => {
+  await loginChild(page, 'kid1');
+  await page.getByTestId('settings-link').click();
+
+  await page.getByTestId('settings-lang-de').click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Einstellungen');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+  await expect(page.getByTestId('settings-lang-de')).toHaveAttribute('aria-pressed', 'true');
+
+  await page.getByRole('link', { name: t('app.back', 'de') }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Hallo Sam!');
+  await expect(page.getByTestId('level-bar')).toHaveAttribute('aria-label', /^Niveau /);
+  expect((await (await page.request.get('/api/auth/me')).json()).user.uiLang).toBe('de');
+
+  await page.getByTestId('settings-link').click();
+  await page.getByTestId('settings-lang-nl').click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'nl');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('settings.title', 'nl'));
+  expect((await (await page.request.get('/api/auth/me')).json()).user.uiLang).toBe('nl');
+});
+
 test('a Dutch lesson shows the Dutch sentence to translate as its own element', async ({ page }) => {
   const byId = exercisesById(readPack('en/pre-a1.json'));
   const build = [...byId.values()].find((e) => e.type === 'build_sentence');
@@ -53,7 +74,7 @@ test('a Dutch lesson shows the Dutch sentence to translate as its own element', 
   expect(JSON.stringify(await pub())).not.toContain('"prompt"');
 });
 
-test('the login screen NL | EN toggle switches at once and is remembered after a reload', async ({ page }) => {
+test('the login screen NL | EN | DE toggle switches at once and is remembered after a reload', async ({ page }) => {
   await page.goto('/login');
   await expect(page.getByRole('heading', { level: 2 })).toHaveText(t('login.title', 'nl'));
   await expect(page.getByTestId('login-lang-nl')).toHaveAttribute('aria-pressed', 'true');
@@ -67,8 +88,47 @@ test('the login screen NL | EN toggle switches at once and is remembered after a
   await expect(page.getByRole('heading', { level: 2 })).toHaveText(t('login.title', 'en'));
   await expect(page.getByTestId('login-lang-en')).toHaveAttribute('aria-pressed', 'true');
 
+  await page.getByTestId('login-lang-de').click();
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText('Wer bist du?');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+  await expect(page.getByTestId('login-other')).toHaveText('Anderes Konto');
+
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText('Wer bist du?');
+  await expect(page.getByTestId('login-lang-de')).toHaveAttribute('aria-pressed', 'true');
+
   await page.getByTestId('login-lang-nl').click();
   await expect(page.getByRole('heading', { level: 2 })).toHaveText(t('login.title', 'nl'));
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('lang', 'nl');
+});
+
+test('a German browser defaults to German; the account language takes precedence and persists', async ({ browser }, testInfo) => {
+  const context = await browser.newContext({ baseURL: testInfo.project.use.baseURL, locale: 'de-DE' });
+  try {
+    const page = await context.newPage();
+    await page.goto('/login');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+    await expect(page.getByRole('heading', { level: 2 })).toHaveText('Wer bist du?');
+
+    await loginChild(page, 'kid1');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'nl');
+    expect((await (await page.request.get('/api/auth/me')).json()).user.uiLang).toBe('nl');
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'nl');
+  } finally {
+    await context.close();
+  }
+});
+
+test('an unsupported browser language defaults to Dutch', async ({ browser }, testInfo) => {
+  const context = await browser.newContext({ baseURL: testInfo.project.use.baseURL, locale: 'fr-FR' });
+  try {
+    const page = await context.newPage();
+    await page.goto('/login');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'nl');
+    await expect(page.getByRole('heading', { level: 2 })).toHaveText('Wie ben jij?');
+  } finally {
+    await context.close();
+  }
 });

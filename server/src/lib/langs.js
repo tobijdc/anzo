@@ -5,6 +5,6 @@ export const NATIVE_LANGS = ['nl', 'en'];
 /** Target languages: what a course teaches (manifest tracks[].target) — the languages with voices, grading rules and a word list. */
 export const TARGET_LANGS = ['en', 'fr', 'nl'];
 /** Interface languages (users.ui_lang; client/src/i18n/<lang>.json). */
-export const UI_LANGS = ['nl', 'en'];
+export const UI_LANGS = ['nl', 'en', 'de'];
 /** users.audience: the wording of the few texts that address the learner as a child ("… a grown-up will look at it"). */
 export const AUDIENCES = ['child', 'adult'];

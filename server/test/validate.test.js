@@ -294,7 +294,7 @@ describe('validateContent', () => {
     const errs = errorsFor(packWith((p, ex) => { ex[0].instruction = 'exercise.multiple_choice.doesNotExist'; }));
     expect(errs).toEqual([expect.objectContaining({
       path: '/units/0/lessons/0/exercises/0/instruction',
-      message: 'instruction key "exercise.multiple_choice.doesNotExist" is missing in client/src/i18n/{en,nl}.json',
+      message: 'instruction key "exercise.multiple_choice.doesNotExist" is missing in client/src/i18n/{de,en,nl}.json',
     })]);
     expect(errorsFor(packWith((p, ex) => { ex[0].instruction = 'app.back'; }))[0].path).toBe('/units/0/lessons/0/exercises/0/instruction');
   });

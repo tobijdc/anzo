@@ -102,3 +102,19 @@ test('the login screen NL | EN | DE toggle switches at once and is remembered af
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('lang', 'nl');
 });
+
+test('a German browser defaults to Dutch until an account language takes over', async ({ browser }, testInfo) => {
+  const context = await browser.newContext({ baseURL: testInfo.project.use.baseURL, locale: 'de-DE' });
+  try {
+    const page = await context.newPage();
+    await page.goto('/login');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'nl');
+    await expect(page.getByRole('heading', { level: 2 })).toHaveText('Wie ben jij?');
+
+    await loginChild(page, 'kid1');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'nl');
+    expect((await (await page.request.get('/api/auth/me')).json()).user.uiLang).toBe('nl');
+  } finally {
+    await context.close();
+  }
+});

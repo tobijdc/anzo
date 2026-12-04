@@ -106,7 +106,7 @@ learning Dutch — are added in *Admin → Users*. The seed files only add accou
   account* link and type their username.
 - The small **NL | EN | DE** switch at the top of the login screen always shows the language that will be used:
   - Before anyone is chosen it shows the device's language: what was last chosen on the switch on that device, or
-    else the browser's (English browsers get English, German browsers German, all others Dutch).
+    else the browser's (English browsers get English; all others, including German browsers, get Dutch).
   - Tapping a child's picture switches it to that child's own app language.
   - Changing the switch after choosing a picture (or while typing a username under *Other account*) changes that
     account's app language when the login succeeds — only that account's. A wrong password changes nothing.

@@ -104,7 +104,7 @@ test('admin Inbox: the report as the child saw it; "Already correct" with a mess
   await expect(group.getByTestId('inbox-exercise')).toHaveAttribute('data-exercise', FIRST.id);
   await shot(admin, testInfo, 'admin-inbox');
 
-  // Copy question copies an English question with the context (Chromium: clipboard readable in the test).
+  // Copy question keeps the English template for English and Dutch interfaces, and uses German for a German interface.
   if (testInfo.project.name !== 'mobile-webkit') {
     await admin.context().grantPermissions(['clipboard-read', 'clipboard-write']);
     await group.getByTestId('inbox-ask').click();
@@ -114,6 +114,22 @@ test('admin Inbox: the report as the child saw it; "Already correct" with a mess
     expect(asked).toContain(`(${FIRST.id})`);
     expect(asked).toContain('Note: kat is toch cat?');
     expect(asked).toMatch(/Is the English and the Dutch correct and natural for a child \(age 8–10\)\?/);
+
+    try {
+      const changed = await admin.request.patch('/api/auth/me', { data: { uiLang: 'de' } });
+      expect(changed.status()).toBe(200);
+      await admin.reload();
+      const germanGroup = admin.getByTestId(`inbox-group-${FIRST.id}`);
+      await germanGroup.getByTestId('inbox-ask').click();
+      await expect(germanGroup.getByTestId('inbox-copied')).toHaveText('Kopiert: eine fertige Frage auf Deutsch mit der Übung und den Meldungen, um jemanden um eine zweite Meinung zu bitten.');
+      const askedGerman = await admin.evaluate(() => navigator.clipboard.readText());
+      expect(askedGerman).toContain('Meldung: ein Kind (8–10 Jahre) mit Niederländisch als Muttersprache hat diese Übung beim Lernen von Englisch als falsch gemeldet');
+      expect(askedGerman).toContain('Grund der Meldung: Die Bedeutung auf Niederländisch stimmt nicht');
+      expect(askedGerman).toMatch(/Sind Englisch und Niederländisch für ein Kind \(8–10 Jahre\) richtig und natürlich\?/);
+    } finally {
+      await admin.request.patch('/api/auth/me', { data: { uiLang: ADMIN_LANG } });
+      await admin.reload();
+    }
   }
 
   await group.getByTestId('inbox-correct').click();

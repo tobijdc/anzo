@@ -47,12 +47,12 @@ test('kid1 switches the app to German: Settings and Home follow at once, then ba
   await page.getByTestId('settings-link').click();
 
   await page.getByTestId('settings-lang-de').click();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('settings.title', 'de'));
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Einstellungen');
   await expect(page.locator('html')).toHaveAttribute('lang', 'de');
   await expect(page.getByTestId('settings-lang-de')).toHaveAttribute('aria-pressed', 'true');
 
   await page.getByRole('link', { name: t('app.back', 'de') }).click();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('home.greeting', 'de', { name: 'Sam' }));
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Hallo Sam!');
   await expect(page.getByTestId('level-bar')).toHaveAttribute('aria-label', /^Niveau /);
   expect((await (await page.request.get('/api/auth/me')).json()).user.uiLang).toBe('de');
 
@@ -89,12 +89,12 @@ test('the login screen NL | EN | DE toggle switches at once and is remembered af
   await expect(page.getByTestId('login-lang-en')).toHaveAttribute('aria-pressed', 'true');
 
   await page.getByTestId('login-lang-de').click();
-  await expect(page.getByRole('heading', { level: 2 })).toHaveText(t('login.title', 'de'));
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText('Wer bist du?');
   await expect(page.locator('html')).toHaveAttribute('lang', 'de');
-  await expect(page.getByTestId('login-other')).toHaveText(t('login.otherAccount', 'de'));
+  await expect(page.getByTestId('login-other')).toHaveText('Anderes Konto');
 
   await page.reload();
-  await expect(page.getByRole('heading', { level: 2 })).toHaveText(t('login.title', 'de'));
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText('Wer bist du?');
   await expect(page.getByTestId('login-lang-de')).toHaveAttribute('aria-pressed', 'true');
 
   await page.getByTestId('login-lang-nl').click();

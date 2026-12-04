@@ -38,6 +38,7 @@ describe('the rules page and docs/grading-rules.md', () => {
     expect(data.sections.length).toBeGreaterThanOrEqual(8);
     expect(data.sections.length).toBeLessThanOrEqual(10);
     for (const s of data.sections) expect(s.title.en && s.title.nl && s.title.de, s.id).toBeTruthy();
+    expect(data.sections.find((s) => s.id === 'capitals').title.de).toBe('Groß- und Kleinschreibung, Satzzeichen');
     for (const r of rules) {
       expect(r.text.en, r.id).toMatch(/\S/);
       expect(r.text.nl, r.id).toMatch(/\S/);

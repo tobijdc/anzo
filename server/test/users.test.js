@@ -453,7 +453,7 @@ describe('migration 003 on a database of the shape before it', () => {
     expect(db.prepare('SELECT user_id, lesson_id, xp FROM lesson_completions').all()).toEqual([{ user_id: 1, lesson_id: null, xp: 50 }]);
     expect(db.prepare('SELECT xp, streak_current FROM user_stats WHERE user_id = 1').get()).toEqual({ xp: 50, streak_current: 2 });
     expect(db.prepare("UPDATE users SET ui_lang = 'de' WHERE id = 1").run().changes).toBe(1);
-    // ui_lang has no CHECK since 027: the list lives in server/src/lib/langs.js (API validation, integrity check).
+    // ui_lang has no CHECK since 028: values are validated against server/src/lib/langs.js (API validation, integrity check).
     // native_lang has no CHECK since 008, for the same reason.
     expect(db.prepare('SELECT track FROM user_courses ORDER BY user_id').pluck().all()).toEqual(['en', 'fr']);
   });

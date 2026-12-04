@@ -1,6 +1,6 @@
 -- anzo:foreign-keys-off
--- 028_ui_lang_check: users.ui_lang loses its CHECK: the list of interface languages lives in one place,
--- server/src/lib/langs.js (validated by the API and mirrored by the client's i18n catalogs), so adding one needs no
+-- 028_ui_lang_check: users.ui_lang loses its CHECK: server/src/lib/langs.js owns the server's UI_LANGS list (the API
+-- validates it); the client mirrors that list and provides the i18n catalogs. Adding a language needs no database
 -- migration. SQLite cannot drop a column named in a table CHECK, so the table is rebuilt (the runner switches foreign
 -- keys off for this file and checks them before committing, like 008).
 

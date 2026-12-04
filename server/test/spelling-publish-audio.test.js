@@ -861,7 +861,7 @@ describe('spelling publication and serving', () => {
     expect(readLiveCards(db)).toEqual([expect.objectContaining({ word: 'Heute', example_sentence: 'Heute', category: 'Morgen.\u0000Nomen' })]);
   });
 
-  it('stages a present pin from the course root and rejects a missing one in dry run and for real', async () => {
+  it('stages only size-verified pins and rejects missing or truncated sources in dry run and for real', async () => {
     const { db, audioDir, tools } = setup('pins');
     const contentDir = path.join(tmpRoot, 'pins-content');
     fs.mkdirSync(contentDir, { recursive: true });
@@ -877,6 +877,17 @@ describe('spelling publication and serving', () => {
 
     fs.mkdirSync(path.join(audioDir, 'de'), { recursive: true });
     fs.writeFileSync(path.join(audioDir, pinFile), 'pinned take');
+    fs.writeFileSync(path.join(audioDir, 'manifest.json'), JSON.stringify({ files: { [pinFile]: { bytes: 100 } } }));
+    const truncatedDry = await importBank(BANK_A, { db, audioDir, contentDir, tools, dryRun: true });
+    expect(truncatedDry.code).toBe(1);
+    expect(truncatedDry.error.name).toBe('SpellingRenderError');
+    expect(fs.existsSync(path.join(audioDir, 'spelling'))).toBe(false);
+    const truncatedReal = await importBank(BANK_A, { db, audioDir, contentDir, tools });
+    expect(truncatedReal.code).toBe(1);
+    expect(truncatedReal.error.name).toBe('SpellingRenderError');
+    expect(fs.existsSync(path.join(audioDir, 'spelling'))).toBe(false);
+
+    fs.writeFileSync(path.join(audioDir, 'manifest.json'), JSON.stringify({ files: { [pinFile]: { bytes: Buffer.byteLength('pinned take') } } }));
     const planned = await importBank(BANK_A, { db, audioDir, contentDir, tools, dryRun: true });
     expect(planned.code).toBe(0);
     expect(planned.result.clipsToRender.some((clip) => clip.file === pinFile)).toBe(false);

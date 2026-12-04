@@ -174,26 +174,22 @@ const unresolvedInStore = (dir, lookups) => {
 /** The required lookups a planned (in-memory) manifest does not map to their own file; bytes do not exist yet. */
 const unresolvedInManifest = (manifest, lookups) => lookups.filter((c) => manifestClip(manifest, c.track, c.speed, c.text) !== c.file);
 
-/** Copy the pinned takes a render will reuse from their authoring source into the empty stage (never render them again). */
-const hasBytes = (file) => {
-  try { const stat = fs.statSync(file); return stat.isFile() && stat.size > 0; } catch { return false; }
-};
+function pinnedSource(clip, sourceDirs) {
+  return sourceDirs.find((dir) => isPlayableClip(
+    path.join(dir, clip.file), readStoreManifest(dir)?.files?.[clip.file]?.bytes,
+  ));
+}
 
 function stagePinnedClips(clips, sourceDirs, targetDir) {
-  const missing = [];
-  for (const clip of clips) {
-    if (!clip.pinned) continue;
+  const pins = clips.filter((clip) => clip.pinned).map((clip) => ({ clip, source: pinnedSource(clip, sourceDirs) }));
+  const missing = pins.filter(({ source }) => !source).map(({ clip }) => clip);
+  if (missing.length) return missing;
+  for (const { clip, source } of pins) {
     const dest = path.join(targetDir, clip.file);
-    if (hasBytes(dest)) continue;
-    const source = sourceDirs.map((dir) => path.join(dir, clip.file)).find(hasBytes);
-    if (!source) {
-      missing.push(clip);
-      continue;
-    }
     fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.copyFileSync(source, dest);
+    fs.copyFileSync(path.join(source, clip.file), dest);
   }
-  return missing;
+  return [];
 }
 
 const filesUnder = (dir, base = dir) => {
@@ -331,8 +327,8 @@ export async function publishSpellingBank({
     // The same pin check the render will do: a pin may live in the course root (or an existing store), never in the stage.
     const planned = planClips(cardClips, store, { pinSource: audioDir });
     if (planned.lostPins.length) throw new SpellingRenderError(planned.lostPins.map((c) => ({ ...c, error: 'pinned clip is missing' })));
-    // A pin is reused only as a regular, non-empty file — the same rule the render's staging applies.
-    const unplayablePins = cardClips.filter((c) => c.pinned && ![audioDir, store].some((dir) => hasBytes(path.join(dir, c.file))));
+    // Reject pins whose owning manifest does not verify the source file's complete size.
+    const unplayablePins = cardClips.filter((c) => c.pinned && !pinnedSource(c, [audioDir, store]));
     if (unplayablePins.length) throw new SpellingRenderError(unplayablePins.map((c) => ({ ...c, error: 'pinned clip is missing' })));
     // Fail closed on the mapping too, before rendering: the planned store manifest must carry every required lookup.
     const unresolved = unresolvedInManifest(buildManifest(cardClips, voices, {}), lookups);

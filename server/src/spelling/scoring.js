@@ -1,11 +1,12 @@
 // Spelling scoring: a run's eligible first attempts are awarded when it completes, each on the Amsterdam day of its own
-// answer. One due word is one award, and a learner has at most ten awards a day across every bank and revision. The
-// attempt rows are the ledger, so a replay reads the stored awards.
+// answer. One eligible word (a correct first attempt, due or new) is one award, and a learner has at most ten awards a
+// day across every bank and revision. The attempt rows are the ledger, so a replay reads the stored awards.
 import { amsterdamDate, SPELLING_DAILY_CAP, XP_SPELLING_DUE } from '../lib/gamification.js';
 
 /**
- * Award this run's eligible first attempts, in stored order, each on the Amsterdam day it was answered. A round that
- * spans midnight therefore spends each day's own remaining allowance. Must run inside the completion transaction.
+ * Award this run's eligible first attempts (a correct first attempt, due or new), in stored order, each on the
+ * Amsterdam day it was answered. A round that spans midnight therefore spends each day's own remaining allowance.
+ * Must run inside the completion transaction.
  */
 export function settleRunAwards(db, run) {
   const eligible = db.prepare(`SELECT id, card_id, submitted_at, goal_at_answer FROM spelling_attempts

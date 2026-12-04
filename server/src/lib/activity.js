@@ -36,7 +36,7 @@ export function spellingPracticeDays(db, userId, fromDay) {
     .filter((day) => day >= fromDay));
 }
 
-/** Spelling points earned on an Amsterdam day: five per awarded due word. */
+/** Spelling points earned on an Amsterdam day: five per awarded word (a correct first attempt, due or new). */
 export function spellingXpOnDay(db, userId, day) {
   const awarded = db.prepare('SELECT COUNT(*) FROM spelling_attempts WHERE user_id = ? AND awarded_day = ?')
     .pluck().get(userId, day);

@@ -19,8 +19,8 @@ export function readProgress(db, userId, cardId) {
 /** Apply a round's first attempt to spelling_progress. Later attempts in the round must not call this. */
 export function applyFirstAttempt(db, { userId, cardId, correct, now = new Date() }) {
   const progress = readProgress(db, userId, cardId);
-  // Capture eligibility before the schedule moves: a correct first attempt on a card that was already due right now.
-  const eligible = Boolean(correct && progress && progress.dueDay <= amsterdamDate(now));
+  // Capture eligibility before the schedule moves: a correct first attempt, whether the card was due or new.
+  const eligible = Boolean(correct);
   const next = scheduleFirstAttempt(progress, correct, now);
   const at = now.toISOString();
   db.prepare(`INSERT INTO spelling_progress (user_id, card_id, strength, due_day, created_at, updated_at)

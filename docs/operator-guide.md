@@ -205,8 +205,8 @@ across all courses.
   not answered right first time since. Practice unlocks after the first lesson. It plays like a lesson; it gives +5 XP per
   exercise right first time, +2 after a retry and +10 for finishing, and it keeps the streak going like a lesson.
 - **Daily goal.** On the first login a learner chooses *Rustig* (20 XP), *Gewoon* (50 XP) or *Fanatiek* (100 XP); Settings
-  changes it. On Home a ring around the mascot fills with today's XP (lessons, course practice and spelling points for due
-  words answered correctly on the first try, by Amsterdam days); reaching the goal is celebrated once that day. A finished
+  changes it. On Home a ring around the mascot fills with today's XP (lessons, course practice and spelling points for a
+  correct first attempt, due or new, by Amsterdam days); reaching the goal is celebrated once that day. A finished
   spelling round counts as a spelling practice day even if it earns no points, but spelling alone does not extend the course
   streak or earn the goal-week badge.
 - **Badges.** First lesson; first practice; 10, 50 and 100 lessons; 3, 7, 30 and 100 days in a row; a lesson without

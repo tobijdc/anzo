@@ -185,6 +185,12 @@ describe('spelling API', () => {
       result: { runId, outcome: 'completed', answered: 3, correct: 3 },
     });
     expect(completed.body.result.finishedAt).toEqual(expect.any(String));
+    // Completing a first-ever round persists an award for each correct new word, not just for due reviews.
+    expect(db.prepare(`SELECT COUNT(*) FROM spelling_attempts
+                       WHERE run_id = ? AND first_attempt = 1 AND correct = 1 AND awarded_day IS NOT NULL`)
+      .pluck().get(runId)).toBe(3);
+    expect((await kid.get('/api/family?view=spelling')).body.members.find((member) => member.me))
+      .toMatchObject({ xp: 15, daysPractised: 1 });
 
     // a one-way door: the same stored result, nothing awarded again
     const again = await kid.post(`/api/spelling/runs/${runId}/complete`);
@@ -204,6 +210,33 @@ describe('spelling API', () => {
     // the schedule moved once per word, and reading the state changed nothing
     expect(attemptCount(db, runId)).toBe(3);
     expect(progressOf(db, userId, [...words.keys()][0])).toMatchObject({ strength: 1 });
+  });
+
+  it('caps correct new-word awards at ten across completed rounds in one day', async () => {
+    const cards = Array.from({ length: 12 }, (_, i) => card(`Nieuw${i}`));
+    const { db, app, words } = makeApp(cards);
+    const kid = await login(app, 'kid1');
+
+    for (let round = 0; round < 2; round += 1) {
+      const started = await kid.post('/api/spelling/runs');
+      expect(started.status).toBe(201);
+      const runId = started.body.state.run.id;
+      expect(started.body.state.total).toBe(6);
+      let prompt = started.body.state.current;
+      for (const cardId of runCardIds(db, runId)) {
+        const answer = await kid.post(`/api/spelling/runs/${runId}/attempt`)
+          .send({ promptId: prompt.promptId, answer: words.get(cardId) });
+        expect(answer.status).toBe(200);
+        expect(answer.body.attempt).toMatchObject({ correct: true, firstAttempt: true });
+        prompt = answer.body.state.current;
+      }
+      const completed = await kid.post(`/api/spelling/runs/${runId}/complete`);
+      expect(completed.status).toBe(200);
+    }
+
+    expect(db.prepare(`SELECT COUNT(*) FROM spelling_attempts
+                       WHERE user_id = (SELECT id FROM users WHERE username = 'kid1') AND awarded_day IS NOT NULL`)
+      .pluck().get()).toBe(10);
   });
 
   it('resumes the same open round at the same prompt after a refresh, and concurrent starts converge on it', async () => {
@@ -366,6 +399,9 @@ describe('spelling API', () => {
     expect(completed.status).toBe(200);
     expect(completed.body.result).toMatchObject({ outcome: 'completed', answered: 7, correct: 6 });
     expect((await kid.get(`/api/spelling/runs/${runId}`)).body).toMatchObject({ answered: 7, total: 7, finished: true });
+    expect(db.prepare(`SELECT COUNT(*) FROM spelling_attempts
+                       WHERE run_id = ? AND first_attempt = 1 AND correct = 1 AND awarded_day IS NOT NULL`)
+      .pluck().get(runId)).toBe(5); // the correct retry cannot make the missed first attempt score
 
     // the schedule followed the first attempt only: the miss is due tomorrow, not sooner or later
     const progress = progressOf(db, db.prepare('SELECT id FROM users WHERE username = ?').pluck().get('kid1'), order[0]);

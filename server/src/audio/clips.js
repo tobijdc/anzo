@@ -287,10 +287,17 @@ export function collectPackTexts(pack) {
  */
 export const clipPacks = (entries) => entries.map(({ pack, track }) => ({ ...pack, target: track.target ?? track.id }));
 
-/** The Map and `add()` body the pack and spelling-card collectors share: one clip per content-addressed file. */
+/**
+ * The Map and `add()` body the pack and spelling-card collectors share. A clip is stored once per content-addressed
+ * file, because a file is rendered once; every (track, speed, text) lookup that names it is kept on the clip's
+ * `lookups`, so a text whose normal and slow takes come out as one file keeps both lookups in the manifest. The
+ * separate `lookups` map is the whole set (deduplicated by lookup key, not by file): what a bank's coverage is proved
+ * from, independent of physical rendering.
+ */
 function clipCollector(voices, overrides, lexicon) {
   const clips = new Map();
-  const add = (track, speed, text) => {
+  const lookups = new Map();
+  const add = (track, speed, text, meta = {}) => {
     const cfg = voiceFor(voices, track, speed);
     const lengthScale = lengthScaleFor(cfg, speed);
     const override = overrideFor(overrides, track, speed, text);
@@ -303,18 +310,24 @@ function clipCollector(voices, overrides, lexicon) {
     const carrier = pinned ? null : carrierFor(voices, track, speed, t, override);
     // a pin names its file: the clip as listeners heard it, whatever settings made it (never rendered again)
     const file = pinned ? pinned.file : clipFile(track, { voice: cfg.voice, speaker: cfg.speaker, lengthScale }, t, override, { said, carrier });
+    const lookup = { track, speed, text: t };
     if (!clips.has(file)) {
       clips.set(file, {
-        file, track, speed, text: t, voice: cfg.voice, speaker: cfg.speaker ?? null, lengthScale, kind: clipKind(t),
+        file, track, speed, text: t, voice: cfg.voice, speaker: cfg.speaker ?? null, lengthScale, kind: clipKind(t), lookups: [lookup],
         ...(said !== t ? { said } : {}),
         ...(hiatus.length ? { hiatus } : {}),
         ...(carrier ? { carrier } : {}),
         ...(pinned ? { pinned: true } : {}),
         ...(override ? { override: synthOverride(override) } : {}),
       });
+    } else {
+      const clip = clips.get(file);
+      if (!clip.lookups.some((l) => l.track === track && l.speed === speed && l.text === t)) clip.lookups.push(lookup);
     }
+    const id = `${track}\u0000${speed}\u0000${t}`;
+    if (!lookups.has(id)) lookups.set(id, { ...lookup, file, ...meta });
   };
-  return { clips, add };
+  return { clips, lookups, add };
 }
 
 const clipList = (clips) => [...clips.values()].sort((a, b) => a.file.localeCompare(b.file));
@@ -348,22 +361,38 @@ export function clipsForPacks(packs, voices, overrides = null, lexicon = null) {
   return clipList(clips);
 }
 
+/** Add every spelling-card lookup (word and optional example sentence, normal and slow) to a collector. */
+function addCardClips(add, cards) {
+  for (const card of cards) {
+    const track = spellingTrack(card.language);
+    const texts = [[card.word, 'word']];
+    if (normalizeText(card.example_sentence)) texts.push([card.example_sentence, 'example']);
+    for (const [text, kind] of texts) {
+      for (const speed of SPEEDS) add(track, speed, text, { card_id: card.card_id, word: card.word, kind });
+    }
+  }
+}
+
 /**
  * Clip list for spelling cards (content/spelling/*.csv rows: { language, word, example_sentence }). A card's word gets a
  * normal and a slow clip — short clips are said inside the carrier sentence and cut out, exactly as pack words are — and
  * an optional example sentence is another text in the same track/speed map (normal and slow). The bank's locale tag names
- * the language; its audio lives under the two-letter track the server serves (de-AT → de). Deduplicated by file.
+ * the language; its audio lives under the two-letter track the server serves (de-AT → de). Deduplicated by file; each
+ * clip keeps every lookup that names it.
  */
 export function clipsForCards(cards, voices, overrides = null, lexicon = null) {
   const { clips, add } = clipCollector(voices, overrides, lexicon);
-  for (const card of cards) {
-    const track = spellingTrack(card.language);
-    add(track, 'normal', card.word);
-    add(track, 'slow', card.word);
-    if (normalizeText(card.example_sentence)) {
-      add(track, 'normal', card.example_sentence);
-      add(track, 'slow', card.example_sentence);
-    }
-  }
+  addCardClips(add, cards);
   return clipList(clips);
+}
+
+/**
+ * Every lookup a spelling bank must resolve: each card's word and, when present, its example sentence, each at normal
+ * and slow speed, with the file it names (plus the card's word and whether this is the word or its example). Built from
+ * the cards, never from clipsForCards' deduplicated physical list, so two lookups that share one file keep both keys.
+ */
+export function spellingLookups(cards, voices, overrides = null, lexicon = null) {
+  const { lookups, add } = clipCollector(voices, overrides, lexicon);
+  addCardClips(add, cards);
+  return [...lookups.values()];
 }

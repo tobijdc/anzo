@@ -3,9 +3,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { clipsForPacks, normalizeText, readAudioOverrides, readPronunciations } from './clips.js';
+import { resolveStoreClip, spellingKeyOf, spellingStoreDir, storeInstalled as storeDirInstalled } from './store.js';
 
 const EMPTY = { clips: {}, files: {}, voices: {} };
-const REVISION_PATH = /^[A-Za-z0-9_-]+$/;
 
 const tableExists = (db, name) => {
   try {
@@ -28,18 +28,7 @@ const readManifest = (audioDir) => {
     return null;
   }
 };
-const spellingKeyOf = (revision) => {
-  const legacy = typeof revision === 'string' && /^sha1:([a-f0-9]{40})$/.exec(revision);
-  return legacy ? `legacy-${legacy[1]}` : typeof revision === 'string' && REVISION_PATH.test(revision) ? revision : null;
-};
-const spellingStoreDir = (audioDir, revision) => {
-  const key = spellingKeyOf(revision);
-  return key ? path.join(audioDir, 'spelling', key) : null;
-};
-const storeInstalled = (audioDir, revision) => {
-  const dir = spellingStoreDir(audioDir, revision);
-  return Boolean(dir && fs.existsSync(path.join(dir, 'manifest.json')));
-};
+const storeInstalled = (audioDir, revision) => storeDirInstalled(spellingStoreDir(audioDir, revision));
 /** The root lookup a legacy word had before the course render: its own map first, then an older merged manifest. */
 const legacyClipFile = (manifest, track, speed, text) =>
   manifest.legacyClips?.[track]?.[speed]?.[text] ?? manifest.clips?.[track]?.[speed]?.[text];
@@ -157,12 +146,17 @@ export function loadAudio({ audioDir, contentDir, content, logger }) {
     const key = spellingKeyOf(revision);
     if (!key) return null;
     const dir = path.join(audioDir, 'spelling', key);
-    if (spellingManifests.has(revision)) return { dir, manifest: spellingManifests.get(revision) };
+    const manifestPath = path.join(dir, 'manifest.json');
     try {
-      const storeManifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
-      spellingManifests.set(revision, storeManifest);
+      const stat = fs.statSync(manifestPath);
+      const stamp = `${stat.dev}:${stat.ino}:${stat.mtimeMs}:${stat.size}`;
+      const cached = spellingManifests.get(revision);
+      if (cached?.stamp === stamp) return { dir, manifest: cached.manifest };
+      const storeManifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+      spellingManifests.set(revision, { stamp, manifest: storeManifest });
       return { dir, manifest: storeManifest };
     } catch {
+      spellingManifests.delete(revision);
       return null;
     }
   };
@@ -170,10 +164,9 @@ export function loadAudio({ audioDir, contentDir, content, logger }) {
     if (text == null) return null;
     const store = spellingStore(revision);
     if (!store) return legacyUrl(track, speed, text);
-    const key = normalizeText(text);
-    const file = store.manifest.clips?.[track]?.[speed]?.[key];
-    const revisionKey = spellingKeyOf(revision);
-    return file && fs.existsSync(path.join(store.dir, file)) ? `/audio/spelling/${revisionKey}/${file}` : null;
+    // the same resolution the importer's publication check proves: manifest lookup, then a playable file
+    const file = resolveStoreClip(store.dir, store.manifest, track, speed, text);
+    return file ? `/audio/spelling/${spellingKeyOf(revision)}/${file}` : null;
   };
   const spellingBoth = (revision, track, text) => ({
     audio: spellingUrl(revision, track, 'normal', text),

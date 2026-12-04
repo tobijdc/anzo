@@ -72,9 +72,14 @@ export function preservedManifestClips(previous, preserveFiles) {
 /** The course manifest plus the separate legacy lookups (never merged into `clips`, so they cannot win a course key). */
 export function buildManifest(clips, voices, stats, legacyClips = []) {
   const clipMap = {};
+  // A clip names every lookup that resolves to its file (a text whose normal and slow takes came out identical keeps
+  // both), and a text map has no prototype: a bank word is arbitrary text, and "__proto__" must become an own key.
+  const set = (track, speed, text, file) => { // + dialogue-normal / dialogue-slow (speaker B of a dialogue)
+    clipMap[track] ??= { normal: Object.create(null), slow: Object.create(null) };
+    (clipMap[track][speed] ??= Object.create(null))[text] = file;
+  };
   for (const c of clips) {
-    clipMap[c.track] ??= { normal: {}, slow: {} };
-    (clipMap[c.track][c.speed] ??= {})[c.text] = c.file; // + dialogue-normal / dialogue-slow (speaker B of a dialogue)
+    for (const lookup of c.lookups ?? [{ track: c.track, speed: c.speed, text: c.text }]) set(lookup.track, lookup.speed, lookup.text, c.file);
   }
   const legacyMap = {};
   for (const c of legacyClips) {

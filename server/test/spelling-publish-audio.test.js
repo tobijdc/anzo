@@ -861,7 +861,7 @@ describe('spelling publication and serving', () => {
     expect(readLiveCards(db)).toEqual([expect.objectContaining({ word: 'Heute', example_sentence: 'Heute', category: 'Morgen.\u0000Nomen' })]);
   });
 
-  it('stages a present pin from the course root and rejects a missing one in dry run and for real', async () => {
+  it('stages only size-verified pins and rejects missing or truncated sources in dry run and for real', async () => {
     const { db, audioDir, tools } = setup('pins');
     const contentDir = path.join(tmpRoot, 'pins-content');
     fs.mkdirSync(contentDir, { recursive: true });
@@ -877,6 +877,17 @@ describe('spelling publication and serving', () => {
 
     fs.mkdirSync(path.join(audioDir, 'de'), { recursive: true });
     fs.writeFileSync(path.join(audioDir, pinFile), 'pinned take');
+    fs.writeFileSync(path.join(audioDir, 'manifest.json'), JSON.stringify({ files: { [pinFile]: { bytes: 100 } } }));
+    const truncatedDry = await importBank(BANK_A, { db, audioDir, contentDir, tools, dryRun: true });
+    expect(truncatedDry.code).toBe(1);
+    expect(truncatedDry.error.name).toBe('SpellingRenderError');
+    expect(fs.existsSync(path.join(audioDir, 'spelling'))).toBe(false);
+    const truncatedReal = await importBank(BANK_A, { db, audioDir, contentDir, tools });
+    expect(truncatedReal.code).toBe(1);
+    expect(truncatedReal.error.name).toBe('SpellingRenderError');
+    expect(fs.existsSync(path.join(audioDir, 'spelling'))).toBe(false);
+
+    fs.writeFileSync(path.join(audioDir, 'manifest.json'), JSON.stringify({ files: { [pinFile]: { bytes: Buffer.byteLength('pinned take') } } }));
     const planned = await importBank(BANK_A, { db, audioDir, contentDir, tools, dryRun: true });
     expect(planned.code).toBe(0);
     expect(planned.result.clipsToRender.some((clip) => clip.file === pinFile)).toBe(false);
@@ -887,6 +898,249 @@ describe('spelling publication and serving', () => {
     const manifest = JSON.parse(storeManifestBytes(audioDir, published.result.revision));
     expect(manifest.clips.de.normal.Haus).toBe(pinFile);
     expect(fs.readFileSync(path.join(storeDir(audioDir, published.result.revision), pinFile), 'utf8')).toBe('pinned take');
+  });
+
+  // The promise under test here: what an import reports as published is playable, for every required lookup
+  // (word and example sentence, normal and slow), and a half-written file is never mistaken for a finished one.
+  describe('fail-closed publication and atomic repair', () => {
+    it('publishes a word whose normal and slow takes are one file, keeping both lookups playable', async () => {
+      const { db, audioDir } = setup('same-file-speeds');
+      // identical length scales: the normal and the slow take of each text come out as one physical clip
+      const voices = { de: { ...VOICES.de, slowLengthScale: VOICES.de.lengthScale } };
+
+      const dry = await importBank(BANK_A, { db, audioDir, voices, dryRun: true });
+      expect(dry.code).toBe(0);
+      expect(dry.result.clipsToRender).toHaveLength(4); // one file per text, not one per lookup
+
+      const first = await importBank(BANK_A, { db, audioDir, voices });
+      expect(first.code).toBe(0);
+      const revision = first.result.revision;
+      const manifest = JSON.parse(storeManifestBytes(audioDir, revision));
+      for (const [word, sentence] of [['Haus', 'Das Haus ist alt.'], ['Schule', 'Die Schule ist groß.']]) {
+        expect(manifest.clips.de.normal[word]).toBe(manifest.clips.de.slow[word]);
+        expect(manifest.clips.de.normal[sentence]).toBe(manifest.clips.de.slow[sentence]);
+        for (const file of [manifest.clips.de.normal[word], manifest.clips.de.normal[sentence]]) {
+          expect(fs.statSync(path.join(storeDir(audioDir, revision), file)).size).toBeGreaterThan(0);
+        }
+      }
+
+      const app = makeApp(db, audioDir);
+      const kid = await login(app);
+      const started = await kid.post('/api/spelling/runs');
+      expect(started.status).toBe(201);
+      const prompt = started.body.state.current;
+      expect(prompt.word.audio).toMatch(new RegExp(`^/audio/spelling/${revision}/de/[0-9a-f]{16}\\.mp3$`));
+      expect(prompt.word.audio).toBe(prompt.word.audioSlow);
+      expect(prompt.sentence.audio).toBe(prompt.sentence.audioSlow);
+      for (const pair of [prompt.word, prompt.sentence]) expect((await kid.get(pair.audio)).status).toBe(200);
+    });
+
+    it('refuses to publish when a required lookup does not resolve, naming the word and speed', async () => {
+      const { db, audioDir } = setup('unresolved-lookup');
+      // the same-file case: the physical render list holds one clip for the word, but both lookups are required
+      const voices = { de: { ...VOICES.de, slowLengthScale: VOICES.de.lengthScale } };
+      const outcome = await importBank(BANK_A, {
+        db, audioDir, voices,
+        hooks: {
+          afterStoreInstall({ finalStore }) {
+            // the store is installed but the slow lookup is not mapped: the gate must refuse, not publish around it
+            const manifest = JSON.parse(fs.readFileSync(path.join(finalStore, 'manifest.json'), 'utf8'));
+            delete manifest.clips.de.slow.Haus;
+            fs.writeFileSync(path.join(finalStore, 'manifest.json'), JSON.stringify(manifest));
+          },
+        },
+      });
+      expect(outcome.code).toBe(1);
+      expect(outcome.error.name).toBe('SpellingCoverageError');
+      expect(outcome.error.message).toMatch(/Haus \(de, slow\)/);
+      expect(outcome.error.unresolved).toEqual([expect.objectContaining({ track: 'de', speed: 'slow', word: 'Haus', kind: 'word' })]);
+      // nothing went live: no cards, no revision pointer, no cards table write
+      expect(readLiveCards(db)).toEqual([]);
+      expect(readBankRevision(db)).toBeNull();
+      expect(db.prepare('SELECT COUNT(*) FROM spelling_cards').pluck().get()).toBe(0);
+    });
+
+    it('treats a zero-length clip as missing: it is not served, and the next import repairs it', async () => {
+      const { db, audioDir } = setup('zero-length-clip');
+      const first = await importBank(BANK_A, { db, audioDir });
+      const revision = first.result.revision;
+      const manifest = JSON.parse(storeManifestBytes(audioDir, revision));
+
+      const app = makeApp(db, audioDir);
+      const kid = await login(app);
+      const started = await kid.post('/api/spelling/runs');
+      expect(started.status).toBe(201);
+      const runId = started.body.state.run.id;
+      const pinned = pinnedCards(db, runId);
+      const currentCard = pinned[JSON.parse(runRow(db, runId).card_ids)[0]];
+      const zeroed = manifest.clips.de.normal[currentCard.word];
+      fs.writeFileSync(path.join(storeDir(audioDir, revision), zeroed), '');
+
+      const broken = (await kid.get(`/api/spelling/runs/${runId}`)).body;
+      expect(broken.current).toBeNull(); // a zero-length name is not a playable clip
+      expect(broken.promptError).toBe('audio_missing');
+
+      const repaired = await importBank(BANK_A, { db, audioDir });
+      expect(repaired.code).toBe(0);
+      expect(repaired.result.revision).toBe(revision);
+      expect(fs.statSync(path.join(storeDir(audioDir, revision), zeroed)).size).toBeGreaterThan(0);
+
+      const after = (await kid.get(`/api/spelling/runs/${runId}`)).body; // same app: the repair is served without a restart
+      expect(after.current.word.audio).toBe(`/audio/spelling/${revision}/${zeroed}`);
+      expect((await kid.get(after.current.word.audio)).status).toBe(200);
+      expect((await kid.get(after.current.word.audioSlow)).status).toBe(200);
+    });
+
+    it('repairs non-empty truncated and unverifiable files using recorded byte sizes', async () => {
+      const { db, audioDir } = setup('truncated-and-unverifiable');
+      const first = await importBank(BANK_A, { db, audioDir });
+      const revision = first.result.revision;
+      const dir = storeDir(audioDir, revision);
+      const manifestFile = path.join(dir, 'manifest.json');
+      const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+      const truncated = manifest.clips.de.normal.Haus;
+      const truncatedPath = path.join(dir, truncated);
+      const original = fs.readFileSync(truncatedPath);
+      fs.truncateSync(truncatedPath, Math.max(1, original.length - 1));
+      const audio = loadAudio({ audioDir, contentDir: CONTENT_DIR, content: { packs: new Map() }, logger: pino({ level: 'silent' }) });
+      expect(audio.spellingBoth(revision, 'de', 'Haus').audio).toBeNull();
+      await importBank(BANK_A, { db, audioDir });
+      expect(fs.readFileSync(truncatedPath)).toEqual(original);
+
+      const repairedManifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+      const unverified = repairedManifest.clips.de.normal.Schule;
+      delete repairedManifest.files[unverified].bytes;
+      fs.writeFileSync(manifestFile, JSON.stringify(repairedManifest));
+      const unverifiedPath = path.join(dir, unverified);
+      const expected = fs.readFileSync(unverifiedPath);
+      fs.truncateSync(unverifiedPath, Math.max(1, expected.length - 1));
+      await importBank(BANK_A, { db, audioDir });
+      expect(fs.readFileSync(unverifiedPath)).toEqual(expected);
+      expect(JSON.parse(fs.readFileSync(manifestFile, 'utf8')).files[unverified].bytes).toBe(expected.length);
+    });
+
+    it('reports truncated and unverifiable store clips in the dry-run render plan', async () => {
+      const { db, audioDir } = setup('dry-run-store-repair-plan');
+      const first = await importBank(BANK_A, { db, audioDir });
+      const revision = first.result.revision;
+      const dir = storeDir(audioDir, revision);
+      const manifestFile = path.join(dir, 'manifest.json');
+      const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+      const truncated = manifest.clips.de.normal.Haus;
+      const truncatedPath = path.join(dir, truncated);
+      fs.truncateSync(truncatedPath, 1);
+
+      const truncatedDry = await importBank(BANK_A, { db, audioDir, dryRun: true });
+      expect(truncatedDry.code).toBe(0);
+      expect(truncatedDry.result.clipsToRender.map((clip) => clip.file)).toEqual([truncated]);
+      const truncatedRepair = await importBank(BANK_A, { db, audioDir });
+      expect(truncatedRepair.code).toBe(0);
+      expect(fs.readFileSync(truncatedPath, 'utf8')).toBe('wav:Haus');
+
+      const unverified = manifest.clips.de.normal.Schule;
+      delete manifest.files[unverified].bytes;
+      fs.writeFileSync(manifestFile, JSON.stringify(manifest));
+      const unverifiedDry = await importBank(BANK_A, { db, audioDir, dryRun: true });
+      expect(unverifiedDry.code).toBe(0);
+      expect(unverifiedDry.result.clipsToRender.map((clip) => clip.file)).toEqual([unverified]);
+      const unverifiedRepair = await importBank(BANK_A, { db, audioDir });
+      expect(unverifiedRepair.code).toBe(0);
+      expect(fs.readFileSync(path.join(dir, unverified), 'utf8')).toBe('wav:Schule');
+    });
+
+    it('refreshes a cached serving manifest after an installed-store repair', async () => {
+      const { db, audioDir } = setup('cached-store-manifest-repair');
+      const first = await importBank(BANK_A, { db, audioDir });
+      const revision = first.result.revision;
+      const manifestFile = path.join(storeDir(audioDir, revision), 'manifest.json');
+      const damaged = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+      const expectedSlowFile = damaged.clips.de.slow.Haus;
+      delete damaged.clips.de.slow.Haus;
+      fs.writeFileSync(manifestFile, JSON.stringify(damaged));
+      const audio = loadAudio({ audioDir, contentDir: CONTENT_DIR, content: { packs: new Map() }, logger: pino({ level: 'silent' }) });
+      expect(audio.spellingBoth(revision, 'de', 'Haus')).toEqual({ audio: expect.any(String), audioSlow: null });
+
+      await importBank(BANK_A, { db, audioDir });
+      const resolved = audio.spellingBoth(revision, 'de', 'Haus');
+      expect(resolved.audio).toBe(`/audio/spelling/${revision}/${damaged.clips.de.normal.Haus}`);
+      expect(resolved.audioSlow).toBe(`/audio/spelling/${revision}/${expectedSlowFile}`);
+    });
+
+    it('an interrupted repair copy leaves no truncated clip, and a retry repairs it', async () => {
+      const { db, audioDir } = setup('interrupted-repair');
+      const first = await importBank(BANK_A, { db, audioDir });
+      const revision = first.result.revision;
+      const manifest = JSON.parse(storeManifestBytes(audioDir, revision));
+      const missing = manifest.clips.de.normal.Haus;
+      const finalPath = path.join(storeDir(audioDir, revision), missing);
+      const manifestBytes = fs.readFileSync(path.join(storeDir(audioDir, revision), 'manifest.json'));
+      const beforeCards = readLiveCards(db);
+      fs.rmSync(finalPath);
+
+      const interrupted = await importBank(BANK_A, {
+        db, audioDir,
+        hooks: {
+          copyFile(from, to) { // a repair that stops after the temporary file was created, with no bytes
+            fs.copyFileSync(from, to);
+            fs.truncateSync(to, 0);
+            throw Object.assign(new Error('EIO: simulated interruption'), { code: 'EIO' });
+          },
+        },
+      });
+      expect(interrupted.code).toBe(1);
+      expect(interrupted.error.code).toBe('EIO');
+      expect(fs.existsSync(finalPath)).toBe(false); // the final name never exists with partial bytes
+      const deDir = path.join(storeDir(audioDir, revision), 'de');
+      for (const name of fs.readdirSync(deDir).filter((f) => f.endsWith('.mp3'))) {
+        expect(fs.statSync(path.join(deDir, name)).size).toBeGreaterThan(0);
+      }
+      // the committed bank is untouched: same cards, same pointer, same store manifest
+      expect(readLiveCards(db)).toEqual(beforeCards);
+      expect(readBankRevision(db)).toBe(revision);
+      expect(fs.readFileSync(path.join(storeDir(audioDir, revision), 'manifest.json'))).toEqual(manifestBytes);
+
+      const retried = await importBank(BANK_A, { db, audioDir });
+      expect(retried.code).toBe(0);
+      expect(retried.result.revision).toBe(revision);
+      expect(fs.readFileSync(finalPath, 'utf8')).toBe('wav:Haus');
+      expect(fs.statSync(finalPath).size).toBeGreaterThan(0);
+    });
+
+    it('replaces an installed store manifest atomically, never in place', async () => {
+      const { db, audioDir } = setup('manifest-replace');
+      const first = await importBank(BANK_A, { db, audioDir });
+      const revision = first.result.revision;
+      const manifestFile = path.join(storeDir(audioDir, revision), 'manifest.json');
+      const full = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+      const slowHaus = full.clips.de.slow.Haus;
+      const stripped = JSON.parse(JSON.stringify(full));
+      delete stripped.clips.de.slow.Haus;
+      const strippedBytes = JSON.stringify(stripped);
+      fs.writeFileSync(manifestFile, strippedBytes);
+
+      const seen = [];
+      const outcome = await importBank(BANK_A, {
+        db, audioDir,
+        hooks: {
+          beforeManifestRename({ file, temp }) {
+            seen.push({
+              temp: path.basename(temp),
+              planned: JSON.parse(fs.readFileSync(temp, 'utf8')),
+              visible: fs.readFileSync(file, 'utf8'),
+            });
+          },
+        },
+      });
+      expect(outcome.code).toBe(0);
+      expect(seen).toHaveLength(1);
+      // the complete new manifest exists under its temporary name before the rename...
+      expect(seen[0].planned.clips.de.slow.Haus).toBe(slowHaus);
+      expect(seen[0].temp).not.toBe('manifest.json');
+      // ...and the visible manifest is still the previous one: replaced by a rename, not written in place
+      expect(seen[0].visible).toBe(strippedBytes);
+      expect(JSON.parse(fs.readFileSync(manifestFile, 'utf8')).clips.de.slow.Haus).toBe(slowHaus);
+      expect(fs.readdirSync(storeDir(audioDir, revision)).filter((f) => f.endsWith('.tmp'))).toEqual([]);
+    });
   });
 
 });

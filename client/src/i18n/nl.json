@@ -1212,6 +1212,7 @@
     "you": {
       "typed": "Je typt „{typed}” voor „{expected}”",
       "dictation": "Je hoort „{expected}” en typt „{typed}”",
+      "spelling": "Je hoort het woord „{expected}” en typt „{typed}”",
       "build": "Je legt de tegels „{typed}” voor „{expected}”",
       "pairs": "{n} verkeerde tik bij paren zoeken"
     },

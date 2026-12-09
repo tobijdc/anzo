@@ -543,7 +543,7 @@ describe('spelling API', () => {
     expect(attemptCount(db, runId)).toBe(0);
     expect((await kid.get(`/api/spelling/runs/${runId}`)).body.current.promptId).toBe(promptId);
 
-    // A valid answer still grades trim-only, and its byte-for-byte repeat replays without writing again.
+    // A valid answer still accepts surrounding spaces and a trailing mark, and its normalised repeat replays without writing again.
     const first = await kid.post(`/api/spelling/runs/${runId}/attempt`).send({ promptId, answer: ' Haus ' });
     expect(first.status).toBe(200);
     expect(first.body.attempt).toMatchObject({ correct: true, answer: 'Haus', replayed: false });

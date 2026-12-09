@@ -386,6 +386,142 @@
    ]
   },
   {
+   "id": "spelling-mode",
+   "title": {
+    "en": "Spelling: hear and type",
+    "nl": "Spellen: horen en typen",
+    "de": "Rechtschreibung: hören und tippen"
+   },
+   "rules": [
+    {
+     "id": "mode-final",
+     "langs": [
+      "all"
+     ],
+     "text": {
+      "en": "A full stop, question mark or exclamation mark at the end never matters.",
+      "nl": "Een punt, vraagteken of uitroepteken op het einde telt nooit mee.",
+      "de": "Ein Punkt, Fragezeichen oder Ausrufezeichen am Ende zählt nie."
+     },
+     "example": {
+      "track": "de",
+      "kind": "spelling",
+      "expected": "Haus",
+      "typed": "Haus.",
+      "result": "right"
+     }
+    },
+    {
+     "id": "mode-case",
+     "langs": [
+      "all"
+     ],
+     "text": {
+      "en": "Capital letters count.",
+      "nl": "Hoofdletters tellen mee.",
+      "de": "Großbuchstaben zählen."
+     },
+     "example": {
+      "track": "de",
+      "kind": "spelling",
+      "expected": "Haus",
+      "typed": "haus",
+      "result": "wrong"
+     }
+    },
+    {
+     "id": "mode-accent",
+     "langs": [
+      "all"
+     ],
+     "text": {
+      "en": "Accents count.",
+      "nl": "Accenten tellen mee.",
+      "de": "Akzente zählen."
+     },
+     "example": {
+      "track": "de",
+      "kind": "spelling",
+      "expected": "Häuser",
+      "typed": "Hauser",
+      "result": "wrong"
+     }
+    },
+    {
+     "id": "mode-inside",
+     "langs": [
+      "all"
+     ],
+     "text": {
+      "en": "Marks and spaces inside the word count.",
+      "nl": "Tekens en spaties binnenin het woord tellen mee.",
+      "de": "Zeichen und Leerzeichen im Wort zählen."
+     },
+     "example": {
+      "track": "de",
+      "kind": "spelling",
+      "expected": "E-Mail",
+      "typed": "E Mail",
+      "result": "wrong"
+     }
+    },
+    {
+     "id": "mode-slip",
+     "langs": [
+      "all"
+     ],
+     "text": {
+      "en": "One wrong letter is wrong: spelling has no slips.",
+      "nl": "Eén verkeerde letter is fout: bij spellen geen tikfouten.",
+      "de": "Ein falscher Buchstabe ist falsch: Beim Rechtschreiben gibt es keine Tippfehler."
+     },
+     "example": {
+      "track": "de",
+      "kind": "spelling",
+      "expected": "Haus",
+      "typed": "Huas",
+      "result": "wrong"
+     }
+    },
+    {
+     "id": "mode-digits",
+     "langs": [
+      "all"
+     ],
+     "text": {
+      "en": "A number is typed as a word, not as a digit.",
+      "nl": "Een getal typ je als woord, niet als cijfer.",
+      "de": "Eine Zahl tippst du als Wort, nicht als Ziffer."
+     },
+     "example": {
+      "track": "de",
+      "kind": "spelling",
+      "expected": "drei",
+      "typed": "3",
+      "result": "wrong"
+     }
+    },
+    {
+     "id": "mode-retry",
+     "langs": [
+      "all"
+     ],
+     "text": {
+      "en": "A missed word comes back later in the round, when enough words are left.",
+      "nl": "Een gemist woord komt later in de ronde terug, als er nog genoeg woorden zijn.",
+      "de": "Ein verpasstes Wort kommt später in der Runde zurück, wenn noch genug Wörter übrig sind."
+     },
+     "example": {
+      "track": "de",
+      "kind": "spelling",
+      "expected": "Sonne",
+      "typed": "Sone",
+      "result": "wrong"
+     }
+    }
+   ]
+  },
+  {
    "id": "numbers",
    "title": {
     "en": "Numbers",

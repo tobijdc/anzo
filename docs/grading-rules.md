@@ -20,6 +20,7 @@ spelling", with the right spelling). A note never costs XP or strength: the answ
 | Fill in, word bank | a bank word | it is the answer, ignoring case (`Yellow` = `yellow`); accents are never "almost right" in a bank | `gradeFillBlank` |
 | Fill in, typed | text | the typed rules (section 2) | `gradeFillBlank` → `gradeTyped` |
 | Dictation (*listen and type*) | text | the dictation rules (section 3) against the sentence or one of its `acceptAlso` spellings | `gradeListenType` |
+| Spelling (*hear the word, type it*) | text | surrounding spaces and one trailing `.`, `?`, `!` or `…` are ignored; everything else is exact (case, accents, marks and spaces inside the word, letters, digits), with no typo tolerance; a missed word comes back later in the round when enough words are left | `gradeSpelling` |
 | Reading, dialogue, listening questions | an option, or true / false / not given | the right option or code | `gradeTextQuestion` |
 | Ordering paragraphs or sentences | the parts in order | every part in its place (opaque per-exercise tokens) | `gradeOrder` |
 | Cloze (text with gaps), word bank | one word per gap | each gap's word, ignoring case; correct when every gap is | `gradeCloze` |
@@ -113,7 +114,9 @@ favorite, color, canceled*) is plainly right, as in typed fill-ins; a real slip 
 Answers that differ only by spacing (`Oui,ça va bien`, `tu as un frere,oui`, `0,1,2,3`, `j ' ai huit ans`) are right, and so
 is `Ik ben net thuis gekomen` (with a spelling tip: a Dutch compound typed as two course words) — `server/test/grading-spacing.test.js`.
 
-Capital letters and the final full stop are **never** the reason an answer is wrong.
+Capital letters and the final full stop are **never** the reason a typed fill-in or a dictation is wrong. In spelling mode,
+capitals, accents and marks or spaces inside the word do count, but a final mark still does not (section 8, *Spelling: hear and
+type*).
 
 ## 6. Rules that are decided when the content is generated (not in the grader)
 
@@ -150,10 +153,12 @@ So: (a) exists; missing leniencies are fixed in the grader; Corrections → `acc
 The page shows the rules below, one line each with one example, in the interface language (English, Dutch or German), filtered by
 course language and searchable. **This section is its only source**: `npm run docs:rules` compiles it into
 `client/src/data/grading-rules.json` (committed), and `server/test/rules-page.test.js` fails when the JSON is out of date or
-when an example does not grade as its `result` says (it runs every example through `grade()` with the course's real words).
+when an example does not grade as its `result` says (it runs every example through the real grader: `grade()`, or
+`gradeSpelling` for spelling mode).
 Format: a `###` line `id | English title | Dutch title | German title` per section, then a table. `lang`: the course languages the rule is
-about (`all`, or some of `en fr nl`); `kind`: how the example is graded (`typed` fill-in, `dictation`, `build` tiles, `pairs`
-with `typed` = the number of wrong taps); `result`: `right`, `accents`, `spelling` (right, with that tip) or `wrong`.
+about (`all`, or some of `en fr nl`); `track`: the language of the example's words (`en`, `fr`, `nl`, or `de` for a
+spelling-bank word); `kind`: how the example is graded (`typed` fill-in, `dictation`, `build` tiles, `pairs`
+with `typed` = the number of wrong taps, `spelling` a word typed in spelling mode); `result`: `right`, `accents`, `spelling` (right, with that tip) or `wrong`.
 
 ### capitals | Capitals and punctuation | Hoofdletters en leestekens | Groß- und Kleinschreibung, Satzzeichen
 
@@ -193,6 +198,18 @@ with `typed` = the number of wrong taps); `result`: `right`, `accents`, `spellin
 | short | all | en | Words of 4 letters or fewer must be exactly right. | Woorden van 4 letters of minder moeten precies kloppen. | Wörter mit 4 oder weniger Buchstaben müssen genau stimmen. | dictation | The cat is big. | The kat is big | wrong |
 | other | all | en | Not when the typed word is another word of the course: then another word was heard. | Niet als het getypte woord een ander woord uit de cursus is: dan werd een ander woord gehoord. | Nicht, wenn das getippte Wort ein anderes Wort des Kurses ist: Dann wurde ein anderes Wort gehört. | dictation | I have three cats. | I have tree cats | wrong |
 | fill | all | en | A typed fill-in must be spelled right: no slips there. | Een getypt invulwoord moet juist gespeld zijn: daar geen tikfouten. | Ein getipptes Lückenwort muss richtig geschrieben sein: Dort gibt es keine Tippfehler. | typed | giraffe | girafe | wrong |
+
+### spelling-mode | Spelling: hear and type | Spellen: horen en typen | Rechtschreibung: hören und tippen
+
+| id | lang | track | en | nl | de | kind | expected | typed | result |
+|---|---|---|---|---|---|---|---|---|---|
+| mode-final | all | de | A full stop, question mark or exclamation mark at the end never matters. | Een punt, vraagteken of uitroepteken op het einde telt nooit mee. | Ein Punkt, Fragezeichen oder Ausrufezeichen am Ende zählt nie. | spelling | Haus | Haus. | right |
+| mode-case | all | de | Capital letters count. | Hoofdletters tellen mee. | Großbuchstaben zählen. | spelling | Haus | haus | wrong |
+| mode-accent | all | de | Accents count. | Accenten tellen mee. | Akzente zählen. | spelling | Häuser | Hauser | wrong |
+| mode-inside | all | de | Marks and spaces inside the word count. | Tekens en spaties binnenin het woord tellen mee. | Zeichen und Leerzeichen im Wort zählen. | spelling | E-Mail | E Mail | wrong |
+| mode-slip | all | de | One wrong letter is wrong: spelling has no slips. | Eén verkeerde letter is fout: bij spellen geen tikfouten. | Ein falscher Buchstabe ist falsch: Beim Rechtschreiben gibt es keine Tippfehler. | spelling | Haus | Huas | wrong |
+| mode-digits | all | de | A number is typed as a word, not as a digit. | Een getal typ je als woord, niet als cijfer. | Eine Zahl tippst du als Wort, nicht als Ziffer. | spelling | drei | 3 | wrong |
+| mode-retry | all | de | A missed word comes back later in the round, when enough words are left. | Een gemist woord komt later in de ronde terug, als er nog genoeg woorden zijn. | Ein verpasstes Wort kommt später in der Runde zurück, wenn noch genug Wörter übrig sind. | spelling | Sonne | Sone | wrong |
 
 ### numbers | Numbers | Getallen | Zahlen
 

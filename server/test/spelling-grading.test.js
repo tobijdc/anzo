@@ -25,11 +25,17 @@ describe('strict spelling grading', () => {
     ['Hef', 'Heft', [3]],
     ['Heftt', 'Heft', [4]],
     ['Strasse', 'Straße', [4, 5, 6]],
-    ['Straße.', 'Straße', [6]],
     ['Apfel', 'Äpfel', [0]],
     ['Sone', 'Sonne', [3, 4]],
     ['rot  wein', 'rot wein', [4, 5, 6, 7, 8]],
     ['rot\twein', 'rot wein', [3]],
+    ['Haus,', 'Haus', [4]], // only . ? ! … are sentence-final marks
+    ['haus', 'Haus', [0]], // capitals still count
+    ['Hauser', 'Häuser', [1]], // accents still count
+    ['E-Mail', 'EMail', [1, 2, 3, 4, 5]], // a mark inside the word still counts
+    ['.Haus', 'Haus', [0, 1, 2, 3, 4]], // a mark in front still counts
+    ['Haus.', 'HausX', [4]], // positions are on the normalised forms
+    ['Haus', 'Haus,', [4]], // a comma is not a sentence-final mark
     ['😀a', '😀b', [1]], // One code point, two UTF-16 units before the difference.
     ['x\u0338a', 'x\u0338b', [2]], // Two code points in one grapheme before the difference.
   ])('rejects %j for %j and reports positions %j', (answer, expected, differences) => {
@@ -41,6 +47,41 @@ describe('strict spelling grading', () => {
     ['Äpfel', '\tÄpfel\n'],
   ])('trims both %j and %j', (answer, expected) => {
     expect(gradeSpelling(answer, expected)).toMatchObject({ correct: true, answer: 'Äpfel', expected: 'Äpfel' });
+  });
+
+  it.each([
+    ['Haus.', 'Haus'],
+    ['Haus?!', 'Haus'],
+    ['Haus …', 'Haus'],
+    ['Haus .', 'Haus'],
+    ['Haus...', 'Haus'],
+    ['  Haus.  ', 'Haus'],
+    ['Haus', 'Haus.'],
+    ['Haus.', 'Haus!'],
+    ['Straße.', 'Straße'],
+  ])('ignores a trailing run of sentence-final marks: %j for %j', (answer, expected) => {
+    expect(gradeSpelling(answer, expected)).toMatchObject({
+      correct: true,
+      answer: expected.replace(/[.?!…]+$/u, '').trim(),
+      expected: expected.replace(/[.?!…]+$/u, '').trim(),
+      firstDifference: null,
+      differences: [],
+    });
+  });
+
+  it.each([
+    ['.', 'Haus'],
+    ['...', 'Haus'],
+    [' ?! ', 'Haus'],
+    ['…', 'Haus'],
+  ])('rejects %j for %j when nothing is left after the marks', (answer, expected) => {
+    expect(gradeSpelling(answer, expected)).toMatchObject({
+      correct: false,
+      answer: '',
+      expected: 'Haus',
+      firstDifference: 0,
+      differences: [0, 1, 2, 3],
+    });
   });
 
   it.each([

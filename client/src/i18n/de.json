@@ -1212,6 +1212,7 @@
     "you": {
       "typed": "Du tippst „{typed}“ für „{expected}“",
       "dictation": "Du hörst „{expected}“ und tippst „{typed}“",
+      "spelling": "Du hörst das Wort „{expected}“ und tippst „{typed}“",
       "build": "Du legst die Kacheln „{typed}“ für „{expected}“",
       "pairs": "{n} falsche Tipps beim Paarefinden"
     },

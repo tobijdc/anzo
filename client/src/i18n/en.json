@@ -1212,6 +1212,7 @@
     "you": {
       "typed": "You type “{typed}” for “{expected}”",
       "dictation": "You hear “{expected}” and type “{typed}”",
+      "spelling": "You hear the word “{expected}” and type “{typed}”",
       "build": "You put the tiles “{typed}” for “{expected}”",
       "pairs": "{n} wrong tap while matching pairs"
     },

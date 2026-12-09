@@ -170,8 +170,9 @@ same clip), so a client always sends back the `promptId` it was given and never 
 open run's card text is pinned at start, so later bank edits do not change its prompts or grading; the API still exposes
 only that run's clips. An answer the child typed is graded the moment it arrives, so its own response may name that word;
 each prompt occurrence is answered once, and a retry is a new prompt even when the child repeats the same wrong text. A
-replayed attempt returns its stored verdict without advancing the current retry. Spelling grading trims surrounding whitespace
-and then compares exactly: case, punctuation, internal whitespace and Unicode composition all count. An answer whose trimmed
+replayed attempt returns its stored verdict without advancing the current retry. Spelling grading trims surrounding whitespace,
+drops one trailing run of sentence-final marks (`.`, `?`, `!`, `…`) and trims again, then compares exactly: case, leading or
+internal punctuation, internal whitespace and Unicode composition all count. An answer whose trimmed
 text is longer than 5000 characters or contains an unpaired UTF-16 surrogate is `invalid_answer`; the API rejects
 malformed text it cannot faithfully replay. The bank parser refuses a word longer than that before rendering.
 

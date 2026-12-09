@@ -8,9 +8,15 @@
 #  - npm run check:integrity: a consistent copy of the live database into /tmp (.backup), the copy switched to a plain
 #    rollback journal, and the copy removed again;
 #  - npm run publish:check and audio:check: read-only queries of the live database (-readonly).
+#  - npm run spelling:import: one fixed worker, this file run as `anzo`, which reads the bank CSV from stdin and writes the
+#    spelling store under audio/spelling/ and the cards in the live database. Only these two argument lists are authorised:
+#    no other argument, no npm, no shell and no CSV path is, so nothing but a bank import can be asked of it.
 # Argument patterns limit what is asked, not what sqlite3 can do: the account `anzo` owns nothing but the data, and the
 # developer account already runs code as `anzo` (it owns the code the service starts).
 @DEV_USER@ ALL=(anzo) NOPASSWD: /usr/bin/sqlite3 /opt/anzo/data/anzo.sqlite .backup '/tmp/anzo-integrity-*', \
     /usr/bin/sqlite3 /tmp/anzo-integrity-* PRAGMA journal_mode\=DELETE;, \
     /usr/bin/rm -f /tmp/anzo-integrity-*, \
     /usr/bin/sqlite3 -readonly *
+# The spelling import worker, as its own rule: two exact argument lists, nothing wildcarded.
+@DEV_USER@ ALL=(anzo) NOPASSWD: NOSETENV: /usr/bin/node /opt/anzo/scripts/spelling/import.js --stdin, \
+    /usr/bin/node /opt/anzo/scripts/spelling/import.js --stdin --dry-run

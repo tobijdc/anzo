@@ -34,6 +34,25 @@ describe('deploy templates', () => {
     expect(asAnzo).not.toMatch(/NOPASSWD: ALL|\(ALL\)/);
   });
 
+  it('the installed spelling import is exactly two argument lists in one continued rule, and nothing wildcarded', () => {
+    const sudoers = fs.readFileSync(path.join(root, 'deploy/anzo-jobs.sudoers'), 'utf8');
+    const lines = sudoers.replace(/@DEV_USER@/g, 'anzo-dev').split('\n');
+    const start = lines.findIndex((l) => l.startsWith('anzo-dev ALL=(anzo) NOPASSWD: NOSETENV: '));
+    let end = start;
+    while (lines[end].endsWith('\\')) end += 1;
+    const rule = lines.slice(start, end + 1).join('\n');
+    expect(rule.replace(/\s*\\\n\s*/g, ' ')).toBe(
+      'anzo-dev ALL=(anzo) NOPASSWD: NOSETENV: /usr/bin/node /opt/anzo/scripts/spelling/import.js --stdin, '
+      + '/usr/bin/node /opt/anzo/scripts/spelling/import.js --stdin --dry-run',
+    );
+    // No rule may authorise a node/npm/shell command with anything variable in it, or all commands at once.
+    for (const line of sudoers.split('\n')) {
+      expect(line, line).not.toMatch(/\/usr\/bin\/node .*\*/);
+      expect(line, line).not.toMatch(/NOPASSWD: ALL|\(ALL\)/);
+      expect(line.replace(/^#.*$/, '')).not.toMatch(/\b(?:npm|npx|sh|bash|env)\b/);
+    }
+  });
+
   it('every `sudo -n` of the scripts is covered by the sudoers template', () => {
     const sudoers = fs.readFileSync(path.join(root, 'deploy/anzo-jobs.sudoers'), 'utf8');
     const files = [];
@@ -46,13 +65,14 @@ describe('deploy templates', () => {
     let found = 0;
     for (const f of files) {
       const text = fs.readFileSync(path.join(root, f), 'utf8');
-      // `sudo -n [-u anzo] <command>` in code: the shell-string form and the execFileSync('sudo', ['-n', …]) form
-      for (const m of text.matchAll(/sudo['"]?,? ?\[?['"]?-n['"]?,? ?(?:['"]?-u['"]?,? ?['"]?anzo['"]?,? ?)?['"]?([a-z0-9]+)/g)) {
+      // `sudo -n [-u anzo] <command>` in code: the shell-string form and the execFileSync('sudo', ['-n', …]) form; the
+      // command may be an absolute path (`/usr/bin/node`), which the rule then has to name in the same way.
+      for (const m of text.matchAll(/sudo['"]?,? ?\[?['"]?-n['"]?,? ?(?:['"]?-u['"]?,? ?['"]?anzo['"]?,? ?)?['"]?(\/usr\/bin\/)?([a-z0-9]+)/g)) {
         found += 1;
-        expect(sudoers, `${f}: sudo -n ${m[1]}`).toContain(`/usr/bin/${m[1]} `);
+        expect(sudoers, `${f}: sudo -n ${m[1] ?? ''}${m[2]}`).toContain(`/usr/bin/${m[2]} `);
       }
     }
-    expect(found).toBeGreaterThanOrEqual(5); // check-integrity (3), publish-check, listen, the content job's reload
+    expect(found).toBeGreaterThanOrEqual(6); // check-integrity (3), publish-check, listen, the spelling import worker
   });
 
   it('render for ANZO_DEV_USER: every placeholder filled, the user, its group and its home', () => {

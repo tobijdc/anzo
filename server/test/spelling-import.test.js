@@ -11,7 +11,7 @@ import { seedUsers } from '../src/lib/users.js';
 import { spellingCardId } from '../src/spelling/cards.js';
 import { readBankRevision, readLiveCards, spellingStoreDir } from '../../scripts/spelling/publish.js';
 import { filesOnDisk } from '../../scripts/render-audio/render.js';
-import { main, runImport } from '../../scripts/spelling/import.js';
+import { launchInstalledImport, main, runImport, WORKER_STARTED } from '../../scripts/spelling/import.js';
 
 const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'anzo-render-spelling-import-'));
 afterAll(() => fs.rmSync(tmpRoot, { recursive: true, force: true }));
@@ -474,5 +474,105 @@ describe('spelling bank import', () => {
     expect(readBankRevision(db)).toBeNull();
     expect(fs.existsSync(path.join(audioDir, 'manifest.json'))).toBe(false);
     expect(storeDirs(audioDir)).toEqual([]);
+  });
+});
+
+// On an installation the developer account cannot open data/ or write audio/: the command validates the CSV and hands it
+// to the same file run as `anzo` through one exact sudoers rule. These tests fake the child process; the worker itself
+// refuses to run outside an installation.
+describe('the installed spelling import', () => {
+  const fakeSpawn = (result = { status: 0, stdout: WORKER_STARTED + 'report\n', signal: null }) => {
+    const calls = [];
+    const spawn = (command, args, options) => {
+      calls.push({ command, args, options });
+      return result;
+    };
+    return { calls, spawn };
+  };
+
+  it('runs the exact sudo worker as anzo with the CSV on stdin, never in an argument', () => {
+    for (const [dryRun, tail] of [[false, ['--stdin']], [true, ['--stdin', '--dry-run']]]) {
+      const { calls, spawn } = fakeSpawn();
+      const out = vi.fn();
+      expect(launchInstalledImport(BANK, { dryRun, spawn, out, error: () => {} }).code).toBe(0);
+      expect(calls).toHaveLength(1);
+      expect(calls[0].command).toBe('sudo');
+      expect(calls[0].args).toEqual(['-n', '-u', 'anzo', '/usr/bin/node', '/opt/anzo/scripts/spelling/import.js', ...tail]);
+      expect(calls[0].options.input).toBe(BANK);
+      for (const arg of calls[0].args) expect(arg).not.toContain('Apfel');
+      expect(calls[0].options.stdio).toEqual(['pipe', 'pipe', 'inherit']);
+      expect(calls[0].options.timeout).toBe(30 * 60 * 1000);
+    }
+  });
+
+  it('forwards what the worker reported, without its start marker', () => {
+    const { spawn } = fakeSpawn({ status: 0, signal: null, stdout: `${WORKER_STARTED}3 card(s): 3 added\nbank revision: spelling-abc\n` });
+    const out = vi.fn();
+    expect(launchInstalledImport(BANK, { spawn, out, error: () => {} }).code).toBe(0);
+    expect(out).toHaveBeenCalledWith('3 card(s): 3 added\nbank revision: spelling-abc\n');
+  });
+
+  it('says that nothing changed when the worker never started, and passes the spawn error on', () => {
+    const failures = [
+      { status: 1, signal: null, stdout: '' },
+      { status: null, signal: null, stdout: '', error: new Error('sudo: a password is required') },
+    ];
+    for (const failure of failures) {
+      const { spawn } = fakeSpawn(failure);
+      const out = vi.fn();
+      const error = vi.fn();
+      expect(launchInstalledImport(BANK, { spawn, out, error }).code).toBe(1);
+      expect(out).not.toHaveBeenCalled();
+      expect(error.mock.calls[0][0]).toBe('Spelling import could not start as anzo; nothing was changed. Run ./scripts/install-ops.sh and retry as the developer account.');
+      if (failure.error) expect(error.mock.calls[1][0]).toMatch(/sudo: a password is required/);
+    }
+  });
+
+  it('says an import was interrupted, never that nothing changed, once the worker has started', () => {
+    const failures = [
+      { status: 1, signal: null, stdout: WORKER_STARTED },
+      { status: null, signal: 'SIGTERM', stdout: WORKER_STARTED },
+      { status: null, signal: null, stdout: WORKER_STARTED, error: new Error('ETIMEDOUT') },
+    ];
+    for (const failure of failures) {
+      const { spawn } = fakeSpawn(failure);
+      const error = vi.fn();
+      expect(launchInstalledImport(BANK, { spawn, out: () => {}, error }).code).toBe(1);
+      expect(error.mock.calls[0][0]).toBe('Spelling import was interrupted. Check the live bank revision before retrying.');
+      expect(error.mock.calls[0][0]).not.toMatch(/nothing was changed/);
+    }
+  });
+
+  it('never dispatches an invalid bank to the installed worker', async () => {
+    const bankFile = path.join(tmpRoot, 'invalid-bank.csv');
+    fs.writeFileSync(bankFile, csv(['xx-XX', 'Apfel', 'Ein Apfel.', 'Nomen']));
+    const { calls, spawn } = fakeSpawn();
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(await main([bankFile], { spawn, rootDir: '/opt/anzo' })).toBe(1);
+      expect(calls).toEqual([]);
+      expect(error).toHaveBeenCalledWith('The spelling bank is invalid; nothing was changed.');
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  it('worker mode refuses to run outside an installation, without touching a database', async () => {
+    const dataDir = path.join(tmpRoot, 'worker-refused');
+    const previous = { data: process.env.ANZO_DATA_DIR, dotenv: process.env.ANZO_DOTENV };
+    process.env.ANZO_DATA_DIR = dataDir;
+    process.env.ANZO_DOTENV = '0';
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(await main(['--stdin'])).toBe(1);
+      expect(error).toHaveBeenCalledWith(expect.stringMatching(/runs only as anzo from \/opt\/anzo/));
+      expect(fs.existsSync(dataDir)).toBe(false);
+    } finally {
+      error.mockRestore();
+      if (previous.data === undefined) delete process.env.ANZO_DATA_DIR;
+      else process.env.ANZO_DATA_DIR = previous.data;
+      if (previous.dotenv === undefined) delete process.env.ANZO_DOTENV;
+      else process.env.ANZO_DOTENV = previous.dotenv;
+    }
   });
 });

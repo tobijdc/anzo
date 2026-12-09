@@ -359,7 +359,11 @@ export async function publishSpellingBank({
 
   let rendered = { rendered: 0 };
   fs.mkdirSync(audioDir, { recursive: true });
-  const stageRoot = alreadyInstalled ? null : fs.mkdtempSync(path.join(audioDir, '.spelling-publish-'));
+  // The stage lives inside the spelling parent, next to the revision stores it becomes: on an installation audio/ itself
+  // belongs to the code owner and only audio/spelling/ is writable for the import that runs as the service user.
+  const spellingDir = path.join(audioDir, 'spelling');
+  if (!alreadyInstalled) fs.mkdirSync(spellingDir, { recursive: true });
+  const stageRoot = alreadyInstalled ? null : fs.mkdtempSync(path.join(spellingDir, '.spelling-publish-'));
   try {
     if (!alreadyInstalled) {
       const stagedStore = path.join(stageRoot, 'store');
@@ -384,6 +388,10 @@ export async function publishSpellingBank({
       rendered: rendered.rendered ?? 0, clips: cardClips.length, store,
     };
   } finally {
-    if (stageRoot) fs.rmSync(stageRoot, { recursive: true, force: true });
+    if (stageRoot) {
+      fs.rmSync(stageRoot, { recursive: true, force: true });
+      // A failed import left no store: take the spelling parent with it, so it changed nothing on disk either.
+      try { fs.rmdirSync(spellingDir); } catch { /* a store lives here (or it is gone already) */ }
+    }
   }
 }

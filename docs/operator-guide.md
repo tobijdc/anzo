@@ -515,14 +515,40 @@ git pull
 npm run install:all
 npm run build
 npm run content:validate
-npm run audio:render       # only recordings for new or changed lessons; or the release's recordings archive
 npm run backup:db          # a fresh backup before the service applies any database change
-./scripts/install-ops.sh   # picks up changed units and timers
+./scripts/install-ops.sh   # picks up changed units, timers, sudoers file and the spelling store's folder
+./scripts/fetch-models.sh  # the voices content/voices.json names (new or changed); voices no longer named are removed
 sudo systemctl restart anzo
-npm run check:integrity    # the learners' progress still matches the lessons
+curl -s http://127.0.0.1:3000/api/live   # wait until this answers {"ok":true}
 ```
 
-After a Node.js upgrade, rebuild the native modules first: `npm rebuild better-sqlite3 bcrypt`.
+The new version's migrations are installed by the **service**, when it starts: no operator command migrates the live
+database (the spelling import refuses instead of trying), so the restart comes before anything that reads or writes it.
+Once it answers, import the spelling bank — only if there is one, and with its own dry run first:
+
+```bash
+npm run spelling:import -- "$HOME/anzo-banks/de-at.csv" --dry-run   # what would change, and which clips would be recorded
+npm run spelling:import -- "$HOME/anzo-banks/de-at.csv"
+```
+
+Course audio comes last: `npm run audio:render` records only new or changed lessons and leaves the rest alone. A render
+between the upgrade and the bank re-import is only safe because it preserves the legacy recordings an open old round or
+an un-re-imported bank still needs; run it after the import unless you mean to keep those
+([details](developer/audio.md)). `npm run audio:render` only changes files, so the reload follows it:
+
+```bash
+npm run audio:render
+sudo systemctl reload anzo                      # only after a render that changed course audio
+curl -s http://127.0.0.1:3000/api/health
+npm run check:integrity                        # the learners' progress still matches the lessons
+```
+
+Then play one real spelling round at both speeds (and, if you like, one lesson that got new recordings). A bank import is
+live at once: it needs no second restart.
+
+After a Node.js upgrade, rebuild the native modules before the restart: `npm rebuild better-sqlite3 bcrypt`. If
+`./scripts/install-ops.sh` added the developer account to a group (`anzo-ops`), a shell opened before that does not have the
+group yet: log in again before running the import or anything else that reads the spool.
 
 ### Putting a reverse proxy in front
 
@@ -760,11 +786,22 @@ files. The details: `docs/developer/audio.md`.
   browser do this by themselves). Only missing recordings are made; recordings nothing uses any more are removed. The command
   prints how many were recorded, reused and removed, and the total size. `npm run content:validate -- --audio` lists lessons
   with missing recordings.
-- **A spelling word bank:** run `npm run spelling:import -- content/spelling/de-at.csv`. The procedure, `--dry-run`
-  behavior, and publication details—including the one-time import needed after an upgrade—are documented in
-  [Audio and spelling banks](developer/audio.md). A round whose recording is missing can be ended by the learner
-  (*Diese Runde beenden*); restore or re-render the pinned bank revision's audio, and note that a course-progress reset
-  does not touch spelling.
+- **A spelling word bank:** the repository ships none. Keep the CSV outside the checkout (for example
+  `$HOME/anzo-banks/de-at.csv`, backed up separately) and see [content/spelling/README.md](../content/spelling/README.md)
+  for its columns and quoting. From `/opt/anzo`, **as the developer account and without sudo**:
+
+  ```bash
+  npm run spelling:import -- "$HOME/anzo-banks/de-at.csv" --dry-run   # what would change, and which clips would be recorded
+  npm run spelling:import -- "$HOME/anzo-banks/de-at.csv"
+  ```
+
+  The command uses one fixed sudo rule internally: it hands the CSV to the import worker that runs as `anzo`, because
+  `data/` and `audio/spelling/` are that account's. If it reports that it cannot start as `anzo`, run
+  `./scripts/install-ops.sh` and retry as the developer account — **never** retry as root. A successful import is live at
+  once, without a second restart. The procedure, `--dry-run` behavior, and publication details—including the one-time
+  import needed after an upgrade—are documented in [Audio and spelling banks](developer/audio.md); then play one round at
+  both speeds. A round whose recording is missing can be ended by the learner (*Diese Runde beenden*); restore or
+  re-render the pinned bank revision's audio, and note that a course-progress reset does not touch spelling.
 - **Voices:** one voice per language, the same for every word and sentence of that language (French for English speakers
   uses the French recordings), named in `content/voices.json` with its speaking speed and a sample sentence: English
   `en_GB-cori-medium`, French `fr_FR-siwis-medium`, Dutch `nl_BE-rdh-medium` (a Belgian voice), German

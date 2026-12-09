@@ -7,8 +7,15 @@
 // --dry-run reports added / updated / archived / unchanged and the clips that would be rendered, without writing or
 // rendering anything. The live database and audio directory come from .env / the environment (ANZO_DATA_DIR,
 // ANZO_AUDIO_DIR, ANZO_CONTENT_DIR), like the other operator scripts.
+//
+// On an installation (/opt/anzo) data/ and audio/ belong to the service user and the developer account cannot open them:
+// the command validates the CSV and hands its text on stdin to the same file, run as `anzo` through one exact sudoers rule
+// (`--stdin`). That worker never migrates: it refuses unless the live schema is already what the code expects (the
+// service installs migrations at startup). In a scratch checkout both are one process, as before.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../../server/src/config.js';
 import { openDb, openDbReadOnly, runMigrations } from '../../server/src/db/index.js';
@@ -16,12 +23,22 @@ import { readVoices, SPELLING_LOCALES } from '../render-audio/collect.js';
 import { lameEncode, modelPath, piperSynthesizer } from '../render-audio/tools.js';
 import { formatBankError, formatUnresolved, publishSpellingBank, SpellingBankError, SpellingCoverageError, SpellingRenderError, validateBank } from './publish.js';
 
+// The installation whose data/ and audio/ the service user owns; the import worker there runs as `anzo`.
+export const INSTALLED_ROOT = '/opt/anzo';
+
 const USAGE = `Usage: npm run spelling:import -- <bank.csv> [--dry-run]
 
   <bank.csv>  header language,word,example_sentence,category; only example_sentence may be empty
   --dry-run   report what would change and which clips would be rendered, without writing anything
 
 The database and audio directory are read from ANZO_DATA_DIR / ANZO_AUDIO_DIR / ANZO_CONTENT_DIR (or .env).`;
+
+/** The first line the installed worker writes, before it touches the database or the audio: the launcher requires it. */
+export const WORKER_STARTED = 'anzo-spelling-worker-started\n';
+
+const NOT_READY = 'The live spelling database is not ready; nothing was changed. Restart anzo and wait for /api/live before retrying.';
+const NOT_STARTED = 'Spelling import could not start as anzo; nothing was changed. Run ./scripts/install-ops.sh and retry as the developer account.';
+const INTERRUPTED = 'Spelling import was interrupted. Check the live bank revision before retrying.';
 
 /** The command's arguments; unknown flags and extra files are errors. */
 export function parseArgs(argv) {
@@ -94,8 +111,124 @@ export async function runImport({
   }
 }
 
-/** The operator command: open the configured database and audio directory, then import the file. */
-export async function main(argv = process.argv.slice(2)) {
+/** The highest migration number the code ships: the schema the live database must already have. */
+export function latestMigration(rootDir) {
+  const dir = path.join(rootDir, 'server', 'src', 'db', 'migrations');
+  const versions = fs.readdirSync(dir).filter((f) => /^\d+_.+\.sql$/.test(f)).map((f) => parseInt(f, 10));
+  return versions.length ? Math.max(...versions) : 0;
+}
+
+/** The version recorded in the live database, or a thrown error naming what could not be read. */
+function liveSchemaVersion(dataDir) {
+  const db = openDbReadOnly(dataDir);
+  try {
+    return db.prepare('SELECT MAX(version) FROM schema_migrations').pluck().get();
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * Hand the validated CSV to the installed worker, which runs as the service user through one exact sudoers rule: the CSV
+ * travels on stdin, so no path and no option of it comes from an argument. The worker writes WORKER_STARTED before it
+ * opens anything; without that line nothing ran as `anzo`. Returns { code }.
+ */
+export function launchInstalledImport(csvText, {
+  dryRun = false, spawn = spawnSync, rootDir = INSTALLED_ROOT,
+  out = (text) => process.stdout.write(text), error = console.error,
+} = {}) {
+  // Exactly the argument lists deploy/anzo-jobs.sudoers authorises, and the CSV on stdin, never in an argument.
+  const child = spawn('sudo', ['-n', '-u', 'anzo', '/usr/bin/node',
+    path.join(rootDir, 'scripts/spelling/import.js'), '--stdin', ...(dryRun ? ['--dry-run'] : [])], {
+    input: csvText, encoding: 'utf8', stdio: ['pipe', 'pipe', 'inherit'],
+    maxBuffer: 16 * 1024 * 1024, timeout: 30 * 60 * 1000,
+  });
+  const stdout = typeof child.stdout === 'string' ? child.stdout : '';
+  if (!stdout.startsWith(WORKER_STARTED)) {
+    error(NOT_STARTED);
+    if (child.error) error(`  ${child.error.message}`);
+    return { code: 1 };
+  }
+  if (child.error || child.signal || child.status !== 0) {
+    // The worker had started: it may have rendered or committed. Never claim that nothing changed.
+    error(INTERRUPTED);
+    if (child.error) error(`  ${child.error.message}`);
+    return { code: 1 };
+  }
+  out(stdout.slice(WORKER_STARTED.length));
+  return { code: 0 };
+}
+
+/** The worker: only reachable through the sudoers rule, never from USAGE. Reads the CSV from stdin and never migrates. */
+async function workerMain(argv) {
+  const dryRun = argv.length === 2 && argv[0] === '--stdin' && argv[1] === '--dry-run';
+  const plain = argv.length === 1 && argv[0] === '--stdin';
+  if (!dryRun && !plain) {
+    console.error(`The installed spelling import accepts only --stdin [--dry-run]; nothing was changed.`);
+    return 1;
+  }
+  const config = loadConfig();
+  if (config.rootDir !== INSTALLED_ROOT || os.userInfo().username !== 'anzo') {
+    console.error(`The installed spelling import runs only as anzo from ${INSTALLED_ROOT}; nothing was changed.`);
+    return 1;
+  }
+  let csvText;
+  try {
+    csvText = fs.readFileSync(0, 'utf8');
+    validateBank(csvText, SPELLING_LOCALES);
+  } catch (err) {
+    reportImportError(err, { error: console.error });
+    return 1;
+  }
+  // Everything after this line may have written audio or committed cards; the launcher reports the difference.
+  process.stdout.write(WORKER_STARTED);
+
+  const expected = latestMigration(config.rootDir);
+  let version;
+  try {
+    if (!fs.existsSync(path.join(config.dataDir, 'anzo.sqlite'))) throw new Error(`no database in ${config.dataDir}`);
+    version = liveSchemaVersion(config.dataDir);
+  } catch (err) {
+    console.error(NOT_READY);
+    console.error(`  ${err.message}`);
+    return 1;
+  }
+  if (typeof version !== 'number' || version < expected) {
+    console.error(NOT_READY);
+    console.error(`  the live schema is at ${version ?? 'no version'}, the code expects ${expected}`);
+    return 1;
+  }
+
+  if (dryRun) {
+    const db = openDbReadOnly(config.dataDir);
+    try {
+      const voices = readVoices(config.contentDir);
+      const outcome = await runImport({
+        csvText, db, audioDir: config.audioDir, contentDir: config.contentDir, voices,
+        dryRun: true, synthesizer: piperSynthesizer, encode: lameEncode, modelPath,
+      });
+      return outcome.code;
+    } finally {
+      db.close();
+    }
+  }
+
+  const db = openDb(config.dataDir, { fileMustExist: true });
+  try {
+    const voices = readVoices(config.contentDir);
+    const outcome = await runImport({
+      csvText, db, audioDir: config.audioDir, contentDir: config.contentDir, voices,
+      dryRun: false, synthesizer: piperSynthesizer, encode: lameEncode, modelPath,
+    });
+    return outcome.code;
+  } finally {
+    db.close();
+  }
+}
+
+/** The operator command: validate the file, then import it here (a checkout) or through the installed worker. */
+export async function main(argv = process.argv.slice(2), { spawn = spawnSync, rootDir = null } = {}) {
+  if (argv.includes('--stdin')) return workerMain(argv);
   const args = parseArgs(argv);
   if (args.help) {
     console.log(USAGE);
@@ -107,7 +240,7 @@ export async function main(argv = process.argv.slice(2)) {
     return 2;
   }
   const file = path.resolve(args.files[0]);
-  // Validate before opening the database: an invalid file must not even create or migrate one.
+  // Validate before anything else: an invalid file must not even create or migrate a database, and is never dispatched.
   let csvText;
   try {
     csvText = fs.readFileSync(file, 'utf8');
@@ -118,6 +251,14 @@ export async function main(argv = process.argv.slice(2)) {
   }
 
   const config = loadConfig();
+  if ((rootDir ?? config.rootDir) === INSTALLED_ROOT) {
+    if (process.getuid?.() === 0) {
+      console.error('Run spelling:import as the developer account, without sudo; nothing was changed.');
+      return 1;
+    }
+    return launchInstalledImport(csvText, { dryRun: args.dryRun, spawn }).code;
+  }
+
   if (args.dryRun) {
     const dbFile = path.join(config.dataDir, 'anzo.sqlite');
     if (!fs.existsSync(dbFile)) {

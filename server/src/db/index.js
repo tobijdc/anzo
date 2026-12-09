@@ -24,9 +24,9 @@ function enableWal(db) {
   }
 }
 
-export function openDb(dataDir) {
-  fs.mkdirSync(dataDir, { recursive: true });
-  const db = new Database(path.join(dataDir, 'anzo.sqlite'));
+export function openDb(dataDir, { fileMustExist = false } = {}) {
+  if (!fileMustExist) fs.mkdirSync(dataDir, { recursive: true });
+  const db = new Database(path.join(dataDir, 'anzo.sqlite'), { fileMustExist });
   db.pragma(`busy_timeout = ${BUSY_TIMEOUT_MS}`);
   enableWal(db);
   db.pragma('foreign_keys = ON');

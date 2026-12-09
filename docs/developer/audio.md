@@ -23,7 +23,7 @@ audio/manifest.json  { clips: {track: {normal|slow: {text: file}}}, legacyClips?
    ▼
 publicPack(): audio/audioSlow/wordAudio URLs   ·   /audio static (immutable, ranges)   ·   client AudioPlayer
 
-content/spelling/*.csv ──npm run spelling:import──> audio/spelling/<revision>/manifest.json + <track>/<hash>.mp3
+the operator's spelling CSV ($HOME/anzo-banks/de-at.csv) ──npm run spelling:import──> audio/spelling/<revision>/manifest.json + <track>/<hash>.mp3
    │  immutable per published bank revision; the database stores the revision pointer
    ▼
 server/src/audio/manifest.js spellingBoth(revision, …)   ·   /audio/spelling/<revision>/<track>/<hash>.mp3
@@ -38,17 +38,23 @@ server/src/audio/manifest.js spellingBoth(revision, …)   ·   /audio/spelling/
   process keeps the peak of the longest slow sentence, about 1.3 GB; four of them can exhaust a 4 GB machine). Use at most
   2–3 workers beside anything else; a sentence takes ≈ 2–3 s per process, a short clip ≈ 0.3 s. `--force` re-renders all but
   pinned clips (needed only after changing `synth.py` itself: volume −1 dBFS, 5 ms fades, 30/60 ms padding).
-- **Spelling banks**: place CSV files in optional `content/spelling/`. Each must have the exact header
-  `language,word,example_sentence,category`; only `example_sentence` may be empty, and each language/word pair must be unique.
+- **Spelling banks**: the repository ships none; keep the CSV outside the checkout (for example
+  `$HOME/anzo-banks/de-at.csv`), as [content/spelling/README.md](../../content/spelling/README.md) describes. It must have
+  the exact header `language,word,example_sentence,category`; only `example_sentence` may be empty, and each language/word
+  pair must be unique.
   The answer-length limit is documented in the [spelling API reference](api.md). The importer currently accepts the `de-AT`
   locale and stores its clips under track `de`; a matching voice entry in
   `content/voices.json` is required. Word and example-sentence clips are rendered at normal and slow speeds. See
   `server/src/spelling/bank.js` for the CSV parser's precise validation rules.
-  `npm run spelling:import -- content/spelling/de-at.csv` (add `--dry-run` to see what would change) validates the file,
+  `npm run spelling:import -- "$HOME/anzo-banks/de-at.csv"` (add `--dry-run` to see what would change) validates the file,
   renders the whole new bank into an **immutable store** below `audio/spelling/<revision>/` (its own manifest and clips),
   and then publishes the cards and `spellingBankRevision` pointer to `app_settings` in one database transaction. The store
   is installed before that commit, so a committed bank never names audio that is absent; the running server reads a
   revision's store lazily, so a successful import is serveable immediately and needs no restart or reload.
+  On an installation the command validates the CSV and hands its text on stdin to the same file run as `anzo` (two exact
+  argument lists in `deploy/anzo-jobs.sudoers`): the developer account cannot open `data/` nor write `audio/`. That worker
+  never migrates — it refuses unless the live schema is already the one the code ships — and it renders its stage inside
+  `audio/spelling/`, which `./scripts/install-ops.sh` provisions for it.
   Before the pointer may move, the import proves that **every required lookup** resolves in the installed store — each
   card's word and any example sentence, each at normal and slow speed — through the same store resolution the API serves
   (`server/src/audio/store.js`: manifest text → file, then a regular file whose size matches its recorded byte count). The list of lookups comes
@@ -78,11 +84,15 @@ server/src/audio/manifest.js spellingBoth(revision, …)   ·   /audio/spelling/
   text the current course renders in another voice. The renderer reads the open rounds, live cards and committed revision
   pointer in one database snapshot before it decides what to preserve, and the content job's rollback and success cleanup
   leave those clips and any `audio/spelling/<revision>` store alone. The smallest safe sequence after an upgrade is therefore:
-  1. Run `npm run spelling:import -- content/spelling/de-at.csv` once (add `--dry-run` first if you like) to install the
+  1. `./scripts/fetch-models.sh` (the voices the new `content/voices.json` names, for example German) and
+     `sudo systemctl restart anzo`, waited for (`/api/live`): startup installs the new migrations, and the import refuses to
+     migrate the live database itself.
+  2. Run `npm run spelling:import -- "$HOME/anzo-banks/de-at.csv"` once (add `--dry-run` first if you like) to install the
      immutable store and point new rounds at it. No restart or reload is needed.
-  2. If a course render is due before that re-import, it is safe to run it first: it preserves the legacy root lookups
-     while any open round or un-re-imported live bank needs them.
-  3. Once the CSV is imported and no round pinned to the old revision is open, the next course render drops the old root
+  3. Then `npm run audio:render` (and `sudo systemctl reload anzo` if it changed course audio). A course render between the
+     upgrade and that re-import is only safe because it preserves the legacy root lookups while any open round or
+     un-re-imported live bank needs them.
+  4. Once the CSV is imported and no round pinned to the old revision is open, the next course render drops the old root
      clips and manifest entries together. Nothing writes a legacy store at service startup.
 - **Workflow: content change ⇒ `npm run audio:render` ⇒ `sudo systemctl restart anzo`.**
   A spelling import (`npm run spelling:import`) needs neither step: its clips and pointer are published together.

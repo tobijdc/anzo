@@ -205,14 +205,23 @@ describe('migration 023: spelling tables', () => {
       runMigrations(db, dir);
       seedUsers(db);
       const kid1 = idOf(db, 'kid1');
-      const runId = db.prepare(`INSERT INTO spelling_runs (user_id, bank_revision, started_at)
-                                VALUES (?, 'bank-2026-09-01', '2026-09-01T08:00:00.000Z')`).run(kid1).lastInsertRowid;
+      const kid2 = idOf(db, 'kid2');
+      db.prepare(`INSERT INTO spelling_runs (user_id, bank_revision, started_at)
+                  VALUES (?, ?, ?)`).run(kid1, 'bank-2026-09-01', '2026-09-01T08:00:00.000Z');
+      db.prepare(`INSERT INTO spelling_runs (user_id, bank_revision, started_at)
+                  VALUES (?, ?, ?)`).run(kid2, 'bank-2026-09-02', '2026-09-02T08:00:00.000Z');
 
       expect(runMigrations(db)).toEqual(['029_spelling_prompt_secret.sql']);
-      const secret = db.prepare('SELECT prompt_secret FROM spelling_runs WHERE id = ?').pluck().get(runId);
-      expect(secret).toMatch(/^[0-9a-f]{64}$/);
-      expect(db.prepare('SELECT user_id, bank_revision FROM spelling_runs WHERE id = ?').get(runId))
-        .toEqual({ user_id: kid1, bank_revision: 'bank-2026-09-01' });
+      const rows = db.prepare('SELECT id, user_id, bank_revision, prompt_secret FROM spelling_runs ORDER BY id').all();
+      expect(rows).toHaveLength(2);
+      expect(rows.map(({ prompt_secret }) => prompt_secret)).toEqual(expect.arrayContaining([
+        expect.stringMatching(/^[0-9a-f]{64}$/), expect.stringMatching(/^[0-9a-f]{64}$/),
+      ]));
+      expect(new Set(rows.map(({ prompt_secret }) => prompt_secret)).size).toBe(2);
+      expect(rows.map(({ user_id, bank_revision }) => ({ user_id, bank_revision }))).toEqual([
+        { user_id: kid1, bank_revision: 'bank-2026-09-01' },
+        { user_id: kid2, bank_revision: 'bank-2026-09-02' },
+      ]);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

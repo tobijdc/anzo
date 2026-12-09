@@ -73,7 +73,8 @@ function fakeExec(on) {
   const calls = [];
   const exec = (cmd, args) => {
     calls.push([cmd, ...args]);
-    return on(args[3], args);
+    const result = on(args[3], args);
+    return args[3] === 'mktemp' && result === undefined ? '/tmp/anzo-integrity-123-456-ABCDEF.sqlite' : result;
   };
   return { calls, exec };
 }
@@ -132,7 +133,8 @@ describe('the live database snapshot for legacy clips', () => {
     expect(calls[0].slice(0, 4)).toEqual(['sudo', '-n', '-u', 'anzo']);
     expect(calls.some((c) => c[4] === 'sqlite3' && c[6] === 'PRAGMA journal_mode=DELETE;')).toBe(true); // c[0] is 'sudo'
     const copy = copyPathOf(calls.find((c) => c[4] === 'sqlite3' && String(c[6]).startsWith('.backup'))[6]);
-    expect(copy).toMatch(/^\/tmp\/anzo-integrity-\d+-\d+\.sqlite$/);
+    expect(copy).toMatch(/^\/tmp\/anzo-integrity-\d+-\d+-[A-Za-z0-9]{6}\.sqlite$/);
+    expect(calls[0].slice(0, 7)).toEqual(['sudo', '-n', '-u', 'anzo', 'mktemp', '--suffix=.sqlite', expect.stringMatching(/^\/tmp\/anzo-integrity-\d+-\d+-XXXXXX$/)]);
     expect(calls.at(-1).slice(0, 7)).toEqual(['sudo', '-n', '-u', 'anzo', 'rm', '-f', copy]);
     expect(fs.existsSync(copy)).toBe(false);
   });
@@ -165,6 +167,7 @@ describe('the live database snapshot for legacy clips', () => {
     let copy = null;
     const exec = (cmd, args) => {
       calls.push([cmd, ...args]);
+      if (args[3] === 'mktemp') return '/tmp/anzo-integrity-123-456-ABCDEF.sqlite';
       if (args[3] === 'sqlite3' && String(args[5]).startsWith('.backup')) {
         copy = copyPathOf(args[5]);
         fs.writeFileSync(copy, 'not a database');

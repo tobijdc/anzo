@@ -6,7 +6,6 @@
 // keeping nothing would let the next course render prune the root clips an open round still hears. See
 // docs/developer/audio.md (*Upgrading*) and docs/developer/operations.md (*Privilege model*).
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import Database from 'better-sqlite3';
@@ -47,10 +46,17 @@ function runStep(what, fn) {
  * database and the reason; the copy is removed in every case.
  */
 function readFromCopy({ dbFile, audioDir, directError, log, exec }) {
-  const copy = path.join(os.tmpdir(), `anzo-integrity-${process.pid}-${Date.now()}.sqlite`);
+  let copy = null;
   const sqlite = (...args) => exec('sudo', ['-n', '-u', 'anzo', 'sqlite3', ...args]);
   const rm = (...args) => exec('sudo', ['-n', '-u', 'anzo', 'rm', ...args]);
   try {
+    let allocation;
+    runStep(`a secure temporary copy path for ${dbFile}`, () => {
+      allocation = exec('sudo', ['-n', '-u', 'anzo', 'mktemp', '--suffix=.sqlite', `/tmp/anzo-integrity-${process.pid}-${Date.now()}-XXXXXX`]);
+      return allocation;
+    });
+    copy = String(allocation).trim();
+    if (!copy) throw new Error('mktemp returned no path');
     runStep(`the backup copy of ${dbFile}`, () => sqlite(dbFile, `.backup '${copy}'`));
     if (!fs.existsSync(copy)) throw new Error(`the copy ${copy} was not written`);
     if (!fs.statSync(copy).size) throw new Error(`the copy ${copy} is empty`);
@@ -72,10 +78,12 @@ function readFromCopy({ dbFile, audioDir, directError, log, exec }) {
   } catch (err) {
     throw new Error(`${dbFile} cannot be read (${reasonOf(directError)}) and a copy taken as anzo failed: ${reasonOf(err)}`);
   } finally {
-    try {
-      rm('-f', copy, `${copy}-wal`, `${copy}-shm`);
-    } catch (err) {
-      log?.(`could not remove the database copy ${copy}: ${reasonOf(err)}`);
+    if (copy) {
+      try {
+        rm('-f', copy, `${copy}-wal`, `${copy}-shm`);
+      } catch (err) {
+        log?.(`could not remove the database copy ${copy}: ${reasonOf(err)}`);
+      }
     }
   }
 }

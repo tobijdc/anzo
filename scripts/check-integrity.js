@@ -31,23 +31,32 @@ let dbFile = dbArg ? path.resolve(dbArg) : null;
 let cleanup = () => {};
 if (!dbFile) {
   // The live data dir belongs to `anzo` (750): let that user write the backup copy into /tmp.
-  const copy = path.join(os.tmpdir(), `anzo-integrity-${process.pid}-${Date.now()}.sqlite`);
+  let copy = null;
   try {
     // already the service user (the nightly timer): no sudo attempt (it only logs "no new privileges" there)
     if (os.userInfo().username === 'anzo') throw new Error('no sudo needed');
+    copy = execFileSync('sudo', ['-n', '-u', 'anzo', 'mktemp', '--suffix=.sqlite', `/tmp/anzo-integrity-${process.pid}-${Date.now()}-XXXXXX`], { encoding: 'utf8' }).trim();
+    if (!copy) throw new Error('mktemp returned no path');
     execFileSync('sudo', ['-n', '-u', 'anzo', 'sqlite3', LIVE_DB, `.backup '${copy}'`], { stdio: ['ignore', 'ignore', 'inherit'] });
     // A plain rollback-journal file: opening it read-only then leaves no -wal/-shm behind.
     execFileSync('sudo', ['-n', '-u', 'anzo', 'sqlite3', copy, 'PRAGMA journal_mode=DELETE;'], { stdio: 'ignore' });
     cleanup = () => execFileSync('sudo', ['-n', '-u', 'anzo', 'rm', '-f', copy, `${copy}-wal`, `${copy}-shm`]);
   } catch {
     // Not allowed to sudo (e.g. running as anzo or root already): back up directly.
+    if (copy) {
+      try {
+        execFileSync('sudo', ['-n', '-u', 'anzo', 'rm', '-f', copy, `${copy}-wal`, `${copy}-shm`]);
+      } catch {}
+    }
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), `anzo-integrity-${process.pid}-${Date.now()}-`));
+    copy = path.join(dir, 'anzo.sqlite');
     const live = new Database(LIVE_DB, { readonly: true, fileMustExist: true });
     await live.backup(copy);
     live.close();
     const c = new Database(copy);
     c.pragma('journal_mode = DELETE');
     c.close();
-    cleanup = () => ['', '-wal', '-shm'].forEach((x) => fs.rmSync(`${copy}${x}`, { force: true }));
+    cleanup = () => fs.rmSync(dir, { recursive: true, force: true });
   }
   dbFile = copy;
   if (!json) console.log(`Checking a fresh copy of ${LIVE_DB}`);

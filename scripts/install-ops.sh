@@ -16,7 +16,11 @@ trap 'rm -rf "${RENDERED}"' EXIT
 "${REPO_DIR}/scripts/ops/render-deploy.sh" "${RENDERED}" >/dev/null
 SPOOL=/var/spool/anzo
 LOGS=/var/log/anzo
-AUDIO_DIR="${ANZO_AUDIO_DIR:-/opt/anzo/audio}"
+AUDIO_DIR="${ANZO_AUDIO_DIR:-}"
+if [[ -z "${AUDIO_DIR}" && -r "${REPO_DIR}/.env" ]]; then
+  AUDIO_DIR="$(node --input-type=commonjs -e 'process.loadEnvFile(process.argv[1]); process.stdout.write(process.env.ANZO_AUDIO_DIR || "")' "${REPO_DIR}/.env")"
+fi
+AUDIO_DIR="${AUDIO_DIR:-/opt/anzo/audio}"
 SPELLING_DIR="${AUDIO_DIR}/spelling"
 
 echo "==> group anzo-ops (members: anzo, ${DEV_USER})"

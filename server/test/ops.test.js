@@ -172,7 +172,7 @@ describe('cleanup patterns', () => {
     expect(matchTmp({ name: 'pulse-PKdhtXMmr18n', isDir: true })).toBe('pulse');
     expect(matchTmp({ name: '.ses', isDir: false })).toBe('ses');
     for (const n of ['anzo-e2e-AbC123', 'anzo-jobint-x9', 'anzo-api-1', 'anzo-restore-test', 'anzo-full-zz', 'anzo-render-q']) expect(matchTmp({ name: n, isDir: true }), n).toBe('anzo-scratch');
-    expect(matchTmp({ name: 'anzo-integrity-123-1790000000.sqlite', isDir: false })).toBe('anzo-integrity-copy');
+    expect(matchTmp({ name: 'anzo-integrity-123-1790000000-ABC123.sqlite', isDir: false })).toBe('anzo-integrity-copy');
   });
 
   it('every temp-dir prefix the tests use is cleaned', () => {

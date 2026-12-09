@@ -15,7 +15,7 @@ export const TMP_PATTERNS = [
   // Anzo's own scratch dirs: tests, the content job's render temp, archives, restores
   // (every prefix the unit tests use: ops.test.js finds them in server/test and scripts —)
   { id: 'anzo-scratch', name: /^anzo-(api|reload|job|jobint|lock|mig|audio|render|integrity|full|restore-test|restore-work|e2e|backup|compl|courses|fr|gen|hardening|preview|sec|spelling|strength|trace-nl|users|validate|family|lab|listen|rerecord|compare|target|theme|robust|deploy|fetch)(-[A-Za-z0-9]+)*$/, dir: null },
-  { id: 'anzo-integrity-copy', name: /^anzo-integrity-\d+-\d+\.sqlite(-wal|-shm)?$/, dir: false },
+  { id: 'anzo-integrity-copy', name: /^anzo-integrity-\d+-\d+-[A-Za-z0-9]{6}\.sqlite(-wal|-shm)?$/, dir: false },
 ];
 
 export const MAX_AGE_MS = 2 * 86_400_000;

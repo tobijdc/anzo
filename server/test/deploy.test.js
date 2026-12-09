@@ -26,6 +26,7 @@ describe('deploy templates', () => {
     // check:integrity runs `sudo -n -u anzo sqlite3 …` and `rm -f` on its copy as the developer account: one rule each
     const asAnzo = sudoers.match(/^@DEV_USER@ ALL=\(anzo\) NOPASSWD: (?:.*\\\n)*.*$/m)[0].replace(/\\\n\s*/g, '');
     for (const rule of [
+      '/usr/bin/mktemp --suffix=.sqlite /tmp/anzo-integrity-*',
       "/usr/bin/sqlite3 /opt/anzo/data/anzo.sqlite .backup '/tmp/anzo-integrity-*'",
       '/usr/bin/sqlite3 /tmp/anzo-integrity-* PRAGMA journal_mode\\=DELETE;',
       '/usr/bin/rm -f /tmp/anzo-integrity-*',

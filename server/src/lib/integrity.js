@@ -213,7 +213,6 @@ export function checkIntegrity(db, content, { today = amsterdamDate() } = {}) {
 
   // Spelling (023+): the invariants the FKs and CHECKs cannot state. Each check is skipped when its table or column
   // is missing, because the nightly job also runs against a database that predates a migration.
-  // `date(x) IS NOT x` is null-safe: an unparseable day gives NULL, which a `<>` comparison would never count.
   const count = (sql) => db.prepare(sql).pluck().get();
   if (hasTable('spelling_attempts') && hasTable('spelling_runs')) {
     // Beyond the composite FK (run_id, user_id): a row must reach a run of its own user, also with foreign keys off.
@@ -232,8 +231,8 @@ export function checkIntegrity(db, content, { today = amsterdamDate() } = {}) {
   }
   if (hasColumn('spelling_attempts', 'awarded_day') && hasColumn('spelling_attempts', 'award_rank')) {
     const badDay = count(`SELECT COUNT(*) FROM spelling_attempts
-                          WHERE awarded_day IS NOT NULL AND date(awarded_day) IS NOT awarded_day`);
-    if (badDay) errors.push(`spelling_attempts: ${badDay} awarded row(s) whose awarded_day is not YYYY-MM-DD`);
+                          WHERE awarded_day IS NOT NULL AND date(awarded_day, '+0 days') IS NOT awarded_day`);
+    if (badDay) errors.push(`spelling_attempts: ${badDay} awarded row(s) whose awarded_day is not a real calendar date`);
     const unpaired = count('SELECT COUNT(*) FROM spelling_attempts WHERE (award_rank IS NULL) <> (awarded_day IS NULL)');
     // The CHECK added with the column already makes them one award; kept as a cheap guard on a rebuilt table.
     if (unpaired) errors.push(`spelling_attempts: ${unpaired} row(s) with an award_rank but no awarded_day or the other way round (the schema sets them together)`);
@@ -251,8 +250,8 @@ export function checkIntegrity(db, content, { today = amsterdamDate() } = {}) {
     if (unknownCard) errors.push(`spelling_progress: ${unknownCard} row(s) for a card_id that is in no spelling_cards row (not even archived)`);
   }
   if (hasTable('spelling_progress')) {
-    const badDay = count('SELECT COUNT(*) FROM spelling_progress WHERE due_day IS NULL OR date(due_day) IS NOT due_day');
-    if (badDay) errors.push(`spelling_progress: ${badDay} row(s) whose due_day is not YYYY-MM-DD`);
+    const badDay = count("SELECT COUNT(*) FROM spelling_progress WHERE due_day IS NULL OR date(due_day, '+0 days') IS NOT due_day");
+    if (badDay) errors.push(`spelling_progress: ${badDay} row(s) whose due_day is not a real calendar date`);
     const badStrength = count('SELECT COUNT(*) FROM spelling_progress WHERE strength < 1 OR strength > 5');
     if (badStrength) errors.push(`spelling_progress: ${badStrength} row(s) whose strength is outside 1..5`);
   }

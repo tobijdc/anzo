@@ -73,8 +73,7 @@ function fakeExec(on) {
   const calls = [];
   const exec = (cmd, args) => {
     calls.push([cmd, ...args]);
-    const result = on(args[3], args);
-    return args[3] === 'mktemp' && result === undefined ? '/tmp/anzo-integrity-123-456-ABCDEF.sqlite' : result;
+    return on(args[3], args);
   };
   return { calls, exec };
 }
@@ -89,7 +88,7 @@ describe('the live database snapshot for legacy clips', () => {
     expect(readLiveLegacyFiles({ dataDir, audioDir: audio.dir }, { rootDir: tmp })).toEqual({ files: new Set(), source: 'absent' });
     // a first render on an installation without a database is an error, not an empty set
     const fake = fakeExec(() => { throw Object.assign(new Error('Command failed: sudo -n -u anzo sqlite3'), { stderr: 'sudo: a password is required' }); });
-    expect(() => readLiveLegacyFiles({ dataDir, audioDir: audio.dir }, { rootDir: '/opt/anzo', exec: fake.exec }))
+    expect(() => readLiveLegacyFiles({ dataDir, audioDir: audio.dir }, { rootDir: '/opt/anzo', exec: fake.exec, copyGroupId: process.getgid() }))
       .toThrow(/cannot be read \(unable to open database file\) and a copy taken as anzo failed: .*password is required/);
   });
 
@@ -119,24 +118,27 @@ describe('the live database snapshot for legacy clips', () => {
     const live = liveDatabase('copy');
     const dataDir = path.join(tmp, 'data-installed'); // no database here: the direct open cannot work
     fs.mkdirSync(dataDir, { recursive: true });
+    const allocated = {};
     const { calls, exec } = fakeExec((step, args) => {
       if (step === 'sqlite3' && String(args[5]).startsWith('.backup')) {
-        fs.copyFileSync(live.dbFile, copyPathOf(args[5])); // a WAL-safe copy would hold the same rows
+        const destination = copyPathOf(args[5]);
+        fs.copyFileSync(live.dbFile, destination); // a WAL-safe copy would hold the same rows
+        allocated.fileMode = fs.statSync(destination).mode & 0o777;
+        allocated.dirMode = fs.statSync(path.dirname(destination)).mode & 0o7777;
         return undefined;
       }
-      if (step === 'rm') for (const f of args.slice(5)) fs.rmSync(f, { force: true });
       return undefined;
     });
-    const snapshot = readLiveLegacyFiles({ dataDir, audioDir: audio.dir }, { rootDir: '/opt/anzo', exec });
+    const snapshot = readLiveLegacyFiles({ dataDir, audioDir: audio.dir }, { rootDir: '/opt/anzo', exec, copyGroupId: process.getgid() });
     expect(snapshot.source).toBe('copy');
     expect([...snapshot.files].sort()).toEqual([...audio.expected].sort());
-    expect(calls[0].slice(0, 4)).toEqual(['sudo', '-n', '-u', 'anzo']);
+    expect(calls[0].slice(0, 5)).toEqual(['sudo', '-n', '-u', 'anzo', 'sqlite3']);
     expect(calls.some((c) => c[4] === 'sqlite3' && c[6] === 'PRAGMA journal_mode=DELETE;')).toBe(true); // c[0] is 'sudo'
     const copy = copyPathOf(calls.find((c) => c[4] === 'sqlite3' && String(c[6]).startsWith('.backup'))[6]);
-    expect(copy).toMatch(/^\/tmp\/anzo-integrity-\d+-\d+-[A-Za-z0-9]{6}\.sqlite$/);
-    expect(calls[0].slice(0, 7)).toEqual(['sudo', '-n', '-u', 'anzo', 'mktemp', '--suffix=.sqlite', expect.stringMatching(/^\/tmp\/anzo-integrity-\d+-\d+-XXXXXX$/)]);
-    expect(calls.at(-1).slice(0, 7)).toEqual(['sudo', '-n', '-u', 'anzo', 'rm', '-f', copy]);
-    expect(fs.existsSync(copy)).toBe(false);
+    expect(copy).toMatch(/^\/tmp\/anzo-integrity-\d+-\d+-[A-Za-z0-9_-]+\/anzo\.sqlite$/);
+    expect(allocated.fileMode).toBe(0o660);
+    expect(allocated.dirMode).toBe(0o2770);
+    expect(fs.existsSync(path.dirname(copy))).toBe(false);
   });
 
   it('an installation reports a refused sudo, a non-zero exit, a copy that was never written and an unreadable copy', () => {
@@ -146,7 +148,7 @@ describe('the live database snapshot for legacy clips', () => {
     fs.mkdirSync(dataDir, { recursive: true });
     const run = (on) => {
       try {
-        readLiveLegacyFiles({ dataDir, audioDir: audio.dir }, { rootDir: '/opt/anzo', exec: fakeExec(on).exec });
+        readLiveLegacyFiles({ dataDir, audioDir: audio.dir }, { rootDir: '/opt/anzo', exec: fakeExec(on).exec, copyGroupId: process.getgid() });
       } catch (err) {
         return err.message; // names the database and the reason, never an empty set
       }
@@ -167,23 +169,20 @@ describe('the live database snapshot for legacy clips', () => {
     let copy = null;
     const exec = (cmd, args) => {
       calls.push([cmd, ...args]);
-      if (args[3] === 'mktemp') return '/tmp/anzo-integrity-123-456-ABCDEF.sqlite';
       if (args[3] === 'sqlite3' && String(args[5]).startsWith('.backup')) {
         copy = copyPathOf(args[5]);
         fs.writeFileSync(copy, 'not a database');
       }
-      if (args[3] === 'rm') for (const f of args.slice(5)) fs.rmSync(f, { force: true });
     };
     let message = null;
     try {
-      readLiveLegacyFiles({ dataDir, audioDir: audio.dir }, { rootDir: '/opt/anzo', exec });
+      readLiveLegacyFiles({ dataDir, audioDir: audio.dir }, { rootDir: '/opt/anzo', exec, copyGroupId: process.getgid() });
     } catch (err) {
       message = err.message;
     }
     expect(message).toContain(db);
     expect(message).toMatch(/file is not a database/);
-    expect(calls.at(-1).slice(0, 6)).toEqual(['sudo', '-n', '-u', 'anzo', 'rm', '-f']);
-    expect(fs.existsSync(copy)).toBe(false);
+    expect(fs.existsSync(path.dirname(copy))).toBe(false);
     expect(fs.existsSync(live.dbFile)).toBe(true);
   });
 });

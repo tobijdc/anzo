@@ -6,6 +6,8 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
+import { openDb, runMigrations } from '../src/db/index.js';
+import { readLiveLegacyFiles } from '../../scripts/render-audio/live-files.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'anzo-deploy-'));
@@ -14,6 +16,31 @@ const me = os.userInfo();
 const render = (env) => execFileSync('bash', [path.join(root, 'scripts/ops/render-deploy.sh'), path.join(tmp, 'out')],
   { encoding: 'utf8', env: { ...process.env, ...env } }).trim();
 
+function parseSudoers(text) {
+  const logical = text.replace(/\\\n[ \t]*/g, ' ');
+  return logical.split('\n').flatMap((line) => {
+    const match = line.match(/^(\S+) ALL=\(([^)]+)\) NOPASSWD: (?:NOSETENV: )?(.*)$/);
+    if (!match) return [];
+    return match[3].split(/,\s*(?=\/)/).map((commandSpec) => {
+      const split = commandSpec.trim().search(/\s/);
+      return { user: match[1], runas: match[2], command: split < 0 ? commandSpec.trim() : commandSpec.trim().slice(0, split), args: split < 0 ? '' : commandSpec.trim().slice(split).trim().replace(/\\=/g, '=') };
+    });
+  });
+}
+
+function policyAllows(rules, invocation) {
+  const args = invocation.slice(1);
+  if (args[0] !== '-n' || args[1] !== '-u') return false;
+  const runas = args[2];
+  const command = args[3].startsWith('/') ? args[3] : `/usr/bin/${args[3]}`;
+  const actualArgs = args.slice(4).join(' ');
+  return rules.some((rule) => {
+    if (rule.user !== me.username || rule.runas !== runas || rule.command !== command) return false;
+    const pattern = `^${rule.args.split('*').map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`;
+    return new RegExp(pattern).test(actualArgs);
+  });
+}
+
 describe('deploy templates', () => {
   it('name no account: the developer account is a placeholder', () => {
     for (const f of fs.readdirSync(path.join(root, 'deploy'))) {
@@ -21,59 +48,60 @@ describe('deploy templates', () => {
       expect(text, f).not.toMatch(/^(User|Group)=(?!anzo$|root$|@DEV_)/m);
       expect(text, f).not.toMatch(/\/home\/[a-z]/);
     }
-    const sudoers = fs.readFileSync(path.join(root, 'deploy/anzo-jobs.sudoers'), 'utf8');
-    expect(sudoers).toMatch(/^@DEV_USER@ ALL=\(root\) NOPASSWD: \/usr\/bin\/systemctl reload anzo, \/usr\/bin\/systemctl restart anzo$/m);
-    // check:integrity runs `sudo -n -u anzo sqlite3 …` and `rm -f` on its copy as the developer account: one rule each
-    const asAnzo = sudoers.match(/^@DEV_USER@ ALL=\(anzo\) NOPASSWD: (?:.*\\\n)*.*$/m)[0].replace(/\\\n\s*/g, '');
-    for (const rule of [
-      '/usr/bin/mktemp --suffix=.sqlite /tmp/anzo-integrity-*',
-      "/usr/bin/sqlite3 /opt/anzo/data/anzo.sqlite .backup '/tmp/anzo-integrity-*'",
-      '/usr/bin/sqlite3 /tmp/anzo-integrity-* PRAGMA journal_mode\\=DELETE;',
-      '/usr/bin/rm -f /tmp/anzo-integrity-*',
-      '/usr/bin/sqlite3 -readonly *',
-    ]) expect(asAnzo, rule).toContain(rule);
-    expect(asAnzo).not.toMatch(/NOPASSWD: ALL|\(ALL\)/);
+    const rules = parseSudoers(fs.readFileSync(path.join(root, 'deploy/anzo-jobs.sudoers'), 'utf8'));
+    expect(rules.filter(({ runas }) => runas === 'root').map(({ command, args }) => ({ command, args }))).toEqual([
+      { command: '/usr/bin/systemctl', args: 'reload anzo' },
+      { command: '/usr/bin/systemctl', args: 'restart anzo' },
+    ]);
+    expect(rules.filter(({ runas }) => runas === 'anzo').map(({ command, args }) => ({ command, args }))).toEqual([
+      { command: '/usr/bin/sqlite3', args: "/opt/anzo/data/anzo.sqlite .backup '/tmp/anzo-integrity-*'" },
+      { command: '/usr/bin/sqlite3', args: '/tmp/anzo-integrity-* PRAGMA journal_mode=DELETE;' },
+      { command: '/usr/bin/sqlite3', args: '-readonly *' },
+      { command: '/usr/bin/node', args: '/opt/anzo/scripts/spelling/import.js --stdin' },
+      { command: '/usr/bin/node', args: '/opt/anzo/scripts/spelling/import.js --stdin --dry-run' },
+    ]);
+    expect(rules.every(({ runas }) => runas === 'root' || runas === 'anzo')).toBe(true);
   });
 
-  it('the installed spelling import is exactly two argument lists in one continued rule, and nothing wildcarded', () => {
-    const sudoers = fs.readFileSync(path.join(root, 'deploy/anzo-jobs.sudoers'), 'utf8');
-    const lines = sudoers.replace(/@DEV_USER@/g, 'anzo-dev').split('\n');
-    const start = lines.findIndex((l) => l.startsWith('anzo-dev ALL=(anzo) NOPASSWD: NOSETENV: '));
-    let end = start;
-    while (lines[end].endsWith('\\')) end += 1;
-    const rule = lines.slice(start, end + 1).join('\n');
-    expect(rule.replace(/\s*\\\n\s*/g, ' ')).toBe(
-      'anzo-dev ALL=(anzo) NOPASSWD: NOSETENV: /usr/bin/node /opt/anzo/scripts/spelling/import.js --stdin, '
-      + '/usr/bin/node /opt/anzo/scripts/spelling/import.js --stdin --dry-run',
-    );
-    // No rule may authorise a node/npm/shell command with anything variable in it, or all commands at once.
-    for (const line of sudoers.split('\n')) {
-      expect(line, line).not.toMatch(/\/usr\/bin\/node .*\*/);
-      expect(line, line).not.toMatch(/NOPASSWD: ALL|\(ALL\)/);
-      expect(line.replace(/^#.*$/, '')).not.toMatch(/\b(?:npm|npx|sh|bash|env)\b/);
-    }
+  it('the installed spelling import authorizes only its two worker invocations', () => {
+    const rules = parseSudoers(fs.readFileSync(path.join(root, 'deploy/anzo-jobs.sudoers'), 'utf8'));
+    expect(rules.filter(({ runas, command }) => runas === 'anzo' && command === '/usr/bin/node'))
+      .toEqual([
+        { user: '@DEV_USER@', runas: 'anzo', command: '/usr/bin/node', args: '/opt/anzo/scripts/spelling/import.js --stdin' },
+        { user: '@DEV_USER@', runas: 'anzo', command: '/usr/bin/node', args: '/opt/anzo/scripts/spelling/import.js --stdin --dry-run' },
+      ]);
   });
 
-  it('every `sudo -n` of the scripts is covered by the sudoers template', () => {
-    const sudoers = fs.readFileSync(path.join(root, 'deploy/anzo-jobs.sudoers'), 'utf8');
-    const files = [];
-    const walk = (dir) => fs.readdirSync(path.join(root, dir), { withFileTypes: true }).forEach((e) => {
-      if (e.isDirectory()) walk(`${dir}/${e.name}`);
-      else if (/\.(js|sh)$/.test(e.name)) files.push(`${dir}/${e.name}`);
-    });
-    walk('scripts');
-    walk('server/src');
-    let found = 0;
-    for (const f of files) {
-      const text = fs.readFileSync(path.join(root, f), 'utf8');
-      // `sudo -n [-u anzo] <command>` in code: the shell-string form and the execFileSync('sudo', ['-n', …]) form; the
-      // command may be an absolute path (`/usr/bin/node`), which the rule then has to name in the same way.
-      for (const m of text.matchAll(/sudo['"]?,? ?\[?['"]?-n['"]?,? ?(?:['"]?-u['"]?,? ?['"]?anzo['"]?,? ?)?['"]?(\/usr\/bin\/)?([a-z0-9]+)/g)) {
-        found += 1;
-        expect(sudoers, `${f}: sudo -n ${m[1] ?? ''}${m[2]}`).toContain(`/usr/bin/${m[2]} `);
-      }
+  it('authorizes the observed live database snapshot commands against the rendered policy', () => {
+    render({ ANZO_DEV_USER: me.username });
+    const rules = parseSudoers(fs.readFileSync(path.join(tmp, 'out/anzo-jobs.sudoers'), 'utf8'));
+    const sourceDir = path.join(tmp, 'source-data');
+    const db = openDb(sourceDir);
+    runMigrations(db);
+    db.close();
+    const source = path.join(sourceDir, 'anzo.sqlite');
+    const bin = path.join(tmp, 'fake-bin');
+    fs.mkdirSync(bin);
+    const capture = path.join(tmp, 'sudo-argv.tsv');
+    const fakeSudo = path.join(bin, 'sudo');
+    fs.writeFileSync(fakeSudo, '#!/bin/sh\nprintf \'%s\\t\' "$@" >> "$ANZO_CAPTURE"\nprintf \'\\n\' >> "$ANZO_CAPTURE"\nshift 3\nif [ "$2" = "/opt/anzo/data/anzo.sqlite" ]; then set -- "$1" "$ANZO_SOURCE_DB" "$3"; fi\nexec "$@"\n');
+    fs.chmodSync(fakeSudo, 0o755);
+    const previous = { path: process.env.PATH, capture: process.env.ANZO_CAPTURE, source: process.env.ANZO_SOURCE_DB };
+    process.env.PATH = `${bin}:${process.env.PATH}`;
+    process.env.ANZO_CAPTURE = capture;
+    process.env.ANZO_SOURCE_DB = source;
+    try {
+      const result = readLiveLegacyFiles({ dataDir: '/opt/anzo/data', audioDir: tmp },
+        { rootDir: '/opt/anzo', copyGroupId: process.getgid() });
+      expect(result.source).toBe('copy');
+      const invocations = fs.readFileSync(capture, 'utf8').trim().split('\n').map((line) => ['sudo', ...line.split('\t')]);
+      expect(invocations).toHaveLength(2);
+      expect(invocations.every((call) => policyAllows(rules, call))).toBe(true);
+    } finally {
+      if (previous.path === undefined) delete process.env.PATH; else process.env.PATH = previous.path;
+      if (previous.capture === undefined) delete process.env.ANZO_CAPTURE; else process.env.ANZO_CAPTURE = previous.capture;
+      if (previous.source === undefined) delete process.env.ANZO_SOURCE_DB; else process.env.ANZO_SOURCE_DB = previous.source;
     }
-    expect(found).toBeGreaterThanOrEqual(6); // check-integrity (3), publish-check, listen, the spelling import worker
   });
 
   it('render for ANZO_DEV_USER: every placeholder filled, the user, its group and its home', () => {

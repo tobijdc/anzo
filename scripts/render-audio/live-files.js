@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import Database from 'better-sqlite3';
+import { createSharedSqliteCopy } from '../lib/sqlite-copy.js';
 import { openDbReadOnly } from '../../server/src/db/index.js';
 import { legacyAudioFiles } from '../../server/src/audio/manifest.js';
 
@@ -45,18 +46,10 @@ function runStep(what, fn) {
  * that. Any failure (sudo refused, a non-zero exit, a missing or empty copy, a copy that is not SQLite) names the
  * database and the reason; the copy is removed in every case.
  */
-function readFromCopy({ dbFile, audioDir, directError, log, exec }) {
-  let copy = null;
+function readFromCopy({ dbFile, audioDir, directError, log, exec, copyGroupId }) {
+  const { dir, copy } = createSharedSqliteCopy(copyGroupId);
   const sqlite = (...args) => exec('sudo', ['-n', '-u', 'anzo', 'sqlite3', ...args]);
-  const rm = (...args) => exec('sudo', ['-n', '-u', 'anzo', 'rm', ...args]);
   try {
-    let allocation;
-    runStep(`a secure temporary copy path for ${dbFile}`, () => {
-      allocation = exec('sudo', ['-n', '-u', 'anzo', 'mktemp', '--suffix=.sqlite', `/tmp/anzo-integrity-${process.pid}-${Date.now()}-XXXXXX`]);
-      return allocation;
-    });
-    copy = String(allocation).trim();
-    if (!copy) throw new Error('mktemp returned no path');
     runStep(`the backup copy of ${dbFile}`, () => sqlite(dbFile, `.backup '${copy}'`));
     if (!fs.existsSync(copy)) throw new Error(`the copy ${copy} was not written`);
     if (!fs.statSync(copy).size) throw new Error(`the copy ${copy} is empty`);
@@ -78,13 +71,7 @@ function readFromCopy({ dbFile, audioDir, directError, log, exec }) {
   } catch (err) {
     throw new Error(`${dbFile} cannot be read (${reasonOf(directError)}) and a copy taken as anzo failed: ${reasonOf(err)}`);
   } finally {
-    if (copy) {
-      try {
-        rm('-f', copy, `${copy}-wal`, `${copy}-shm`);
-      } catch (err) {
-        log?.(`could not remove the database copy ${copy}: ${reasonOf(err)}`);
-      }
-    }
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 }
 
@@ -96,12 +83,12 @@ function legacyFilesFrom(db, audioDir) {
 
 /**
  * @param {{ dataDir: string, audioDir: string }} paths
- * @param {{ rootDir?: string, log?: (message: string) => void, exec?: Function }} [options] `exec(cmd, args)` throws or
- *   names a non-zero exit; injectable so tests never shell out.
+ * @param {{ rootDir?: string, log?: (message: string) => void, exec?: Function, copyGroupId?: number }} [options] `exec(cmd, args)` throws or
+ *   names a non-zero exit; injectable so tests never shell out. `copyGroupId` is the shared test group.
  * @returns {{ files: Set<string>, source: 'live'|'copy'|'absent' }} `absent` only for a database that does not exist yet
  *   in a checkout (a first render before the service ever started).
  */
-export function readLiveLegacyFiles({ dataDir, audioDir } = {}, { rootDir = process.env.ANZO_ROOT || process.cwd(), log = null, exec = defaultExec } = {}) {
+export function readLiveLegacyFiles({ dataDir, audioDir } = {}, { rootDir = process.env.ANZO_ROOT || process.cwd(), log = null, exec = defaultExec, copyGroupId } = {}) {
   // A caller without a data dir has no database to read at all (no installation, no checkout `data/`).
   if (!dataDir) return { files: new Set(), source: 'absent' };
   const dbFile = path.join(dataDir, 'anzo.sqlite');
@@ -123,5 +110,5 @@ export function readLiveLegacyFiles({ dataDir, audioDir } = {}, { rootDir = proc
     if (!fs.existsSync(dbFile)) return { files: new Set(), source: 'absent' };
     throw new Error(`cannot read the live database ${dbFile}: ${reasonOf(directError)}`);
   }
-  return readFromCopy({ dbFile, audioDir, directError, log, exec });
+  return readFromCopy({ dbFile, audioDir, directError, log, exec, copyGroupId });
 }

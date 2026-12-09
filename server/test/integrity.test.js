@@ -232,15 +232,17 @@ describe('the spelling tables and users.ui_lang', () => {
       .toMatch(/spelling_progress: 1 row\(s\) for a card_id that is in no spelling_cards row/);
   });
 
-  it('a progress due_day that is not YYYY-MM-DD fails (also a date SQLite would normalize)', () => {
+  it('a progress due_day that is not a real calendar date fails', () => {
     const { db } = spellingSetup();
     db.prepare("UPDATE spelling_progress SET due_day = '2026-9-1' WHERE card_id = ?")
       .run(spellingCardId({ locale: 'de-AT', word: 'Apfel' }));
     expect(checkIntegrity(db, content, { today: '2026-10-01' }).errors.join('\n'))
-      .toMatch(/spelling_progress: 1 row\(s\) whose due_day is not YYYY-MM-DD/);
+      .toMatch(/spelling_progress: 1 row\(s\) whose due_day is not a real calendar date/);
+    db.prepare("UPDATE spelling_progress SET due_day = '2024-02-29'").run();
+    expect(checkIntegrity(db, content, { today: '2026-10-01' }).errors).toEqual([]);
     db.prepare("UPDATE spelling_progress SET due_day = '2026-02-30'").run();
     expect(checkIntegrity(db, content, { today: '2026-10-01' }).errors.join('\n'))
-      .toMatch(/spelling_progress: 2 row\(s\) whose due_day is not YYYY-MM-DD/);
+      .toMatch(/spelling_progress: 2 row\(s\) whose due_day is not a real calendar date/);
   });
 
   it('a progress strength outside 1..5 fails (0 is what the schema allows, never what the schedule writes)', () => {
@@ -250,11 +252,13 @@ describe('the spelling tables and users.ui_lang', () => {
       .toMatch(/spelling_progress: 1 row\(s\) whose strength is outside 1\.\.5/);
   });
 
-  it('an awarded_day that is not YYYY-MM-DD fails', () => {
+  it('an awarded_day that is not a real calendar date fails', () => {
     const { db } = spellingSetup();
-    db.prepare("UPDATE spelling_attempts SET awarded_day = '2026-9-30' WHERE awarded_day IS NOT NULL").run();
+    db.prepare("UPDATE spelling_attempts SET awarded_day = '2024-02-29' WHERE awarded_day IS NOT NULL").run();
+    expect(checkIntegrity(db, content, { today: '2026-10-01' }).errors).toEqual([]);
+    db.prepare("UPDATE spelling_attempts SET awarded_day = '2026-02-30' WHERE awarded_day IS NOT NULL").run();
     expect(checkIntegrity(db, content, { today: '2026-10-01' }).errors.join('\n'))
-      .toMatch(/spelling_attempts: 1 awarded row\(s\) whose awarded_day is not YYYY-MM-DD/);
+      .toMatch(/spelling_attempts: 1 awarded row\(s\) whose awarded_day is not a real calendar date/);
   });
 
   it('an award on a row that is not an eligible correct first attempt fails (it is worth no points)', () => {

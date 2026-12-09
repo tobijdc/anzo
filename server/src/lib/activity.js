@@ -76,19 +76,20 @@ function dayXpWithRecord(db, userId, day, xp) {
 /**
  * Write the goal row of one day that reached its goal (or refresh a row already stored for it). The row stores the
  * target that was reached, so a day practised under a higher goal and lowered later counts once its points reach the
- * lower one. A day reached without course work stays spelling_only, so the goal-week badge ignores it (a course day is
- * never turned into a spelling-only one). The stored target decides whether the row is a genuine receipt: an old row
+ * lower one. A day whose goal was reached only with spelling points stays spelling_only, so the goal-week badge ignores
+ * it; any day with course XP has the flag at 0, whichever came first (a course day is never turned into a
+ * spelling-only one). The stored target decides whether the row is a genuine receipt: an old row
  * whose xp never reached its own goal was not reached, while a reached row keeps its goal and reached_at.
  * Returns reachedNow: true exactly when this write is the day's first reach of the goal.
  */
-function writeGoalDay(db, { userId, day, goal, xp, courseReached, now }) {
+function writeGoalDay(db, { userId, day, goal, xp, hadCourseXp, now }) {
   const existing = db.prepare('SELECT goal, xp FROM daily_goal_days WHERE user_id = ? AND day = ?').get(userId, day);
   const dayXp = Math.max(xp, existing?.xp ?? 0);
   if (!existing) {
     if (dayXp < goal) return false;
     db.prepare(`INSERT INTO daily_goal_days (user_id, day, goal, xp, reached_at, spelling_only)
                 VALUES (?, ?, ?, ?, ?, ?)`)
-      .run(userId, day, goal, dayXp, now.toISOString(), courseReached ? 0 : 1);
+      .run(userId, day, goal, dayXp, now.toISOString(), hadCourseXp ? 0 : 1);
     return true;
   }
   const reachedBefore = existing.xp >= existing.goal;
@@ -97,27 +98,29 @@ function writeGoalDay(db, { userId, day, goal, xp, courseReached, now }) {
     db.prepare(`UPDATE daily_goal_days
                 SET xp = ?, spelling_only = CASE WHEN ? = 1 THEN 0 ELSE spelling_only END
                 WHERE user_id = ? AND day = ?`)
-      .run(dayXp, courseReached ? 1 : 0, userId, day);
+      .run(dayXp, hadCourseXp ? 1 : 0, userId, day);
     return false;
   }
   // The day's first reach, at the target it reaches: a row written under a higher goal would keep that goal otherwise.
   db.prepare(`UPDATE daily_goal_days
               SET goal = ?, xp = ?, spelling_only = CASE WHEN ? = 1 THEN 0 ELSE spelling_only END, reached_at = ?
               WHERE user_id = ? AND day = ?`)
-    .run(goal, dayXp, courseReached ? 1 : 0, now.toISOString(), userId, day);
+    .run(goal, dayXp, hadCourseXp ? 1 : 0, now.toISOString(), userId, day);
   return true;
 }
 
 /**
  * After XP was earned: if today's XP reaches the goal and today is not recorded yet, record it.
  * Returns { goal, xp, reached, reachedNow } (reachedNow: true exactly once per day, for the celebration).
+ * The row is spelling_only only when spelling points alone brought the day to its goal: any day with course XP, even
+ * below the goal, is a course day (0), whichever of the two came first.
  */
 export function recordDailyGoal(db, user, now = new Date()) {
   const day = amsterdamDate(now);
   const goal = effectiveDailyGoal(user.daily_goal);
   const xp = dayXpWithRecord(db, user.id, day, todayXp(db, user.id, now));
-  const courseReached = courseXpOnDay(db, user.id, day) >= goal;
-  const reachedNow = writeGoalDay(db, { userId: user.id, day, goal, xp, courseReached, now });
+  const hadCourseXp = courseXpOnDay(db, user.id, day) > 0;
+  const reachedNow = writeGoalDay(db, { userId: user.id, day, goal, xp, hadCourseXp, now });
   return { goal, xp, reached: xp >= goal, reachedNow };
 }
 
@@ -129,8 +132,8 @@ export function recordSpellingDay(db, user, now = new Date()) {
   const day = amsterdamDate(now);
   const goal = effectiveDailyGoal(user.daily_goal);
   const xp = dayXpWithRecord(db, user.id, day, todayXp(db, user.id, now));
-  const courseReached = courseXpOnDay(db, user.id, day) >= goal;
-  const reachedNow = writeGoalDay(db, { userId: user.id, day, goal, xp, courseReached, now });
+  const hadCourseXp = courseXpOnDay(db, user.id, day) > 0;
+  const reachedNow = writeGoalDay(db, { userId: user.id, day, goal, xp, hadCourseXp, now });
   return { goal, xp, reached: xp >= goal, reachedNow, practised: true };
 }
 
@@ -157,7 +160,7 @@ export function recordSpellingAwardDays(db, user, awards, now = new Date()) {
     const goal = day < today ? snapshot ?? current : current;
     const courseXp = courseXpOnDay(db, user.id, day);
     const xp = dayXpWithRecord(db, user.id, day, courseXp + spellingXpOnDay(db, user.id, day));
-    if (writeGoalDay(db, { userId: user.id, day, goal, xp, courseReached: courseXp >= goal, now })) reached.push(day);
+    if (writeGoalDay(db, { userId: user.id, day, goal, xp, hadCourseXp: courseXp > 0, now })) reached.push(day);
   }
   return reached;
 }

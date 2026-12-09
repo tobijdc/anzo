@@ -208,8 +208,8 @@ The first attempt is the only attempt that moves a card's schedule: a correct an
 spelling_attempts + eligible 0|1 (a correct first attempt, due or new; a miss and a retry are never eligible),
                     awarded_day 'YYYY-MM-DD' | NULL (the Amsterdam day its answer was submitted, which owns its five
                     points), award_rank 1..10 | NULL
-daily_goal_days   + spelling_only 0|1 (1 = the goal was reached by spelling points without course XP reaching it;
-                    existing rows are 0)
+daily_goal_days   + spelling_only 0|1 (1 = the goal was reached by spelling points only, with no course XP that
+                    day; existing rows are 0)
 ```
 
 Five points per awarded word, a correct first attempt, due or new (`XP_SPELLING_DUE`), at most ten awarded words per learner per Amsterdam day across every bank and revision (`SPELLING_DAILY_CAP`).

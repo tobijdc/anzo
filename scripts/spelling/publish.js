@@ -10,7 +10,10 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { clipsForCards, readAudioOverrides, readPronunciations, spellingLookups } from '../../server/src/audio/clips.js';
-import { isPlayableClip, manifestClip, readStoreManifest, resolveStoreClip, spellingStoreDir, storeInstalled } from '../../server/src/audio/store.js';
+import {
+  isPlayableClip, manifestClip, readStoreManifest, resolveStoreClip, spellingClipFile, spellingStoreDir, storeFileForSource,
+  storeInstalled,
+} from '../../server/src/audio/store.js';
 import { parseSpellingBank } from '../../server/src/spelling/bank.js';
 import { spellingCardId } from '../../server/src/spelling/cards.js';
 import { bankRevision, readBankRevision, BANK_REVISION_KEY } from '../../server/src/spelling/revision.js';
@@ -46,6 +49,19 @@ export class SpellingCoverageError extends Error {
     this.unresolved = unresolved;
   }
 }
+
+/** No usable clip-naming secret: without it the store would publish names a learner can derive from the word. */
+export class SpellingNamingKeyError extends Error {
+  constructor() {
+    super('the spelling audio naming secret is missing or malformed (64 lowercase hex characters); nothing was changed');
+    this.name = 'SpellingNamingKeyError';
+  }
+}
+
+const NAMING_KEY = /^[0-9a-f]{64}$/;
+
+/** Whether a clip-naming secret has the one accepted shape: 32 bytes as 64 lowercase hex characters. */
+export const isNamingKey = (namingKey) => typeof namingKey === 'string' && NAMING_KEY.test(namingKey);
 
 /** One unresolved required lookup, naming the card's word, its example when that is the text, and the speed. */
 export const formatUnresolved = ({ word, kind, text, speed, track }) => (kind === 'example'
@@ -174,15 +190,25 @@ const unresolvedInStore = (dir, lookups) => {
 /** The required lookups a planned (in-memory) manifest does not map to their own file; bytes do not exist yet. */
 const unresolvedInManifest = (manifest, lookups) => lookups.filter((c) => manifestClip(manifest, c.track, c.speed, c.text) !== c.file);
 
+/**
+ * The directory and file a pinned clip is staged from. The pin names a course (source) file; a sealed store maps that
+ * source name to its own file through its manifest (`storeFileForSource`), so a pin survives a changed naming secret.
+ * The size check is the one the course renderer makes, against the byte count of the manifest that owns the file.
+ */
 function pinnedSource(clip, sourceDirs) {
-  return sourceDirs.find((dir) => isPlayableClip(
-    path.join(dir, clip.file), readStoreManifest(dir)?.files?.[clip.file]?.bytes,
-  ));
+  const sourceFile = clip.sourceFile ?? clip.file;
+  for (const dir of sourceDirs) {
+    const manifest = readStoreManifest(dir);
+    const file = storeFileForSource(manifest, sourceFile);
+    if (isPlayableClip(path.join(dir, file), manifest?.files?.[file]?.bytes)) return { dir, file };
+  }
+  return null;
 }
 
 /**
  * Include the previously committed revision as an authoring source: course pruning may remove its root copy while
- * the immutable store still has the pinned take. Use the same ordered sources for planning and staging.
+ * the immutable store still has the pinned take. The dry run and the staged copy resolve a pin through these same
+ * ordered sources.
  */
 function pinSourcesFor(audioDir, store, currentRevision) {
   return [audioDir, store, currentRevision ? spellingStoreDir(audioDir, currentRevision) : null].filter(Boolean);
@@ -195,9 +221,29 @@ function stagePinnedClips(clips, sourceDirs, targetDir) {
   for (const { clip, source } of pins) {
     const dest = path.join(targetDir, clip.file);
     fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.copyFileSync(path.join(source, clip.file), dest);
+    fs.copyFileSync(path.join(source.dir, source.file), dest);
   }
   return [];
+}
+
+/**
+ * Record in the staged store manifest which course-named clip each file came from, before the store is installed. A later
+ * import finds a pin in this store through `files[file].sourceFile` (`storeFileForSource`). Written like every other
+ * manifest: a temporary sibling first, then a rename.
+ */
+function stampProvenance(stagedStore, clips) {
+  const manifestFile = path.join(stagedStore, 'manifest.json');
+  const manifest = readStoreManifest(stagedStore);
+  if (!manifest) return;
+  const sourceOf = new Map(clips.map((clip) => [clip.file, clip.sourceFile]));
+  for (const [file, entry] of Object.entries(manifest.files ?? {})) {
+    const sourceFile = sourceOf.get(file);
+    if (!sourceFile) continue;
+    manifest.files[file] = { ...(entry && typeof entry === 'object' ? entry : {}), sourceFile };
+  }
+  const temp = tempSibling(manifestFile);
+  fs.writeFileSync(temp, JSON.stringify(manifest));
+  fs.renameSync(temp, manifestFile);
 }
 
 const filesUnder = (dir, base = dir) => {
@@ -248,6 +294,7 @@ const mergedStoreManifest = (before, staged, storeDir) => {
   for (const speeds of Object.values(merged.clips)) {
     for (const byText of Object.values(speeds)) for (const file of Object.values(byText)) namedFiles.add(file);
   }
+  // An entry keeps every field it had (a sealed name's `sourceFile` included); only its byte count is measured afresh.
   for (const file of namedFiles) {
     try {
       merged.files[file] = { ...(merged.files[file] && typeof merged.files[file] === 'object' ? merged.files[file] : {}), bytes: fs.statSync(path.join(storeDir, file)).size };
@@ -289,6 +336,7 @@ function installStore(stagedStore, finalStore, hooks, lookups) {
  *
  * @param db            better-sqlite3 handle with migration 023 applied
  * @param csvText       the UTF-8 CSV text
+ * @param namingKey     the clip-naming secret (64 lowercase hex characters, ANZO_SPELLING_AUDIO_SECRET); required
  * @param supportedLocales allowed language tags (e.g. ['de-AT'])
  * @param voices        content/voices.json (the target track needs an entry, or rendering fails loudly)
  * @param audioDir      the live audio directory (the spelling stores live below audio/spelling/)
@@ -300,19 +348,25 @@ function installStore(stagedStore, finalStore, hooks, lookups) {
  *                      afterStoreInstall(), beforeManifestRename({ file, temp }), copyFile(from, to)
  */
 export async function publishSpellingBank({
-  db, csvText, supportedLocales, voices, audioDir, contentDir = null,
+  db, csvText, namingKey, supportedLocales, voices, audioDir, contentDir = null,
   synthesizer, encode, modelPath, render = runRender, planClips = planRender,
   now = () => new Date().toISOString(), dryRun = false, hooks = {}, log = () => {},
 }) {
+  // Never generate or default it: a missing secret would publish names a learner can derive from a word.
+  if (!isNamingKey(namingKey)) throw new SpellingNamingKeyError();
   const cards = validateBank(csvText, supportedLocales).map(cardForRow);
   const liveRows = readLiveCards(db);
   const plan = planBank(cards, liveRows);
   const overrides = contentDir ? readAudioOverrides(contentDir) : null;
   const lexicon = contentDir ? readPronunciations(contentDir) : null;
-  const cardClips = clipsForCards(plan.cards, voices, overrides, lexicon);
+  // Sealed names: a clip's course name hashes its text and public settings, so it must not name a bank word. From here on
+  // `file` is the opaque store name (revision, render, store, manifest, coverage); `sourceFile` is the course name a pin is
+  // found by in the course root or in an earlier store.
+  const sealed = (clip) => ({ ...clip, sourceFile: clip.file, file: spellingClipFile(namingKey, clip.file) });
+  const cardClips = clipsForCards(plan.cards, voices, overrides, lexicon).map(sealed);
   // The required lookups come from the cards (word and example, normal and slow), never from the deduplicated render
   // list: two lookups that name one physical clip both have to resolve before the pointer may move.
-  const lookups = spellingLookups(plan.cards, voices, overrides, lexicon);
+  const lookups = spellingLookups(plan.cards, voices, overrides, lexicon).map(sealed);
   // The publication identity is the cards plus the lookups they actually resolve to: a changed voice, lexicon or
   // override that moves a file must not reuse the old store, while identical inputs are still idempotent.
   plan.revision = bankRevision(plan.cards, lookups);
@@ -333,13 +387,11 @@ export async function publishSpellingBank({
   };
 
   if (dryRun) {
-    // The same pin check the render will do: a pin may live in the course root or an existing revision store, never in
-    // the stage.
-    const planned = planClips(cardClips, store, { pinSources });
-    if (planned.lostPins.length) throw new SpellingRenderError(planned.lostPins.map((c) => ({ ...c, error: 'pinned clip is missing' })));
-    // Reject pins whose owning manifest does not verify the source file's complete size.
-    const unplayablePins = cardClips.filter((c) => c.pinned && !pinnedSource(c, pinSources));
-    if (unplayablePins.length) throw new SpellingRenderError(unplayablePins.map((c) => ({ ...c, error: 'pinned clip is missing' })));
+    // The plan looks at the named clips and the target store only: an opaque name means nothing in the course root, so the
+    // pin check goes through `pinnedSource` (the same resolver the staged copy uses) and never through the target store.
+    const planned = planClips(cardClips, store);
+    const lostPins = cardClips.filter((c) => c.pinned && !pinnedSource(c, pinSources));
+    if (lostPins.length) throw new SpellingRenderError(lostPins.map((c) => ({ ...c, error: 'pinned clip is missing' })));
     // Fail closed on the mapping too, before rendering: the planned store manifest must carry every required lookup.
     const unresolved = unresolvedInManifest(buildManifest(cardClips, voices, {}), lookups);
     if (unresolved.length) throw new SpellingCoverageError(unresolved);
@@ -359,7 +411,11 @@ export async function publishSpellingBank({
 
   let rendered = { rendered: 0 };
   fs.mkdirSync(audioDir, { recursive: true });
-  const stageRoot = alreadyInstalled ? null : fs.mkdtempSync(path.join(audioDir, '.spelling-publish-'));
+  // The stage lives inside the spelling parent, next to the revision stores it becomes: on an installation audio/ itself
+  // belongs to the code owner and only audio/spelling/ is writable for the import that runs as the service user.
+  const spellingDir = path.join(audioDir, 'spelling');
+  if (!alreadyInstalled) fs.mkdirSync(spellingDir, { recursive: true });
+  const stageRoot = alreadyInstalled ? null : fs.mkdtempSync(path.join(spellingDir, '.spelling-publish-'));
   try {
     if (!alreadyInstalled) {
       const stagedStore = path.join(stageRoot, 'store');
@@ -369,6 +425,8 @@ export async function publishSpellingBank({
       rendered = await render({ clips: cardClips, voices, audioDir: stagedStore, synthesizer, encode, modelPath, log });
       const failed = rendered.failed ?? [];
       if (failed.length) throw new SpellingRenderError(failed);
+      // The installed manifest must let a later import find a pin in this store, whatever the secret is by then.
+      stampProvenance(stagedStore, cardClips);
       if (!installStore(stagedStore, store, hooks, lookups)) log(`bank revision ${plan.revision} was already installed`);
     }
     hooks.afterStoreInstall?.({ finalStore: store });
@@ -384,6 +442,10 @@ export async function publishSpellingBank({
       rendered: rendered.rendered ?? 0, clips: cardClips.length, store,
     };
   } finally {
-    if (stageRoot) fs.rmSync(stageRoot, { recursive: true, force: true });
+    if (stageRoot) {
+      fs.rmSync(stageRoot, { recursive: true, force: true });
+      // A failed import left no store: take the spelling parent with it, so it changed nothing on disk either.
+      try { fs.rmdirSync(spellingDir); } catch { /* a store lives here (or it is gone already) */ }
+    }
   }
 }

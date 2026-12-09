@@ -491,10 +491,55 @@ describe('spelling scoring', () => {
     expect(awardBadges(db, content, kid1, { now: new Date('2026-09-07T10:05:00Z') })).toEqual(['goal-week']);
   });
 
+  it('a day with course XP below its goal becomes a course goal day when spelling tops it up', () => {
+    // Both orders: the lesson first, then the spelling round, and the other way round.
+    for (const order of ['lesson first', 'spelling first']) {
+      const { db, kid1 } = setup();
+      db.prepare('UPDATE users SET daily_goal = 50 WHERE id = ?').run(kid1);
+      // Six course days before it, so the fixed day is the seventh the goal-week badge counts.
+      const insertDay = db.prepare("INSERT INTO daily_goal_days (user_id, day, goal, xp, reached_at) VALUES (?, ?, 20, 30, 'x')");
+      for (const day of ['2026-09-23', '2026-09-24', '2026-09-25', '2026-09-26', '2026-09-27', '2026-09-28']) insertDay.run(kid1, day);
+      // 30 course points on TODAY stay below the 50-point goal until four awarded words add their 20.
+      const lessonAt = (iso) => db.prepare(`INSERT INTO lesson_completions (user_id, lesson_id, score, xp, completed_at)
+                                            VALUES (?, 'en-pre-a1-u01-l01', 80, 30, ?)`).run(kid1, iso);
+      const round = () => {
+        for (const word of ['Eins', 'Zwei', 'Drei', 'Vier']) addDueCard(db, kid1, word, { dueDay: TODAY });
+        return answerRun(db, userOf(db, kid1), startRun(db, userOf(db, kid1), { now: NOW }), NOW);
+      };
+
+      if (order === 'lesson first') {
+        lessonAt('2026-09-29T09:00:00.000Z');
+        expect(round()).toMatchObject({ points: 20 });
+      } else {
+        // Spelling alone stays below the 50-point goal and records no day; the lesson then tops the day up.
+        expect(round()).toMatchObject({ points: 20 });
+        expect(count(db, 'daily_goal_days', 'user_id = ? AND day = ?', kid1, TODAY)).toBe(0);
+        lessonAt('2026-09-29T11:00:00.000Z');
+        expect(recordDailyGoal(db, userOf(db, kid1), NOW)).toMatchObject({ goal: 50, xp: 50, reached: true, reachedNow: true });
+      }
+
+      // The learner did course work that day, so the day is no spelling-only day, whichever came first.
+      expect(db.prepare('SELECT day, goal, xp, spelling_only FROM daily_goal_days WHERE user_id = ? AND day = ?').get(kid1, TODAY))
+        .toEqual({ day: TODAY, goal: 50, xp: 50, spelling_only: 0 });
+      expect(goalWeek(db, userOf(db, kid1), NOW).at(-1)).toEqual({ day: TODAY, xp: 50, reached: true });
+      expect(awardBadges(db, content, kid1, { now: NOW })).toEqual(['goal-week']);
+    }
+  });
+
+  it('a day reached by spelling points alone keeps its spelling-only flag', () => {
+    const { db, kid1 } = setup();
+    // The default 20-point goal is reached by four awarded words and no course work at all.
+    for (const word of ['Eins', 'Zwei', 'Drei', 'Vier']) addDueCard(db, kid1, word, { dueDay: TODAY });
+    expect(answerRun(db, userOf(db, kid1), startRun(db, userOf(db, kid1), { now: NOW }), NOW)).toMatchObject({ points: 20 });
+
+    expect(db.prepare('SELECT day, goal, xp, spelling_only FROM daily_goal_days WHERE user_id = ?').all(kid1))
+      .toEqual([{ day: TODAY, goal: 20, xp: 20, spelling_only: 1 }]);
+  });
+
   it('the database itself refuses an eleventh award in one day', () => {
     const { db, kid1 } = setup();
-    const secondRun = db.prepare(`INSERT INTO spelling_runs (user_id, bank_revision, card_ids, started_at, finished_at, outcome)
-                                  VALUES (?, 'bank', '[]', 'x', 'x', 'completed')`).run(kid1).lastInsertRowid;
+    const secondRun = db.prepare(`INSERT INTO spelling_runs (user_id, bank_revision, card_ids, started_at, finished_at, outcome, prompt_secret)
+                                  VALUES (?, 'bank', '[]', 'x', 'x', 'completed', ?)`).run(kid1, 'd'.repeat(64)).lastInsertRowid;
     const insertAttempt = db.prepare(`INSERT INTO spelling_attempts
       (run_id, user_id, card_id, first_attempt, submitted_text, correct, submitted_at, eligible, awarded_day, award_rank)
       VALUES (?, ?, ?, 1, 'Schutz', 1, 'x', 1, ?, ?)`);

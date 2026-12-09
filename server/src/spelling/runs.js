@@ -1,6 +1,6 @@
 // Spelling runs on the database: selecting and pinning a round, resuming it, submitting attempts and
 // finishing it. Selection and replay are pure in queue.js; the schedule is in progress.js.
-import { createHash } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import { amsterdamDate, effectiveDailyGoal } from '../lib/gamification.js';
 import { recordSpellingAwardDays, recordSpellingDay } from '../lib/activity.js';
 import { gradeSpelling } from './grading.js';
@@ -54,6 +54,7 @@ function runFromRow(row) {
     id: row.id,
     userId: row.user_id,
     bankRevision: row.bank_revision,
+    promptSecret: row.prompt_secret,
     cardIds: row.card_ids ? JSON.parse(row.card_ids) : [],
     pinnedCards: row.pinned_cards ? JSON.parse(row.pinned_cards) : null,
     startedAt: row.started_at,
@@ -124,18 +125,25 @@ export function startRun(db, user, { now = new Date() } = {}) {
     const pinnedCards = Object.fromEntries(cards.map(({ cardId, locale, word, exampleSentence, category }) =>
       [cardId, { cardId, locale, word, exampleSentence, category }]));
     const startedAt = now.toISOString();
-    const info = db.prepare(`INSERT INTO spelling_runs (user_id, bank_revision, card_ids, pinned_cards, started_at)
-                             VALUES (?, ?, ?, ?, ?)`).run(
-      userId, revision, JSON.stringify(cardIds), JSON.stringify(pinnedCards), startedAt,
+    const info = db.prepare(`INSERT INTO spelling_runs (user_id, bank_revision, card_ids, pinned_cards, started_at,
+                                                      prompt_secret)
+                             VALUES (?, ?, ?, ?, ?, ?)`).run(
+      userId, revision, JSON.stringify(cardIds), JSON.stringify(pinnedCards), startedAt, randomBytes(32).toString('hex'),
     );
     const run = getRun(db, userOf(user), info.lastInsertRowid);
     return { ...run, cards: cardsFor(db, run.cardIds, run.pinnedCards) };
   }).immediate();
 }
 
-/** The id of one occurrence of a card in a run. Hashed, so it never names the card or how often it came back. */
-export function promptIdOf(runId, cardId, occurrence) {
-  return createHash('sha1').update(`${runId}\u0000${cardId}\u0000${occurrence}`).digest('hex').slice(0, 16);
+/**
+ * The id of one occurrence of a card in a run: an HMAC keyed by the run's private secret, so it names neither the card
+ * nor how often it came back and cannot be recomputed from a candidate word. A run without a secret is a schema error:
+ * 029 backfills every existing row, and falling back to an unkeyed digest would restore the leak.
+ */
+export function promptIdOf(run, cardId, occurrence) {
+  if (!run?.promptSecret) throw new Error('spelling run has no prompt secret');
+  return createHmac('sha256', Buffer.from(run.promptSecret, 'hex'))
+    .update(`${run.id}\u0000${cardId}\u0000${occurrence}`).digest('hex').slice(0, 16);
 }
 
 /** One read of a run's state: its stored attempts, the queue, the pending prompt and the pinned card texts. */
@@ -149,7 +157,7 @@ function stateOf(db, run) {
     attempts,
     queue,
     current,
-    promptId: occurrence === null ? null : promptIdOf(run.id, current, occurrence),
+    promptId: occurrence === null ? null : promptIdOf(run, current, occurrence),
     cards: cardsFor(db, run.cardIds, run.pinnedCards),
   };
 }
@@ -171,7 +179,7 @@ function resolvePrompt(run, attempts, queue, promptId) {
     // every answered occurrence, plus the pending one while the card is still to come
     const occurrences = stored.length + (queue.includes(cardId) ? 1 : 0);
     for (let occurrence = 1; occurrence <= occurrences; occurrence += 1) {
-      if (promptIdOf(run.id, cardId, occurrence) === promptId) {
+      if (promptIdOf(run, cardId, occurrence) === promptId) {
         return { cardId, occurrence, stored: stored[occurrence - 1] ?? null };
       }
     }
@@ -183,7 +191,7 @@ function resolvePrompt(run, attempts, queue, promptId) {
 function attemptResult(run, attempt, occurrence, replayed) {
   return {
     attemptId: attempt.id,
-    attemptPromptId: promptIdOf(run.id, attempt.card_id, occurrence),
+    attemptPromptId: promptIdOf(run, attempt.card_id, occurrence),
     cardId: attempt.card_id,
     firstAttempt: attempt.first_attempt === 1,
     correct: attempt.correct === 1,

@@ -11,6 +11,7 @@ import { seedUsers } from '../src/lib/users.js';
 import { completeLesson, recordAttempt, resetProgress } from '../src/lib/progress.js';
 import { checkIntegrity } from '../src/lib/integrity.js';
 import { markLegacyAttempts } from '../src/lib/legacy.js';
+import { spellingCardId } from '../src/spelling/cards.js';
 import { migrationFixture } from './migration-files.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -165,6 +166,141 @@ describe('integrity: further checks', () => {
     db.pragma('foreign_keys = OFF');
     db.prepare("INSERT INTO user_courses (user_id, track, enrolled_at) VALUES (999, 'en', '2026-10-01')").run();
     expect(checkIntegrity(db, content, { today: '2026-10-01' }).errors).toContain('user_courses: 1 row(s) of users that do not exist');
+  });
+});
+
+describe('the spelling tables and users.ui_lang', () => {
+  const STAMP = '2026-09-30T08:00:00.000Z';
+  function addCard(db, word, { archived = false } = {}) {
+    const cardId = spellingCardId({ locale: 'de-AT', word });
+    db.prepare(`INSERT INTO spelling_cards (card_id, locale, word, example_sentence, category, archived, created_at, archived_at)
+                VALUES (?, 'de-AT', ?, ?, 'Nomen', ?, ?, ?)`)
+      .run(cardId, word, `Satz mit ${word}.`, archived ? 1 : 0, STAMP, archived ? STAMP : null);
+    return cardId;
+  }
+  const addProgress = (db, userId, cardId, { strength = 2, dueDay = '2026-10-02' } = {}) => db.prepare(`INSERT INTO spelling_progress
+      (user_id, card_id, strength, due_day, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`)
+    .run(userId, cardId, strength, dueDay, STAMP, STAMP);
+
+  /** A finished round with an awarded first attempt, its retry, one live and one archived card with progress. */
+  function spellingSetup() {
+    const { db, id } = setup();
+    const kid2 = id('kid2');
+    const live = addCard(db, 'Apfel');
+    const archived = addCard(db, 'Birne', { archived: true });
+    addProgress(db, kid2, live);
+    addProgress(db, kid2, archived, { strength: 5, dueDay: '2026-10-01' }); // an archived card keeps its progress
+    const runId = db.prepare(`INSERT INTO spelling_runs (user_id, bank_revision, started_at, finished_at, outcome, prompt_secret)
+                              VALUES (?, 'bank-x', ?, '2026-09-30T08:05:00.000Z', 'completed', ?)`)
+      .run(kid2, STAMP, 'a'.repeat(64)).lastInsertRowid;
+    db.prepare(`INSERT INTO spelling_attempts (run_id, user_id, card_id, first_attempt, submitted_text, correct, submitted_at,
+                schedule_strength, schedule_due_day, eligible, awarded_day, award_rank, goal_at_answer)
+                VALUES (?, ?, ?, 1, 'Apfel', 1, '2026-09-30T08:00:01.000Z', 2, '2026-10-02', 1, '2026-09-30', 1, 20)`)
+      .run(runId, kid2, live);
+    db.prepare(`INSERT INTO spelling_attempts (run_id, user_id, card_id, first_attempt, submitted_text, correct, submitted_at)
+                VALUES (?, ?, ?, 0, 'Apfel', 1, '2026-09-30T08:00:02.000Z')`).run(runId, kid2, live);
+    return { db, id, kid2, live, archived, runId };
+  }
+
+  it('a consistent spelling history passes, archived cards and a retry without a schedule included', () => {
+    const { db } = spellingSetup();
+    expect(checkIntegrity(db, content, { today: '2026-10-01' }).errors).toEqual([]);
+  });
+
+  it('an attempt whose run is missing or belongs to another user fails', () => {
+    const { db, id, runId } = spellingSetup();
+    const insert = db.prepare(`INSERT INTO spelling_attempts (run_id, user_id, card_id, first_attempt, submitted_text, correct, submitted_at)
+                               VALUES (?, ?, 'x', 0, 'x', 0, ?)`);
+    db.pragma('foreign_keys = OFF'); // the composite FK states the same rule; check it without it
+    insert.run(runId, id('kid1'), STAMP); // a run of another user
+    insert.run(999999, id('kid2'), STAMP); // no such run
+    expect(checkIntegrity(db, content, { today: '2026-10-01' }).errors.join('\n'))
+      .toMatch(/spelling_attempts: 2 row\(s\) whose run does not exist or belongs to another user/);
+  });
+
+  it('a first attempt without schedule_due_day fails; a retry without either is fine (see above)', () => {
+    const { db } = spellingSetup();
+    db.prepare('UPDATE spelling_attempts SET schedule_due_day = NULL WHERE first_attempt = 1').run();
+    expect(checkIntegrity(db, content, { today: '2026-10-01' }).errors.join('\n'))
+      .toMatch(/spelling_attempts: 1 first attempt\(s\) without a schedule/);
+  });
+
+  it('progress for a card_id no spelling_cards row has fails (an archived card is fine, see above)', () => {
+    const { db } = spellingSetup();
+    db.prepare("UPDATE spelling_progress SET card_id = 'deadbeefdeadbeef' WHERE card_id = ?").run(spellingCardId({ locale: 'de-AT', word: 'Apfel' }));
+    expect(checkIntegrity(db, content, { today: '2026-10-01' }).errors.join('\n'))
+      .toMatch(/spelling_progress: 1 row\(s\) for a card_id that is in no spelling_cards row/);
+  });
+
+  it('a progress due_day that is not a real calendar date fails', () => {
+    const { db } = spellingSetup();
+    db.prepare("UPDATE spelling_progress SET due_day = '2026-9-1' WHERE card_id = ?")
+      .run(spellingCardId({ locale: 'de-AT', word: 'Apfel' }));
+    expect(checkIntegrity(db, content, { today: '2026-10-01' }).errors.join('\n'))
+      .toMatch(/spelling_progress: 1 row\(s\) whose due_day is not a real calendar date/);
+    db.prepare("UPDATE spelling_progress SET due_day = '2024-02-29'").run();
+    expect(checkIntegrity(db, content, { today: '2026-10-01' }).errors).toEqual([]);
+    db.prepare("UPDATE spelling_progress SET due_day = '2026-02-30'").run();
+    expect(checkIntegrity(db, content, { today: '2026-10-01' }).errors.join('\n'))
+      .toMatch(/spelling_progress: 2 row\(s\) whose due_day is not a real calendar date/);
+  });
+
+  it('a progress strength outside 1..5 fails (0 is what the schema allows, never what the schedule writes)', () => {
+    const { db, live } = spellingSetup();
+    db.prepare('UPDATE spelling_progress SET strength = 0 WHERE card_id = ?').run(live);
+    expect(checkIntegrity(db, content, { today: '2026-10-01' }).errors.join('\n'))
+      .toMatch(/spelling_progress: 1 row\(s\) whose strength is outside 1\.\.5/);
+  });
+
+  it('an awarded_day that is not a real calendar date fails', () => {
+    const { db } = spellingSetup();
+    db.prepare("UPDATE spelling_attempts SET awarded_day = '2024-02-29' WHERE awarded_day IS NOT NULL").run();
+    expect(checkIntegrity(db, content, { today: '2026-10-01' }).errors).toEqual([]);
+    db.prepare("UPDATE spelling_attempts SET awarded_day = '2026-02-30' WHERE awarded_day IS NOT NULL").run();
+    expect(checkIntegrity(db, content, { today: '2026-10-01' }).errors.join('\n'))
+      .toMatch(/spelling_attempts: 1 awarded row\(s\) whose awarded_day is not a real calendar date/);
+  });
+
+  it('an award on a row that is not an eligible correct first attempt fails (it is worth no points)', () => {
+    const { db } = spellingSetup();
+    db.prepare('UPDATE spelling_attempts SET eligible = 0 WHERE awarded_day IS NOT NULL').run();
+    expect(checkIntegrity(db, content, { today: '2026-10-01' }).errors.join('\n'))
+      .toMatch(/spelling_attempts: 1 award\(s\) on a row that is not an eligible correct first attempt \(worth no points\)/);
+  });
+
+  it('a users.ui_lang outside UI_LANGS fails (no CHECK since migration 028)', () => {
+    const { db, id } = setup();
+    db.prepare("UPDATE users SET ui_lang = 'xx' WHERE id = ?").run(id('kid1'));
+    expect(checkIntegrity(db, content, { today: '2026-10-01' }).errors.join('\n'))
+      .toMatch(/kid1 \(id \d+\): ui_lang "xx" is not an interface language \(nl, en, de\)/);
+  });
+
+  it('a database before 029 (and before the 024 schedule columns) is not flagged', () => {
+    const migrations = path.resolve(here, '../src/db/migrations');
+    for (const upTo of [23, 28]) {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'anzo-spelling-'));
+      migrationFixture(migrations, dir, (f) => parseInt(f, 10) <= upTo);
+      const db = new Database(':memory:');
+      runMigrations(db, dir);
+      fs.rmSync(dir, { recursive: true, force: true });
+      seedUsers(db);
+      const kid2 = db.prepare("SELECT id FROM users WHERE username = 'kid2'").pluck().get();
+      const cardId = addCard(db, 'Apfel');
+      addProgress(db, kid2, cardId, { strength: 1, dueDay: '2026-10-02' });
+      const runId = db.prepare("INSERT INTO spelling_runs (user_id, bank_revision, started_at) VALUES (?, 'bank-x', ?)")
+        .run(kid2, STAMP).lastInsertRowid;
+      // A pre-024 first attempt has no schedule; before 029 a run has no prompt_secret. A current engine writes both.
+      if (upTo >= 27) {
+        db.prepare(`INSERT INTO spelling_attempts (run_id, user_id, card_id, first_attempt, submitted_text, correct, submitted_at,
+                    schedule_strength, schedule_due_day, eligible, goal_at_answer)
+                    VALUES (?, ?, ?, 1, 'Apfel', 1, ?, 1, '2026-10-02', 1, 20)`).run(runId, kid2, cardId, STAMP);
+      } else {
+        db.prepare(`INSERT INTO spelling_attempts (run_id, user_id, card_id, first_attempt, submitted_text, correct, submitted_at)
+                    VALUES (?, ?, ?, 1, 'Apfel', 1, ?)`).run(runId, kid2, cardId, STAMP);
+      }
+      expect(checkIntegrity(db, content, { today: '2026-10-01' }).errors, `migrations up to ${upTo}`).toEqual([]);
+      db.close();
+    }
   });
 });
 

@@ -66,12 +66,17 @@ POST /api/spelling/runs/:id/attempt {promptId, answer}     learner: { attempt: {
                                                            wrong), firstDifference, differences, strength, dueDay, replayed}, state } — state is the round as it
                                                            stands now, so its current prompt is the next one to answer. 409 prompt_stale (that prompt is no
                                                            longer current: read the state and answer what it names; nothing was stored) | run_finished |
-                                                           400 invalid_prompt / invalid_answer. A prompt is one occurrence, so the delayed retry
+                                                           card_not_found (the pinned card is gone: read the state, which reports it as promptError
+                                                           card_missing) | 400 invalid_prompt / invalid_answer. A prompt is one occurrence, so the delayed retry
                                                            accepts its own answer even when it repeats the first miss; a replay of the same answer to
                                                            the same prompt returns the same verdict and stores nothing
 POST /api/spelling/runs/:id/complete                       learner: { result: {runId, outcome, startedAt, finishedAt, answered, correct}, replayed } | 409
                                                            run_incomplete (the engine still requires an answer) | 404 run_not_found. An open run closes only by finishing or
                                                            ending explicitly. Finishing is one-way: a repeat answers with the stored result and awards nothing
+POST /api/spelling/runs/:id/end                            learner, empty body (Content-Type: application/json optional): end a round whose prompt cannot be served →
+                                                           { result: {runId, outcome, startedAt, finishedAt, answered, correct}, replayed } | 404 run_not_found. An
+                                                           early end settles no awards and records no practice day; only /complete settles. Ending is one-way too: a
+                                                           repeat, and /complete after it, answers with the stored result (outcome ended_early)
 GET  /api/profile                                          { user, stats, wordsLearned (active course), courses: [{track, xp, wordsLearned, lessonsDone}], dailyGoal,
                                                            goalWeek: [{day, xp, reached}], badges: [... track? (level badges), earnedAt|null, count?] }
 POST /api/progress/reset {scope:'track'|'pack',track?,packId?,password,confirm}   self-service, a course the learner sees (track default = active):
@@ -107,8 +112,11 @@ POST /api/admin/system/problems/ack {key}|{all:true}   hide one problem (its key
 GET  /api/admin/system/diagnostics                 { text (header first, redacted, ≤ 25 KB), bytes, filename }
 GET  /api/admin/corrections/search?q=              { vocabulary, sentences, exercise } — every course's items, French for English speakers
                                                    (fe…) too; a row: {id, kind, target, native, track, targetLang, nativeLang, sharedWith: [{track,
-                                                   nativeLang}] (the other courses built from the same French text), packId, level, unit…, exercises}
-GET  /api/admin/corrections/item/:id               { item (+ editable from the source YAML, exercises as admin views) }
+                                                   nativeLang}] (the other courses built from the same French text), packId, cefr, levelTitle (the
+                                                   manifest title map), level (legacy: the CEFR and Dutch title in one string), unitId,
+                                                   unitTitle (in the course's native language), exercises}
+GET  /api/admin/corrections/item/:id               { item (+ the same cefr, levelTitle and unitTitle; editable from the source YAML, exercises as
+                                                   admin views) }
 GET  /api/admin/corrections/exercise/:id           { exercise }
 POST /api/admin/corrections/preview {id, after}    { before, after, usedIn, audioChange, sharedWith (only when the target text changes), exercises: [{before, after,
                                                    mayChange}] } | 400 invalid_correction | nothing_changed. An fe item's `native` is its English meaning (the
@@ -159,19 +167,25 @@ POST /api/admin/preview/attempt {exerciseId, answer}       admin: grades any loa
                                                            (+ preview: true); stores nothing (Admin → Levels → Preview)
 ```
 
-`/audio/<track>/<16 hex>.mp3` are the only files served from
+`/audio/<track>/<16 hex>.mp3` and `/audio/spelling/<revision>/<track>/<16 hex>.mp3` are the only files served from
 `audio/` (`audio/mpeg`, `Accept-Ranges`, clips `immutable` for a year). Everything else under
-`/audio`, notably `manifest.json`, is 404: it maps text to files and would reveal listening answers.
+`/audio`, notably `manifest.json`, is 404: it maps text to files and would reveal listening answers. A course clip's name
+is a hash of its text and the public voice settings, so it hides nothing; a spelling bank's store clips are named with a
+per-installation secret (`ANZO_SPELLING_AUDIO_SECRET`, `server/src/audio/store.js`), so a URL cannot be matched to a
+guessed word. A bank published before the stores existed keeps its old root clip names, and rounds pinned to it keep
+resolving them; re-importing the bank publishes a new revision with sealed names.
 
 Spelling answers never leave the server before they are earned: `summary`, `runs` and the state of a round carry no
 word, example sentence, queue or remaining card list, only opaque clip URLs and a `promptId` that names one *occurrence*
 in a round rather than the word — the delayed retry of a missed word comes back under a new `promptId` (its audio is the
-same clip), so a client always sends back the `promptId` it was given and never a card id, a word or a position. An
-open run's card text is pinned at start, so later bank edits do not change its prompts or grading; the API still exposes
+same clip), so a client always sends back the `promptId` it was given and never a card id, a word or a position. A
+`promptId` is opaque: it is stable for the run and cannot be derived from the word.
+An open run's card text is pinned at start, so later bank edits do not change its prompts or grading; the API still exposes
 only that run's clips. An answer the child typed is graded the moment it arrives, so its own response may name that word;
 each prompt occurrence is answered once, and a retry is a new prompt even when the child repeats the same wrong text. A
-replayed attempt returns its stored verdict without advancing the current retry. Spelling grading trims surrounding whitespace
-and then compares exactly: case, punctuation, internal whitespace and Unicode composition all count. An answer whose trimmed
+replayed attempt returns its stored verdict without advancing the current retry. Spelling grading trims surrounding whitespace,
+drops one trailing run of sentence-final marks (`.`, `?`, `!`, `…`) and trims again, then compares exactly: case, leading or
+internal punctuation, internal whitespace and Unicode composition all count. An answer whose trimmed
 text is longer than 5000 characters or contains an unpaired UTF-16 surrogate is `invalid_answer`; the API rejects
 malformed text it cannot faithfully replay. The bank parser refuses a word longer than that before rendering.
 

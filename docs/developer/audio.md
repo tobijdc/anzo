@@ -7,9 +7,8 @@ No TTS runs at request time. Piper (GPL-3.0, Python) and lame are **authoring to
 files.
 
 ```
-content/packs/*.json + optional content/spelling/*.csv + content/voices.json
-   │  scripts/render-audio/collect.js      course clip list: vocab + sentence targets (normal + slow), visible words (normal),
-   │                                      spelling words and example sentences (normal + slow; a card's language tag → two-letter track)
+content/packs/*.json + content/voices.json
+   │  scripts/render-audio/collect.js      course clip list: vocab + sentence targets (normal + slow), visible words (normal)
    ▼
 scripts/render-audio/lexicon.js      content/src/<track>/pronunciations.yaml → content/pronunciations.json (phoneme blocks)
 scripts/render-audio/index.js ──stdin/stdout JSON lines──> synth.py (tools/piper-venv, PiperVoice.load once per voice, ≤ 4 threads)
@@ -23,14 +22,19 @@ audio/manifest.json  { clips: {track: {normal|slow: {text: file}}}, legacyClips?
    ▼
 publicPack(): audio/audioSlow/wordAudio URLs   ·   /audio static (immutable, ranges)   ·   client AudioPlayer
 
-content/spelling/*.csv ──npm run spelling:import──> audio/spelling/<revision>/manifest.json + <track>/<hash>.mp3
+the operator's spelling CSV ($HOME/anzo-banks/de-at.csv + ANZO_SPELLING_AUDIO_SECRET)
+   │  npm run spelling:import — scripts/spelling/publish.js: word and example sentence, normal + slow, of every card
+   │  → audio/spelling/<revision>/manifest.json + <track>/<hmac(secret, course name)[0:16]>.mp3
    │  immutable per published bank revision; the database stores the revision pointer
    ▼
 server/src/audio/manifest.js spellingBoth(revision, …)   ·   /audio/spelling/<revision>/<track>/<hash>.mp3
 ```
 
-- File names are content hashes: unchanged content re-renders nothing; a voice/speed change makes new
-  names, and the old files become orphans that the next render deletes (`--keep-orphans` keeps them, for a rollback).
+- File names are content hashes (`<track>/<sha1(voice|speaker|lengthScale|text[|override][|said][|carrier])[0:16]>.mp3`):
+  unchanged content re-renders nothing; a voice/speed change makes new names, and the old files become orphans that the
+  next render deletes (`--keep-orphans` keeps them, for a rollback). The course name is a **public** content and dedupe
+  key — every input but the text is public content — so it hides nothing; a spelling bank's hidden answers are named with
+  a secret instead (below).
   The renderer atomically replaces `audio/manifest.json` and `audio/render-measures.json` via temporary files, so an interrupted
   write does not leave either JSON file truncated; this does not make clip cleanup part of the atomic replacement.
   `--workers N` runs up to 4 `synth.py` processes (jobs sorted by voice and sliced), each on **one** ONNX thread (a seeded clip
@@ -38,17 +42,37 @@ server/src/audio/manifest.js spellingBoth(revision, …)   ·   /audio/spelling/
   process keeps the peak of the longest slow sentence, about 1.3 GB; four of them can exhaust a 4 GB machine). Use at most
   2–3 workers beside anything else; a sentence takes ≈ 2–3 s per process, a short clip ≈ 0.3 s. `--force` re-renders all but
   pinned clips (needed only after changing `synth.py` itself: volume −1 dBFS, 5 ms fades, 30/60 ms padding).
-- **Spelling banks**: place CSV files in optional `content/spelling/`. Each must have the exact header
-  `language,word,example_sentence,category`; only `example_sentence` may be empty, and each language/word pair must be unique.
+- **Spelling banks**: the repository ships none; keep the CSV outside the checkout (for example
+  `$HOME/anzo-banks/de-at.csv`), as [content/spelling/README.md](../../content/spelling/README.md) describes. It must have
+  the exact header `language,word,example_sentence,category`; only `example_sentence` may be empty, and each language/word
+  pair must be unique.
   The answer-length limit is documented in the [spelling API reference](api.md). The importer currently accepts the `de-AT`
   locale and stores its clips under track `de`; a matching voice entry in
   `content/voices.json` is required. Word and example-sentence clips are rendered at normal and slow speeds. See
   `server/src/spelling/bank.js` for the CSV parser's precise validation rules.
-  `npm run spelling:import -- content/spelling/de-at.csv` (add `--dry-run` to see what would change) validates the file,
+  `npm run spelling:import -- "$HOME/anzo-banks/de-at.csv"` (add `--dry-run` to see what would change) validates the file,
   renders the whole new bank into an **immutable store** below `audio/spelling/<revision>/` (its own manifest and clips),
-  and then publishes the cards and `spellingBankRevision` pointer to `app_settings` in one database transaction. The store
-  is installed before that commit, so a committed bank never names audio that is absent; the running server reads a
-  revision's store lazily, so a successful import is serveable immediately and needs no restart or reload.
+  and then publishes the cards and `spellingBankRevision` pointer to `app_settings` in one database transaction.
+  The store is installed before that commit, so a committed bank never names audio that is absent; the running server reads
+  a revision's store lazily, so a successful import is serveable immediately and needs no restart or reload.
+  A bank's clips are **named with a secret**: each file is `<track>/<hmac(secret, course file name)[0:16]>.mp3`, where the
+  course file name is the content hash above and the HMAC key is `ANZO_SPELLING_AUDIO_SECRET` from `.env` (64 lowercase hex
+  characters, `node -p "require('node:crypto').randomBytes(32).toString('hex')"`). A course name would let a learner hash
+  candidate German words and recognise the clip a round serves before grading; with the sealed name a URL reveals nothing.
+  The secret is never generated, defaulted or derived from `SESSION_SECRET`, and the import refuses — printing
+  `Spelling import needs ANZO_SPELLING_AUDIO_SECRET in .env: …` and changing nothing — when it is missing or malformed.
+  Keep it with the backups: the same bank and the same secret always give the same revision, names and store (a repeated
+  import changes nothing), and changing the secret publishes a new revision with new names. `manifest.json → files[file].sourceFile`
+  records the course file each sealed clip came from, so a pin is found again in a store named with another secret;
+  older stores stay installed for rounds pinned to them (there is no automatic spelling-store pruning).
+  The course renderer no longer renders bank words: a bank's clips live only in its store, never in `audio/manifest.json`,
+  so `audio:check` and the Listen check hear the course audio. Root clips of a bank published before the stores existed
+  are kept by the render's preservation snapshot while an open round or an un-re-imported bank needs them
+  (`legacyAudioFiles`), and pruned with their manifest entries once no round does.
+  On an installation the command validates the CSV and hands its text on stdin to the same file run as `anzo` (two exact
+  argument lists in `deploy/anzo-jobs.sudoers`): the developer account cannot open `data/` nor write `audio/`. That worker
+  never migrates — it refuses unless the live schema is already the one the code ships — and it renders its stage inside
+  `audio/spelling/`, which `./scripts/install-ops.sh` provisions for it.
   Before the pointer may move, the import proves that **every required lookup** resolves in the installed store — each
   card's word and any example sentence, each at normal and slow speed — through the same store resolution the API serves
   (`server/src/audio/store.js`: manifest text → file, then a regular file whose size matches its recorded byte count). The list of lookups comes
@@ -77,13 +101,25 @@ server/src/audio/manifest.js spellingBoth(revision, …)   ·   /audio/spelling/
   reads only `clips`, and the legacy spelling fallback reads `legacyClips` first, so an old recording never takes over a
   text the current course renders in another voice. The renderer reads the open rounds, live cards and committed revision
   pointer in one database snapshot before it decides what to preserve, and the content job's rollback and success cleanup
-  leave those clips and any `audio/spelling/<revision>` store alone. The smallest safe sequence after an upgrade is therefore:
-  1. Run `npm run spelling:import -- content/spelling/de-at.csv` once (add `--dry-run` first if you like) to install the
+  leave those clips and any `audio/spelling/<revision>` store alone. The developer account cannot read `data/`
+  (`anzo:anzo 750`), so both take that snapshot from a WAL-safe `.backup` copy made as `anzo` — the same `sudo` rule as
+  `npm run check:integrity` — and read the copy read-only; a database that exists but cannot be read is never an empty
+  set: the render prints `Audio render stopped; nothing was changed. …` and exits 1 before it touches the lexicon, any
+  clip or the manifest, and the content job keeps every old clip (as `--keep-orphans` would) without undoing the applied
+  correction. `npm run audio:render -- --no-live-db` skips the read for a first render before any database exists (it
+  keeps every existing clip, and on `/opt/anzo` it refuses when `audio/manifest.json` already exists).
+  The smallest safe sequence after an upgrade is therefore:
+  1. `./scripts/fetch-models.sh` (the voices the new `content/voices.json` names, for example German) and
+     `sudo systemctl restart anzo`, waited for (`/api/live`): startup installs the new migrations, and the import refuses to
+     migrate the live database itself.
+  2. Run `npm run spelling:import -- "$HOME/anzo-banks/de-at.csv"` once (add `--dry-run` first if you like) to install the
      immutable store and point new rounds at it. No restart or reload is needed.
-  2. If a course render is due before that re-import, it is safe to run it first: it preserves the legacy root lookups
-     while any open round or un-re-imported live bank needs them.
-  3. Once the CSV is imported and no round pinned to the old revision is open, the next course render drops the old root
-     clips and manifest entries together. Nothing writes a legacy store at service startup.
+  3. Then `npm run audio:render` (and `sudo systemctl reload anzo` if it changed course audio). A course render between the
+     upgrade and that re-import is only safe because it preserves the legacy root lookups while any open round or
+     un-re-imported live bank needs them.
+  4. Once the CSV is imported and no round pinned to the old revision is open, the next course render drops the old root
+     clips and manifest entries together (the preservation snapshot no longer names them). Nothing writes a legacy store at
+     service startup.
 - **Workflow: content change ⇒ `npm run audio:render` ⇒ `sudo systemctl restart anzo`.**
   A spelling import (`npm run spelling:import`) needs neither step: its clips and pointer are published together.
   `npm run content:validate -- --audio` reports clips missing from the manifest.
@@ -205,9 +241,11 @@ noise (`noise_scale` 0.667, `noise_w` 0.8 — a lower 0.333 / 0.333 sounded clea
   rendering keeps its file — no lexicon, no carrier, never rendered again (not even by `--force`; a missing pinned file fails
   the render). The clip list takes the file name from the pin. A pinned clip that the check flags counts as explained.
   A spelling import stages a pin from the course root, the store it is writing, or the store of the previously committed
-  revision (a course prune can remove the root copy while the chosen take survives in the old immutable store); the dry run
-  and the real copy use the same lookup. A bank is refused when the pinned file is missing or its owning manifest does
-  not verify its size. The copied bytes are the pinned take, never a fresh rendering.
+  revision (a course prune can remove the root copy while the chosen take survives in the old immutable store); it looks for
+  the pin's **course** file name and, in a sealed store, finds it through that store's recorded `sourceFile`, so a pin
+  survives a changed naming secret. The dry run and the real copy use the same lookup. A bank is refused when the pinned
+  file is missing or its owning manifest does not verify its size, and the copied bytes are the pinned take, never a fresh
+  rendering (the store file is the sealed name of the pinned file).
 
 ## Seeded noise, the intrusive r, `end: cut`, record again
 

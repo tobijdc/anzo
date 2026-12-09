@@ -151,6 +151,12 @@ app_settings  key PK, value, updated_at, updated_by (the admin's username as tex
               its immutable audio store is audio/spelling/<revision>/)
 ```
 
+That store's `manifest.json` is a file, not a table: `clips` maps each card's word and example sentence per track and speed to
+a clip file, and `files[file]` carries the clip's byte count and `sourceFile` — the course file name the sealed clip was
+rendered from, which is how a later import finds a pinned take in that store. The secret that seals those names
+(`ANZO_SPELLING_AUDIO_SECRET`) is not in the database: it lives in `.env` next to `SESSION_SECRET`, and it is not part of a
+backup of the database.
+
 014 (`014_audio_lab.sql`) created `lab_votes`, the votes of a former Admin → Audio lab; 015 (`015_lab_both_bad.sql`, a table
 rebuild) widened its `vote`; 018 (`018_drop_lab_votes.sql`) drops it.
 
@@ -177,8 +183,10 @@ spelling_cards     id INTEGER PK (the revision row), card_id (spellingCardId(loc
 spelling_progress  (user_id, card_id) PK, strength 0..5, due_day 'YYYY-MM-DD' (Amsterdam, dueDay()), created_at, updated_at;
                    index (user_id, due_day)
 spelling_runs      id, user_id, bank_revision? / card_ids? (at least one: the bank revision or JSON card set the run is pinned
-                   to), started_at, finished_at?, outcome completed|ended_early? (NULL while open), pinned_cards? (JSON snapshot
-                   of the card text used by this run); open-run index (user_id) WHERE finished_at IS NULL
+                   to), prompt_secret (private per-run key for prompt-occurrence ids, backfilled by 029, never sent to the
+                   client and backed up with the run), started_at, finished_at?, outcome completed|ended_early? (NULL while
+                   open), pinned_cards? (JSON snapshot of the card text used by this run); open-run index (user_id) WHERE
+                   finished_at IS NULL
 spelling_attempts  id, run_id, user_id, card_id, first_attempt 0|1, submitted_text, correct 0|1, submitted_at; index
                    (run_id); a partial unique index on (run_id, card_id) WHERE first_attempt = 1
 ```
@@ -190,7 +198,7 @@ legacy live-then-archived row lookup.
 
 A spelling round selects due reviews first, ordered by oldest due day and then card id. It targets 10 cards (hard ceiling 12), with a best-effort six-card floor. With no reviews due, up to six fresh cards may be served; when reviews are due, fresh cards are capped at three and at one third of the selected round. The six-card floor is never reached by exceeding that third cap, so a round with reviews may be shorter than six, and it is never padded by adding reviews that are not due. A pool smaller than six is served whole, and no available cards returns `no_cards`. The selection and retry order are implemented in `server/src/spelling/queue.js`.
 
-The first attempt is the only attempt that moves a card's schedule: a correct answer raises strength by one (maximum 5), while a miss resets it to 1 and makes it due the next Amsterdam calendar day. A submission names one prompt, one occurrence of a card, not merely the card: the prompt the round is waiting for is answered exactly once even when the answer repeats the first attempt's text, while a prompt already answered replays its stored verdict without writing. A missed first attempt is scheduled after five intervening cards when the remaining round permits it, and one later attempt is stored as the unscored retry without changing the schedule. If too few cards remain for that gap, the retry is dropped and the next-day schedule remains. The partial unique index enforces one first attempt per (run, card). Only an answered round can complete. `spelling_progress`, `spelling_runs` and `spelling_attempts` are in `USER_TABLES`; `spelling_cards` belongs to the shared word bank, so deleting an account leaves it.
+The first attempt is the only attempt that moves a card's schedule: a correct answer raises strength by one (maximum 5), while a miss resets it to 1 and makes it due the next Amsterdam calendar day. A submission names one prompt, one occurrence of a card, not merely the card: the prompt the round is waiting for is answered exactly once even when the answer repeats the first attempt's text, while a prompt already answered replays its stored verdict without writing. A missed first attempt is scheduled after five intervening cards when the remaining round permits it, and one later attempt is stored as the unscored retry without changing the schedule. If too few cards remain for that gap, the retry is dropped and the next-day schedule remains. The partial unique index enforces one first attempt per (run, card). A run has exactly two one-way terminal transitions: `open → completed` only on request and only with an empty queue, which settles its awards and records the practice day, and `open → ended_early` on an explicit request, which settles nothing and records no practice day. Both keep every stored attempt and schedule, and both are final: a repeat returns the stored outcome, and no prompt is skipped on the way (a round whose prompt cannot be served is ended, never stepped over). `spelling_progress`, `spelling_runs` and `spelling_attempts` are in `USER_TABLES`; `spelling_cards` belongs to the shared word bank, so deleting an account leaves it.
 
 024 (`024_spelling_attempt_schedule.sql`): `spelling_attempts` + `schedule_strength` and `schedule_due_day`, the schedule stored with a first attempt so a replay returns what that attempt did after later runs moved the card.
 
@@ -200,8 +208,8 @@ The first attempt is the only attempt that moves a card's schedule: a correct an
 spelling_attempts + eligible 0|1 (a correct first attempt, due or new; a miss and a retry are never eligible),
                     awarded_day 'YYYY-MM-DD' | NULL (the Amsterdam day its answer was submitted, which owns its five
                     points), award_rank 1..10 | NULL
-daily_goal_days   + spelling_only 0|1 (1 = the goal was reached by spelling points without course XP reaching it;
-                    existing rows are 0)
+daily_goal_days   + spelling_only 0|1 (1 = the goal was reached by spelling points only, with no course XP that
+                    day; existing rows are 0)
 ```
 
 Five points per awarded word, a correct first attempt, due or new (`XP_SPELLING_DUE`), at most ten awarded words per learner per Amsterdam day across every bank and revision (`SPELLING_DAILY_CAP`).
@@ -215,6 +223,8 @@ Adding a language needs no further database migration. The table is rebuilt, as 
 Spelling points count toward the daily goal and the daily-goal week, but not toward `user_stats.xp`, the course streak, or course badges; the goal-week badge counts only `spelling_only = 0` days.
 
 027 (`027_spelling_goal_snapshot.sql`): `spelling_attempts.goal_at_answer` stores the daily goal in force when a first attempt was answered (NULL on a retry and on rows written before this migration). Settlement judges an answer day earlier than the completion day by the last snapshot among its awarded answers, so a goal raised overnight cannot turn yesterday's reached goal into a miss; the completion day keeps using the current target, so lowering the goal that day still counts. Past targets are only known from the moment this ships: a snapshot-less answer day falls back to the current target, and a goal change later on an already-settled answer day is not retroactively known.
+
+029 (`029_spelling_prompt_secret.sql`): `spelling_runs.prompt_secret` is a private per-run key for prompt-occurrence ids, backfilled for every existing run. A prompt id is an HMAC of the run id, card id and occurrence under this key, so it is stable for the run but not derivable from the word; the secret is never sent to the client and is backed up with the run.
 
 019 (`019_listen_compare.sql`) created `listen_compare`, the votes of a former voice compare round; 020
 (`020_drop_listen_compare.sql`) drops it.

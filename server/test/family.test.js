@@ -31,8 +31,9 @@ const practice = (db, userId, at, xp) => db.prepare(
 const board = (db, now, viewer = 'kid1') => familyBoard(db, { viewerId: id(db, viewer), now: new Date(now) });
 const spellingBoardOf = (db, now, viewer = 'kid1') => familyBoard(db, { viewerId: id(db, viewer), now: new Date(now), view: 'spelling' });
 const spellingRun = (db, userId, { startedAt = '2026-10-13T09:00:00Z', finishedAt = '2026-10-13T09:30:00Z', outcome = 'completed' } = {}) => {
-  const info = db.prepare(`INSERT INTO spelling_runs (user_id, bank_revision, started_at, finished_at, outcome)
-                           VALUES (?, 'test-bank', ?, ?, ?)`).run(userId, startedAt, finishedAt, finishedAt ? outcome : null);
+  const info = db.prepare(`INSERT INTO spelling_runs (user_id, bank_revision, started_at, finished_at, outcome, prompt_secret)
+                           VALUES (?, 'test-bank', ?, ?, ?, ?)`)
+    .run(userId, startedAt, finishedAt, finishedAt ? outcome : null, 'f'.repeat(64));
   return Number(info.lastInsertRowid);
 };
 const spellingAward = (db, { userId, runId, day, rank, cardId = `test-card-${rank}` }) => db.prepare(`INSERT INTO spelling_attempts

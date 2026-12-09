@@ -13,6 +13,7 @@
     "en": "Engels",
     "fr": "Frans",
     "nl": "Nederlands",
+    "de": "Duits",
     "fr-en": "Frans"
   },
   "uiLanguages": {
@@ -39,6 +40,7 @@
     "xp": "XP",
     "xpLabel": "{n} XP",
     "streakLabel": "{n} dagen op rij",
+    "streakLabelOne": "1 dag op rij",
     "empty": "Er zijn nog geen lessen.",
     "lessonDone": "{title}: klaar",
     "lessonCurrent": "{title}: start",
@@ -50,6 +52,7 @@
     "currentLesson": "Huidige les",
     "practice": "Oefenen",
     "practiceLabel": "Oefenen: {n} woorden om te herhalen",
+    "practiceLabelOne": "Oefenen: 1 woord om te herhalen",
     "practiceCaughtUp": "Oefenen: alles herhaald",
     "profile": "Mijn profiel",
     "todayXp": "{xp} / {goal} XP vandaag",
@@ -470,9 +473,10 @@
     "resume": "Verder met de ronde",
     "hearPrompt": "Typ het woord dat je hoort.",
     "sentence": "Zo klinkt het in een zin",
+    "sentencePlay": "Luister naar de voorbeeldzin",
     "progress": "Woord {n} van {total}",
     "progressLabel": "Spelling, woord {n} van {total}",
-    "quit": "Stoppen met spellen",
+    "quit": "Ronde verlaten",
     "youWrote": "Jij schreef:",
     "correctSpelling": "Goed gespeld:",
     "marked": "De letters die verschillen zijn gemarkeerd.",
@@ -487,13 +491,18 @@
       "run_finished": "Deze ronde is al klaar.",
       "run_not_found": "We kunnen deze ronde niet vinden. Misschien hoort hij bij een ander account.",
       "audio_missing": "Het geluid van dit woord ontbreekt. Probeer het later nog eens.",
-      "card_missing": "Dit woord staat niet meer in de woordenlijst."
+      "card_missing": "Dit woord staat niet meer in de woordenlijst.",
+      "card_not_found": "Dit woord is nu niet beschikbaar."
     },
     "doneTitle": "Ronde klaar!",
-    "doneScore": "{correct} van de {answered} woorden goed gespeld.",
+    "doneScore": "Goed gespeld: {correct} van de {answered}.",
     "doneScoreOne": "Je hebt het woord goed gespeld.",
     "doneFamily": "Bekijk het familieprikbord",
-    "doneAgain": "Nog een ronde"
+    "doneAgain": "Nog een ronde",
+    "endRound": "Deze ronde stoppen",
+    "endFailed": "De ronde kon nu niet worden gestopt. Probeer het nog eens.",
+    "endedTitle": "Je hebt de ronde gestopt",
+    "endedNote": "Deze ronde levert geen punten op."
   },
   "practice": {
     "title": "Oefenen",
@@ -1093,7 +1102,7 @@
       "spelling": "Spelling"
     },
     "spellingHint": "Spellingpunten tellen apart: ze tellen niet mee voor lessen, het familiedoel, reeksen of kronen. Een afgeronde spellingronde markeert de dag als geoefend.",
-    "spellingPoints": "{n} spellingpunten",
+    "spellingPoints": "Punten: {n}",
     "spellingEmpty": "Nog niemand heeft deze week spelling geoefend.",
     "cardLabel": "Familiebord: deze week samen {xp} van {goal} XP. Open het bord",
     "week": "{from} – {to}",
@@ -1212,6 +1221,7 @@
     "you": {
       "typed": "Je typt „{typed}” voor „{expected}”",
       "dictation": "Je hoort „{expected}” en typt „{typed}”",
+      "spelling": "Je hoort het woord „{expected}” en typt „{typed}”",
       "build": "Je legt de tegels „{typed}” voor „{expected}”",
       "pairs": "{n} verkeerde tik bij paren zoeken"
     },

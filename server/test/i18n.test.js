@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_INSTRUCTION_KEYS, localesMissing, readLocales } from '../src/content/instructions.js';
+import { getLang, loc, setLang } from '../../client/src/i18n/index.js';
 
 const dir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../client/src/i18n');
 const locales = readLocales(dir);
@@ -58,12 +59,47 @@ describe('locale files', () => {
 
 describe('language names (Admin → Levels never shows a raw key such as "languages.nl")', () => {
   const manifest = JSON.parse(fs.readFileSync(path.resolve(dir, '../../../content/packs/manifest.json'), 'utf8'));
+  const voices = JSON.parse(fs.readFileSync(path.resolve(dir, '../../../content/voices.json'), 'utf8'));
   it('every manifest track has languages.<track> and its native language nativeLanguages.<native> in every locale', () => {
     for (const [lang, f] of Object.entries(flat)) {
       for (const track of manifest.tracks) {
         expect(f[`languages.${track.id}`], `${lang}: languages.${track.id}`).toBeTruthy();
         expect(f[`nativeLanguages.${track.native}`], `${lang}: nativeLanguages.${track.native}`).toBeTruthy();
       }
+    }
+  });
+
+  it('every manifest track and pack has a label in every interface language', () => {
+    for (const track of manifest.tracks) {
+      for (const lang of Object.keys(flat)) {
+        expect(track.name?.[lang]?.trim(), `track ${track.id}: name.${lang}`).toBeTruthy();
+        for (const pack of track.packs) expect(pack.title?.[lang]?.trim(), `pack ${pack.id}: title.${lang}`).toBeTruthy();
+      }
+    }
+  });
+
+  it('every voice track has languages.<track> in every locale', () => {
+    for (const [lang, f] of Object.entries(flat)) {
+      for (const track of Object.keys(voices)) expect(f[`languages.${track}`], `${lang}: languages.${track}`).toBeTruthy();
+    }
+  });
+});
+
+describe('loc(): manifest labels follow the interface language', () => {
+  it('resolves de, then en, then nl, and passes authored strings through', () => {
+    const before = getLang();
+    try {
+      setLang('de');
+      expect(loc({ nl: 'Nederlands', en: 'Dutch', de: 'Niederländisch' })).toBe('Niederländisch');
+      expect(loc({ nl: 'Starters', en: 'Starters' })).toBe('Starters'); // no de: English before Dutch
+      expect(loc({ nl: 'Starters' })).toBe('Starters');
+      setLang('nl');
+      expect(loc({ en: 'Starters' })).toBe('Starters'); // no nl: English before the empty string
+      expect(loc({})).toBe('');
+      expect(loc(undefined)).toBe('');
+      expect(loc('B2 Werk')).toBe('B2 Werk'); // authored, already selected course text
+    } finally {
+      setLang(before);
     }
   });
 });

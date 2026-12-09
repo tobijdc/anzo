@@ -12,7 +12,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const DOC = path.join(ROOT, 'docs', 'grading-rules.md');
 export const OUT = path.join(ROOT, 'client', 'src', 'data', 'grading-rules.json');
 const LANGS = ['en', 'fr', 'nl'];
-const KINDS = ['typed', 'dictation', 'build', 'pairs'];
+const TRACKS = ['en', 'fr', 'nl', 'de']; // de: a spelling-bank word
+const KINDS = ['typed', 'dictation', 'build', 'pairs', 'spelling'];
 const RESULTS = ['right', 'accents', 'spelling', 'wrong'];
 const COLUMNS = ['id', 'lang', 'track', 'en', 'nl', 'de', 'kind', 'expected', 'typed', 'result'];
 
@@ -43,7 +44,7 @@ export function parseRules(markdown) {
     ids.add(row.id);
     const langs = row.lang === 'all' ? ['all'] : row.lang.split(/\s+/);
     if (!langs.every((l) => l === 'all' || LANGS.includes(l))) problems.push(`${where}: lang "${row.lang}"`);
-    if (!LANGS.includes(row.track)) problems.push(`${where}: track "${row.track}"`);
+    if (!TRACKS.includes(row.track)) problems.push(`${where}: track "${row.track}"`);
     if (!KINDS.includes(row.kind)) problems.push(`${where}: kind "${row.kind}"`);
     if (!RESULTS.includes(row.result)) problems.push(`${where}: result "${row.result}"`);
     for (const c of ['en', 'nl', 'de', 'expected', 'typed']) if (!row[c]) problems.push(`${where}: ${c} is empty`);

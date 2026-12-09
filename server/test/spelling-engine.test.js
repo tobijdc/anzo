@@ -170,7 +170,7 @@ describe('spelling runs and scheduling', () => {
     const secondRun = startRun(db, kid1, { now: NOW });
     const later = answer(db, kid1, secondRun.id, 'Wolke');
     const replay = submitAttempt(db, kid1, {
-      runId: firstRun.id, promptId: promptIdOf(firstRun.id, cardId, 1), answer: 'Wolke', now: NOW,
+      runId: firstRun.id, promptId: promptIdOf(firstRun, cardId, 1), answer: 'Wolke', now: NOW,
     });
 
     expect(first).toMatchObject({ strength: 3, dueDay: '2026-10-06' });

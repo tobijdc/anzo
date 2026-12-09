@@ -172,6 +172,25 @@ describe('runRender (with a fake synthesizer)', () => {
     expect(fourth).toMatchObject({ rendered: clips3.length, reused: 0, deleted: clips2.length });
   });
 
+  it('writes the manifest before deleting orphans: a deletion that fails never leaves a manifest naming a gone clip', async () => {
+    const audioDir = path.join(tmpRoot, 'render-order');
+    const tools = fakeTools();
+    const clips = clipsForPacks([pack()], VOICES);
+    await runRender({ clips, voices: VOICES, audioDir, ...tools });
+    const orphan = 'en/0000000000000001.mp3';
+    const stubborn = 'en/0000000000000002.mp3'; // a directory: rmSync without recursive fails on it, after the first deletion
+    fs.writeFileSync(path.join(audioDir, orphan), 'an old take');
+    fs.mkdirSync(path.join(audioDir, stubborn));
+    const live = JSON.parse(fs.readFileSync(path.join(audioDir, 'manifest.json'), 'utf8'));
+    live.clips.en.normal['an old word'] = orphan;
+    fs.writeFileSync(path.join(audioDir, 'manifest.json'), JSON.stringify(live));
+    await expect(runRender({ clips, voices: VOICES, audioDir, ...tools })).rejects.toThrow();
+    expect(fs.existsSync(path.join(audioDir, orphan))).toBe(false); // the deletion after the manifest write went through
+    const after = JSON.parse(fs.readFileSync(path.join(audioDir, 'manifest.json'), 'utf8'));
+    expect(after.clips.en.normal['an old word']).toBeUndefined();
+    expect(after.files[orphan]).toBeUndefined();
+  });
+
   it('files outside the track clip folders are never treated as orphans', async () => {
     const audioDir = path.join(tmpRoot, 'render-unrelated');
     fs.mkdirSync(path.join(audioDir, 'notes', 'v'), { recursive: true });

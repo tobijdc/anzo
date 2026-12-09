@@ -4,6 +4,7 @@ import { getAudioQuality, listCorrections, searchContent, undoCorrection } from 
 import { t } from '../i18n/index.js';
 import { courseLabel } from '../lib/courseLabel.js';
 import TopBar from '../components/TopBar.jsx';
+import { levelName } from '../components/LevelBar.jsx';
 import Button from '../components/Button.jsx';
 import SpeakerButton from '../components/SpeakerButton.jsx';
 import { Loading, LoadError } from '../components/Loading.jsx';
@@ -80,7 +81,7 @@ function Search({ initial }) {
                 <Link to={`/admin/corrections/item/${encodeURIComponent(it.id)}`} className="result-link" data-testid={`corrections-item-${it.id}`}>
                   <span className="result-main"><span lang={it.targetLang}>{it.target}</span> <span className="muted" lang={it.nativeLang}>— {it.native}</span></span>
                   <span className="result-meta">
-                    {t('ops.corrections.where', { language: courseLabel(it), level: it.level, unit: it.unitTitle })}
+                    {t('ops.corrections.where', { language: courseLabel(it), level: it.levelTitle ? levelName({ title: it.levelTitle, cefr: it.cefr }) : it.level, unit: it.unitTitle })}
                     {' · '}{t('ops.corrections.usedIn', { n: it.exercises.length })}
                   </span>
                 </Link>

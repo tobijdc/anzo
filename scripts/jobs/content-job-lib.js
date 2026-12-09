@@ -3,7 +3,7 @@
 //   1 apply to the unit YAML (surgical: only the edited values change)   2 generate the affected packs, validate, trace
 //   3 id lock (no locked id may disappear; changed items are locked with the reason)   4 render missing audio
 //   5 content unit tests   6 git commit   7 reload the service and check /api/health   8 the service's integrity check
-//   9 delete orphaned clips   10 optional git push
+//   9 delete orphaned clips (kept when the live database cannot be read)   10 optional git push
 // Any failure after step 1 rolls back: content/ back to HEAD (and the commit undone), new clips deleted, the audio
 // manifest restored, and the service reloaded onto the old content if it had already loaded the new one.
 import fs from 'node:fs';
@@ -13,8 +13,7 @@ import YAML from 'yaml';
 import { LEVEL_ORDER, manifestTracks, packSourceDir, vocabId } from '../content/sources.js';
 import { compareLock, formatLock, lockEntries, readLock, readPacks, updateLock } from '../../server/src/content/idlock.js';
 import { readStatus } from '../../server/src/ops/spool.js';
-import { legacyAudioFiles } from '../../server/src/audio/manifest.js';
-import { openDbReadOnly } from '../../server/src/db/index.js';
+import { readLiveLegacyFiles } from '../render-audio/live-files.js';
 import { filesOnDisk } from '../render-audio/render.js';
 
 export class Rejection extends Error {
@@ -255,18 +254,18 @@ export function audioSnapshot(audioDir) {
   return { files, manifest: fs.existsSync(manifestFile) ? fs.readFileSync(manifestFile, 'utf8') : null };
 }
 
-/** Root clips a legacy bank or an open pre-store round still needs; empty when the job has no database to read. */
+/**
+ * Root clips a legacy bank or an open pre-store round still needs, read from the live database like the renderer does
+ * (live-files.js: directly, or on an installation from a consistent copy taken as `anzo`). Throws when the database
+ * cannot be read; the caller decides — silently keeping nothing would let a later render prune those clips.
+ * Empty only when the job was given no database at all (a scratch job) or one is told to it (tests).
+ */
 export function legacyPreserveFiles(env) {
   if (env.legacyAudioFiles instanceof Set) return env.legacyAudioFiles;
+  if (typeof env.legacyAudioFiles === 'function') return env.legacyAudioFiles(); // a test seam that can fail
   if (!env.dataDir) return new Set();
-  const dbFile = path.join(env.dataDir, 'anzo.sqlite');
-  if (!fs.existsSync(dbFile)) return new Set();
-  const db = openDbReadOnly(env.dataDir);
-  try {
-    return legacyAudioFiles(db, { audioDir: env.audioDir });
-  } finally {
-    db.close();
-  }
+  return readLiveLegacyFiles({ dataDir: env.dataDir, audioDir: env.audioDir },
+    { rootDir: env.root, log: env.log ? (msg) => env.log({ level: 'warn', msg }) : null }).files;
 }
 
 /**
@@ -297,6 +296,25 @@ export function restoreAudio(audioDir, snap) {
   const manifestFile = path.join(audioDir, 'manifest.json');
   if (snap.manifest !== null && now.manifest !== snap.manifest) fs.writeFileSync(manifestFile, snap.manifest);
   return { removed: created.length };
+}
+
+/**
+ * Delete the course clips a correction stopped using. The snapshot of the live database comes first, because the root
+ * clips of an open pre-store round or a bank that was not re-imported have to survive: a snapshot that cannot be read
+ * throws before anything is deleted, so a caller that has already applied its change keeps every file (as
+ * `--keep-orphans` would) instead of guessing which clips are still needed.
+ * @returns {string[]} the clip files it deleted
+ */
+export function cleanupReleasedClips(env, { manifestBefore }) {
+  const after = fs.readFileSync(path.join(env.audioDir, 'manifest.json'), 'utf8');
+  const preserve = legacyPreserveFiles(env);
+  const deleted = [];
+  for (const f of releasedClipFiles(manifestBefore, after, preserve)) {
+    if (!fs.existsSync(path.join(env.audioDir, f))) continue;
+    fs.rmSync(path.join(env.audioDir, f), { force: true });
+    deleted.push(f);
+  }
+  return deleted;
 }
 
 // ---- 7/8. reload and the service's checks ---------------------------------------------------------------------------
@@ -485,7 +503,10 @@ export async function processRequest(req, env) {
     outputs.push(`id lock: ${JSON.stringify(lock)}`);
 
     step('audio');
-    const r = must(node('scripts/render-audio/index.js', ['--keep-orphans'], { env: { ANZO_AUDIO_DIR: audioDir } }),
+    // The child renders the same course root and takes its own snapshot of the same database (ANZO_DATA_DIR is resolved
+    // here): without both, a job on an installation would read another root or no database at all.
+    const renderEnv = { ANZO_AUDIO_DIR: audioDir, ...(env.dataDir ? { ANZO_DATA_DIR: env.dataDir } : {}) };
+    const r = must(node('scripts/render-audio/index.js', ['--keep-orphans'], { env: renderEnv }),
       'The new recording could not be made.', 'audio:render --keep-orphans');
     const rendered = Number(r.out.match(/rendered (\d+)/)?.[1] ?? 0);
 
@@ -533,19 +554,20 @@ export async function processRequest(req, env) {
     step('orphans');
     // only the clips this correction stopped using (a plain audio:render would delete pending Record again takes)
     let deletedClips = 0;
+    let orphansSkipped = null;
     try {
-      const after = fs.readFileSync(path.join(audioDir, 'manifest.json'), 'utf8');
       // A legacy round or a bank that has not been re-imported still hears these root clips: keep them until it is gone.
-      const preserve = legacyPreserveFiles(env);
-      for (const f of releasedClipFiles(snap.manifest, after, preserve)) {
-        if (fs.existsSync(path.join(audioDir, f))) {
-          fs.rmSync(path.join(audioDir, f), { force: true });
-          deletedClips += 1;
-        }
-      }
+      // The snapshot is read first: when it fails, no clip is deleted at all (what --keep-orphans does) and the
+      // correction stays applied and live — a snapshot the job cannot take is no reason to undo a completed correction.
+      deletedClips = cleanupReleasedClips(env, { manifestBefore: snap.manifest }).length;
       outputs.push(`orphans: ${deletedClips} clip file(s) this correction no longer uses deleted`);
     } catch (err) {
-      env.log?.({ level: 'warn', msg: 'orphan cleanup failed (the correction is applied)', id: req.id, err: err.message });
+      orphansSkipped = String(err?.message ?? err);
+      outputs.push(`orphans: none deleted — ${orphansSkipped}`);
+      env.log?.({
+        level: 'warn', msg: 'orphan cleanup skipped: the live database snapshot failed (the correction is applied; no clip deleted)',
+        id: req.id, err: orphansSkipped,
+      });
     }
 
     let pushed;
@@ -559,11 +581,13 @@ export async function processRequest(req, env) {
     return {
       id: req.id,
       status: 'applied',
-      reason: isUndo ? `Undone: correction #${req.undo.of} is reversed.` : `Applied.${rendered ? ` ${rendered} new recording(s) made.` : ''}`,
+      reason: (isUndo ? `Undone: correction #${req.undo.of} is reversed.` : `Applied.${rendered ? ` ${rendered} new recording(s) made.` : ''}`)
+        + (orphansSkipped ? ' Recordings this correction no longer uses were kept: the job could not read the live database.' : ''),
       commit,
       steps,
       rendered,
       deletedClips,
+      ...(orphansSkipped ? { orphansSkipped } : {}),
       lock,
       ...(pushed ? { pushed } : {}),
       detail: outputs.join('\n\n').slice(-20000),

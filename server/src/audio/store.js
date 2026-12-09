@@ -5,6 +5,7 @@
 // A lookup resolves only when the store manifest maps it to a regular, non-empty file on disk. An interrupted write
 // leaves a file name without its bytes; treating that as present would publish (and serve) silence, so it counts as
 // missing, exactly as an absent file does.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { normalizeText } from './clips.js';
@@ -25,6 +26,33 @@ export const spellingStoreDir = (audioDir, revision) => {
 
 /** Whether a store directory holds a manifest (an installed store). */
 export const storeInstalled = (dir) => Boolean(dir) && fs.existsSync(path.join(dir, 'manifest.json'));
+
+/**
+ * The sealed name a spelling clip gets in a store: "<track>/<hex>.mp3", where hex is an HMAC-SHA256 of the source file
+ * name under the installation's naming secret. A course clip name hashes its text and public settings, so a learner could
+ * hash candidate words and match the clip a round serves before grading; with this secret a clip URL reveals nothing
+ * about the word. The same source file and key always give the same name (an identical re-import names the same files),
+ * another key gives another name. The directory is kept, so the URL shape, caching and the store resolver are unchanged.
+ */
+export const spellingClipFile = (namingKey, sourceFile) => {
+  const hex = crypto.createHmac('sha256', Buffer.from(namingKey, 'hex'))
+    .update(`anzo:spelling:clip\u0000${sourceFile}`)
+    .digest('hex')
+    .slice(0, 16);
+  return `${path.posix.dirname(sourceFile)}/${hex}.mp3`;
+};
+
+/**
+ * The file a store manifest maps a source (course-named) clip file to: a sealed store records `files[file].sourceFile`, so
+ * a later import finds a pin there even after the secret changed; a course root or a store from before the sealed names
+ * keeps the source file name itself.
+ */
+export const storeFileForSource = (manifest, sourceFile) => {
+  for (const [file, entry] of Object.entries(manifest?.files ?? {})) {
+    if (entry?.sourceFile === sourceFile) return file;
+  }
+  return sourceFile;
+};
 
 /** A store's parsed manifest, or null when it is absent or unreadable. */
 export const readStoreManifest = (dir) => {

@@ -459,8 +459,12 @@ cd /opt/anzo
 npm run install:all                # all npm dependencies (server, client, test tools)
 ./scripts/install-system.sh        # once more, so the browsers match the installed Playwright version
 ./scripts/fetch-models.sh          # speech tools (Python venv with Piper) and the voices in content/voices.json
-npm run audio:render               # every recording into audio/ — or unzip the release's archive (README, step 5)
+npm run audio:render -- --no-live-db   # every recording into audio/ — or unzip the release's archive (README, step 5)
 ```
+
+`--no-live-db` is for this first render: there is no database yet, so nothing can be preserved for an open round, and the
+render keeps every clip it finds instead of reading (or missing) a database. Later renders read it (see *Updating an
+installation*).
 
 Create the configuration file (the service reads it; nobody else can):
 
@@ -481,6 +485,7 @@ no longer read it.
 | `SESSION_SECRET` | — | 96 hex characters; signs the login cookie. Changing it logs everyone out |
 | `ANZO_DATA_DIR` | `/opt/anzo/data` | Database |
 | `ANZO_AUDIO_DIR` | `/opt/anzo/audio` | Pre-recorded lesson audio (read-only for the service) |
+| `ANZO_SPELLING_AUDIO_SECRET` | — | 64 hex characters; names a spelling bank's clips. Keep it with the backups (a changed value publishes a new bank revision). A bank import refuses without it |
 | `ANZO_CONTENT_DIR` | `/opt/anzo/content` | Content packs and schema |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
 | `TZ` | `Europe/Amsterdam` | Streak days always follow Amsterdam time |
@@ -515,14 +520,43 @@ git pull
 npm run install:all
 npm run build
 npm run content:validate
-npm run audio:render       # only recordings for new or changed lessons; or the release's recordings archive
 npm run backup:db          # a fresh backup before the service applies any database change
-./scripts/install-ops.sh   # picks up changed units and timers
+./scripts/install-ops.sh   # picks up changed units, timers, sudoers file and the spelling store's folder
+./scripts/fetch-models.sh  # the voices content/voices.json names (new or changed); voices no longer named are removed
 sudo systemctl restart anzo
-npm run check:integrity    # the learners' progress still matches the lessons
+curl -s http://127.0.0.1:3000/api/live   # wait until this answers {"ok":true}
 ```
 
-After a Node.js upgrade, rebuild the native modules first: `npm rebuild better-sqlite3 bcrypt`.
+The new version's migrations are installed by the **service**, when it starts: no operator command migrates the live
+database (the spelling import refuses instead of trying), so the restart comes before anything that reads or writes it.
+Once it answers, import the spelling bank — only if there is one, and with its own dry run first:
+
+```bash
+npm run spelling:import -- "$HOME/anzo-banks/de-at.csv" --dry-run   # what would change, and which clips would be recorded
+npm run spelling:import -- "$HOME/anzo-banks/de-at.csv"
+```
+
+Course audio comes last: `npm run audio:render` records only new or changed lessons and leaves the rest alone. A render
+between the upgrade and the bank re-import is only safe because it preserves the legacy recordings an open old round or
+an un-re-imported bank still needs; run it after the import unless you mean to keep those
+([details](developer/audio.md)). To do that, the renderer takes a consistent copy of the live database as the service user
+`anzo` (the same read-only `sudo` rule as `npm run check:integrity`, installed by `./scripts/install-ops.sh`); if it can
+neither read the database nor take that copy, it stops with `Audio render stopped; nothing was changed. …` and changes
+nothing instead of pruning clips an open round still hears. `npm run audio:render` only changes files, so the reload follows it:
+
+```bash
+npm run audio:render
+sudo systemctl reload anzo                      # only after a render that changed course audio
+curl -s http://127.0.0.1:3000/api/health
+npm run check:integrity                        # the learners' progress still matches the lessons
+```
+
+Then play one real spelling round at both speeds (and, if you like, one lesson that got new recordings). A bank import is
+live at once: it needs no second restart.
+
+After a Node.js upgrade, rebuild the native modules before the restart: `npm rebuild better-sqlite3 bcrypt`. If
+`./scripts/install-ops.sh` added the developer account to a group (`anzo-ops`), a shell opened before that does not have the
+group yet: log in again before running the import or anything else that reads the spool.
 
 ### Putting a reverse proxy in front
 
@@ -758,11 +792,29 @@ files. The details: `docs/developer/audio.md`.
   `content/audio-overrides.json`) and lists what is left for a person to hear.
 - **After changing lesson content:** `npm run audio:render`, then `sudo systemctl reload anzo` (corrections made in the
   browser do this by themselves). Only missing recordings are made; recordings nothing uses any more are removed. The command
-  prints how many were recorded, reused and removed, and the total size. `npm run content:validate -- --audio` lists lessons
-  with missing recordings.
-- **A spelling word bank:** run `npm run spelling:import -- content/spelling/de-at.csv`. The procedure, `--dry-run`
-  behavior, and publication details—including the one-time import needed after an upgrade—are documented in
-  [Audio and spelling banks](developer/audio.md).
+  prints how many were recorded, reused and removed, and the total size. To know which old recordings an open spelling round
+  or a bank that was never re-imported still hears, it first takes a consistent copy of the live database as `anzo` (one
+  read-only `sudo` rule, also used by `npm run check:integrity`); when it cannot read the database and cannot take that copy
+  either, it stops with `Audio render stopped; nothing was changed. …` instead of removing clips. `npm run content:validate
+  -- --audio` lists lessons with missing recordings.
+- **A spelling word bank:** the repository ships none. Keep the CSV outside the checkout (for example
+  `$HOME/anzo-banks/de-at.csv`, backed up separately) and see [content/spelling/README.md](../content/spelling/README.md)
+  for its columns and quoting. From `/opt/anzo`, **as the developer account and without sudo**:
+
+  ```bash
+  npm run spelling:import -- "$HOME/anzo-banks/de-at.csv" --dry-run   # what would change, and which clips would be recorded
+  npm run spelling:import -- "$HOME/anzo-banks/de-at.csv"
+  ```
+
+  A bank import needs `ANZO_SPELLING_AUDIO_SECRET` in `.env` (see the variable table above): without it the command
+  prints a clear message and changes nothing. The command uses one fixed sudo rule internally: it hands the CSV to the
+  import worker that runs as `anzo`, because `data/` and `audio/spelling/` are that account's. If it reports that it cannot
+  start as `anzo`, run `./scripts/install-ops.sh` and retry as the developer account — **never** retry as root. A
+  successful import is live at once, without a second restart. The procedure, `--dry-run` behavior, and publication
+  details—including the one-time import needed after an upgrade—are documented in
+  [Audio and spelling banks](developer/audio.md); then play one round at both speeds. A round whose recording is missing
+  can be ended by the learner (*Diese Runde beenden*); restore or re-render the pinned bank revision's audio, and note
+  that a course-progress reset does not touch spelling.
 - **Voices:** one voice per language, the same for every word and sentence of that language (French for English speakers
   uses the French recordings), named in `content/voices.json` with its speaking speed and a sample sentence: English
   `en_GB-cori-medium`, French `fr_FR-siwis-medium`, Dutch `nl_BE-rdh-medium` (a Belgian voice), German
@@ -883,8 +935,9 @@ recording has to be made again — or downloaded.
 
 1. Install as in *Install from scratch* (`install-system.sh`, `npm run install:all`, `./scripts/fetch-models.sh`, `.env`).
 2. The recordings: unzip the recordings archive of the matching release (README, *Getting started*) — the published
-   recordings, byte for byte — or render them: `nice -n 10 ionice -c3 npm run audio:render -- --workers 2`, about 50,000
-   clips, **about 7 hours** with 2 workers on 4 CPU cores (nothing else heavy beside it on a 4 GB machine).
+   recordings, byte for byte — or render them: `nice -n 10 ionice -c3 npm run audio:render -- --no-live-db --workers 2`,
+   about 50,000 clips, **about 7 hours** with 2 workers on 4 CPU cores (nothing else heavy beside it on a 4 GB machine).
+   `--no-live-db` skips the snapshot of a live database that may not be there yet and keeps every clip already rendered.
 3. After rendering, check them: `npm run audio:check` (the first time about 7 hours), then `npm run audio:fix --
    --keep-orphans --workers 2` for whatever it flags, and `npm run audio:check` again.
 4. Listen to a sample before learners use it again (*Admin → Listen check*: the clips heard most are single words, then

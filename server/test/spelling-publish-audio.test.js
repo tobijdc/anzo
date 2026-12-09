@@ -12,6 +12,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { clipsForCards, clipsForPacks } from '../src/audio/clips.js';
 import { loadAudio } from '../src/audio/manifest.js';
+import { spellingClipFile } from '../src/audio/store.js';
 import { loadContent } from '../src/content/loader.js';
 import { openDb, openDbReadOnly, openMemoryDb, runMigrations } from '../src/db/index.js';
 import { seedUsers } from '../src/lib/users.js';
@@ -31,6 +32,10 @@ afterAll(() => fs.rmSync(tmpRoot, { recursive: true, force: true }));
 
 const HEADER = 'language,word,example_sentence,category\n';
 const LOCALES = ['de-AT'];
+// The clip-naming secret every import here is given (ANZO_SPELLING_AUDIO_SECRET in an installation), and a second one for
+// rotation; a store's clip names are derived from it, so no test hardcodes a sealed name.
+const NAMING_KEY = '5e'.repeat(32);
+const OTHER_NAMING_KEY = 'a7'.repeat(32);
 const VOICES = {
   de: {
     voice: 'de_DE-test-medium', speaker: null, lengthScale: 1.1, slowLengthScale: 1.6,
@@ -77,9 +82,9 @@ function setup(name) {
   return { db, audioDir, tools };
 }
 
-function importBank(csvText, { db, audioDir, tools = fakeTools(), ...options }) {
+function importBank(csvText, { db, audioDir, tools = fakeTools(), namingKey = NAMING_KEY, ...options }) {
   return runImport({
-    csvText, db, audioDir, voices: VOICES, supportedLocales: LOCALES,
+    csvText, db, audioDir, namingKey, voices: VOICES, supportedLocales: LOCALES,
     synthesizer: tools.synthesizer, encode: tools.encode, modelPath: tools.modelPath,
     log: () => {}, error: () => {}, ...options,
   });
@@ -152,7 +157,7 @@ const MIGRATIONS = path.resolve(here, '../src/db/migrations');
 /** A database of the pre-025 shape: spelling_runs has no pinned_cards column yet. */
 function pre025Db() {
   const dir = fs.mkdtempSync(path.join(tmpRoot, 'migrations-'));
-  for (const name of fs.readdirSync(MIGRATIONS).filter((f) => parseInt(f, 10) < 25).sort()) {
+  for (const name of fs.readdirSync(MIGRATIONS).filter((f) => parseInt(f, 10) < 25 || parseInt(f, 10) === 29).sort()) {
     fs.copyFileSync(path.join(MIGRATIONS, name), path.join(dir, name));
   }
   const db = new Database(':memory:');
@@ -385,7 +390,7 @@ describe('spelling publication and serving', () => {
       await bothRendering;
       return runRender(options);
     };
-    const shared = { db, audioDir, voices: VOICES, synthesizer: tools.synthesizer, encode: tools.encode,
+    const shared = { db, audioDir, namingKey: NAMING_KEY, voices: VOICES, synthesizer: tools.synthesizer, encode: tools.encode,
       modelPath: tools.modelPath, render, log: () => {}, error: () => {} };
     const [birne, strasse] = await Promise.all([
       runImport({ ...shared, csvText: withBirne }),
@@ -581,7 +586,8 @@ describe('spelling publication and serving', () => {
       expect(fs.existsSync(path.join(storeDir(audioDir, next.result.revision), 'manifest.json'))).toBe(true);
 
       const cards = validateBank(nextBank, LOCALES).map(cardForRow);
-      const cardClips = clipsForCards(cards, VOICES);
+      // the same sealed names the import computes: the public course names are not what a store holds
+      const cardClips = clipsForCards(cards, VOICES).map((clip) => ({ ...clip, file: spellingClipFile(NAMING_KEY, clip.file) }));
       const plan = planBank(cards, readLiveCards(writer));
       plan.revision = bankRevision(plan.cards, cardClips);
       plan.clips = cardClips;
@@ -708,9 +714,10 @@ describe('spelling publication and serving', () => {
       manifest.clips.de.normal['Das Haus ist alt.'], manifest.clips.de.slow['Das Haus ist alt.']];
     const cards = readLiveCards(db);
     const kidId = db.prepare("SELECT id FROM users WHERE username = 'kid1'").pluck().get();
-    const runId = db.prepare(`INSERT INTO spelling_runs (user_id, bank_revision, card_ids, started_at)
-                              VALUES (?, ?, ?, ?)`)
-      .run(kidId, `sha1:${'b'.repeat(40)}`, JSON.stringify(cards.map((c) => c.card_id)), new Date().toISOString()).lastInsertRowid;
+    const runId = db.prepare(`INSERT INTO spelling_runs (user_id, bank_revision, card_ids, started_at, prompt_secret)
+                              VALUES (?, ?, ?, ?, ?)`)
+      .run(kidId, `sha1:${'b'.repeat(40)}`, JSON.stringify(cards.map((c) => c.card_id)), new Date().toISOString(),
+        'c'.repeat(64)).lastInsertRowid;
 
     const courseClips = clipsForPacks([{
       target: 'de', units: [{ vocabulary: [{ id: 'v-1', target: 'Hallo' }], sentences: [], lessons: [], texts: [] }],
@@ -866,6 +873,7 @@ describe('spelling publication and serving', () => {
     const contentDir = path.join(tmpRoot, 'pins-content');
     fs.mkdirSync(contentDir, { recursive: true });
     const pinFile = 'de/aaaaaaaaaaaaaaaa.mp3';
+    const pinStoreFile = spellingClipFile(NAMING_KEY, pinFile);
     fs.writeFileSync(path.join(contentDir, 'audio-overrides.json'), JSON.stringify({
       pins: { de: { Haus: { normal: { file: pinFile, why: 'listeners preferred it' } } } },
     }));
@@ -873,14 +881,16 @@ describe('spelling publication and serving', () => {
     const missingDry = await importBank(BANK_A, { db, audioDir, contentDir, tools, dryRun: true });
     expect(missingDry.code).toBe(1);
     expect(missingDry.error.name).toBe('SpellingRenderError');
-    expect(missingDry.error.failures).toEqual([expect.objectContaining({ file: pinFile, error: 'pinned clip is missing' })]);
+    expect(missingDry.error.failures).toEqual([
+      expect.objectContaining({ file: pinStoreFile, sourceFile: pinFile, error: 'pinned clip is missing' }),
+    ]);
     expect(fs.existsSync(path.join(audioDir, 'spelling'))).toBe(false);
 
     const missingLive = await importBank(BANK_A, { db, audioDir, contentDir, tools });
     expect(missingLive.code).toBe(1);
     expect(missingLive.error.name).toBe('SpellingRenderError');
     expect(missingLive.error.failures).toEqual([
-      expect.objectContaining({ file: pinFile, error: 'pinned clip is missing (restore it from a backup, or remove its pin)' }),
+      expect.objectContaining({ file: pinStoreFile, sourceFile: pinFile, error: 'pinned clip is missing (restore it from a backup, or remove its pin)' }),
     ]);
     expect(fs.existsSync(path.join(audioDir, 'spelling'))).toBe(false);
 
@@ -899,14 +909,18 @@ describe('spelling publication and serving', () => {
     fs.writeFileSync(path.join(audioDir, 'manifest.json'), JSON.stringify({ files: { [pinFile]: { bytes: Buffer.byteLength('pinned take') } } }));
     const planned = await importBank(BANK_A, { db, audioDir, contentDir, tools, dryRun: true });
     expect(planned.code).toBe(0);
-    expect(planned.result.clipsToRender.some((clip) => clip.file === pinFile)).toBe(false);
+    expect(planned.result.clipsToRender.some((clip) => clip.file === pinStoreFile)).toBe(false);
     expect(fs.existsSync(path.join(audioDir, 'spelling'))).toBe(false);
 
     const published = await importBank(BANK_A, { db, audioDir, contentDir, tools });
     expect(published.code).toBe(0);
+    expect(published.result.revision).toBe(planned.result.revision); // the dry run plans the same sealed names
     const manifest = JSON.parse(storeManifestBytes(audioDir, published.result.revision));
-    expect(manifest.clips.de.normal.Haus).toBe(pinFile);
-    expect(fs.readFileSync(path.join(storeDir(audioDir, published.result.revision), pinFile), 'utf8')).toBe('pinned take');
+    expect(manifest.clips.de.normal.Haus).toBe(pinStoreFile);
+    expect(manifest.files[pinStoreFile]).toMatchObject({ sourceFile: pinFile });
+    expect(fs.readFileSync(path.join(storeDir(audioDir, published.result.revision), pinStoreFile), 'utf8')).toBe('pinned take');
+    // the pin's course name is not a store file name: hashing the word with the public rule would not find it
+    expect(pinStoreFile).not.toBe(pinFile);
   });
 
   // The promise under test here: what an import reports as published is playable, for every required lookup
@@ -1157,6 +1171,7 @@ describe('spelling publication and serving', () => {
     const contentDir = path.join(tmpRoot, 'pins-previous-store-content');
     fs.mkdirSync(contentDir, { recursive: true });
     const pinFile = 'de/bbbbbbbbbbbbbbbb.mp3';
+    const pinStoreFile = spellingClipFile(NAMING_KEY, pinFile);
     fs.writeFileSync(path.join(contentDir, 'audio-overrides.json'), JSON.stringify({
       pins: { de: { Haus: { normal: { file: pinFile, why: 'listeners preferred it' } } } },
     }));
@@ -1170,7 +1185,9 @@ describe('spelling publication and serving', () => {
     const first = await importBank(BANK_A, { db, audioDir, contentDir, tools });
     expect(first.code).toBe(0);
     const previous = first.result.revision;
-    expect(fs.readFileSync(path.join(storeDir(audioDir, previous), pinFile), 'utf8')).toBe('pinned take');
+    expect(fs.readFileSync(path.join(storeDir(audioDir, previous), pinStoreFile), 'utf8')).toBe('pinned take');
+    // the store records where the take came from, so a later import (even under another secret) finds the pin here
+    expect(JSON.parse(storeManifestBytes(audioDir, previous)).files[pinStoreFile]).toMatchObject({ sourceFile: pinFile });
 
     // A course prune drops the root copy and its manifest entry; the committed revision's immutable store still holds the
     // exact bytes, so the next import must find the pin there and nowhere else.
@@ -1182,18 +1199,129 @@ describe('spelling publication and serving', () => {
       ['de-AT', 'Berg', 'Der Berg ist hoch.', 'Nomen'],
     );
 
-    const planned = await importBank(extended, { db, audioDir, contentDir, tools, dryRun: true });
+    // The next import runs with another secret, so the pin must be found through the old store's recorded sourceFile,
+    // not through the sealed name the old store happens to use.
+    const planned = await importBank(extended, { db, audioDir, contentDir, tools, dryRun: true, namingKey: OTHER_NAMING_KEY });
     expect(planned.code).toBe(0);
     expect(planned.result.revision).not.toBe(previous);
-    expect(planned.result.clipsToRender.some((clip) => clip.file === pinFile)).toBe(false);
+    expect(planned.result.clipsToRender.some((clip) => clip.sourceFile === pinFile)).toBe(false);
     expect(fs.existsSync(path.join(storeDir(audioDir, planned.result.revision), 'manifest.json'))).toBe(false);
 
-    const published = await importBank(extended, { db, audioDir, contentDir, tools });
+    const published = await importBank(extended, { db, audioDir, contentDir, tools, namingKey: OTHER_NAMING_KEY });
     expect(published.code).toBe(0);
     expect(published.result.revision).toBe(planned.result.revision);
     // The pinned take is copied byte for byte, never rendered afresh (the fake renderer would write "wav:…").
-    expect(fs.readFileSync(path.join(storeDir(audioDir, published.result.revision), pinFile), 'utf8')).toBe('pinned take');
-    expect(JSON.parse(storeManifestBytes(audioDir, published.result.revision)).clips.de.normal.Haus).toBe(pinFile);
+    const sealedPin = spellingClipFile(OTHER_NAMING_KEY, pinFile);
+    expect(sealedPin).not.toBe(pinStoreFile);
+    expect(fs.readFileSync(path.join(storeDir(audioDir, published.result.revision), sealedPin), 'utf8')).toBe('pinned take');
+    const publishedManifest = JSON.parse(storeManifestBytes(audioDir, published.result.revision));
+    expect(publishedManifest.clips.de.normal.Haus).toBe(sealedPin);
+    expect(publishedManifest.files[sealedPin]).toMatchObject({ sourceFile: pinFile });
+    // the older store still holds its own copy of the take under its own secret
+    expect(fs.readFileSync(path.join(storeDir(audioDir, previous), pinStoreFile), 'utf8')).toBe('pinned take');
+  });
+
+  it('never names a store clip with the public course name of its text', async () => {
+    const { db, audioDir } = setup('sealed-names');
+    const imported = await importBank(BANK_A, { db, audioDir });
+    expect(imported.code).toBe(0);
+    const revision = imported.result.revision;
+    const manifest = JSON.parse(storeManifestBytes(audioDir, revision));
+    // what a learner could compute from the public voice, speaker, speed and a guessed word
+    const publicNames = new Set(clipsForCards(validateBank(BANK_A, LOCALES).map(cardForRow), VOICES).map((c) => c.file));
+    expect(publicNames.size).toBeGreaterThan(0);
+    for (const [file, entry] of Object.entries(manifest.files)) {
+      expect(publicNames.has(file)).toBe(false);
+      expect(entry.sourceFile).toBeDefined();
+      expect(file).toBe(spellingClipFile(NAMING_KEY, entry.sourceFile));
+    }
+    for (const file of [manifest.clips.de.normal.Haus, manifest.clips.de.slow.Haus, manifest.clips.de.normal['Das Haus ist alt.']]) {
+      expect(publicNames.has(file)).toBe(false);
+      expect(fs.existsSync(path.join(storeDir(audioDir, revision), file))).toBe(true);
+    }
+  });
+
+  it('gives identical cards another revision and other clip names under another secret', async () => {
+    const { db, audioDir, tools } = setup('naming-key-rotation');
+    const first = await importBank(BANK_A, { db, audioDir, tools });
+    expect(first.code).toBe(0);
+    const oldRevision = first.result.revision;
+    const oldManifestBytes = storeManifestBytes(audioDir, oldRevision);
+    const oldManifest = JSON.parse(oldManifestBytes);
+    const oldFiles = storeFiles(audioDir, oldRevision);
+
+    const rotated = await importBank(BANK_A, { db, audioDir, tools, namingKey: OTHER_NAMING_KEY });
+    expect(rotated.code).toBe(0);
+    expect(rotated.result.revision).not.toBe(oldRevision);
+    expect(rotated.result.rendered).toBeGreaterThan(0);
+    expect(readBankRevision(db)).toBe(rotated.result.revision);
+    const newManifest = JSON.parse(storeManifestBytes(audioDir, rotated.result.revision));
+    for (const [speed, text] of [['normal', 'Haus'], ['slow', 'Haus'], ['normal', 'Das Haus ist alt.']]) {
+      expect(newManifest.clips.de[speed][text]).not.toBe(oldManifest.clips.de[speed][text]);
+      // the same course (source) name, sealed with the new key
+      expect(newManifest.files[newManifest.clips.de[speed][text]].sourceFile)
+        .toBe(oldManifest.files[oldManifest.clips.de[speed][text]].sourceFile);
+    }
+    // the old store is immutable: a round pinned to it keeps every byte it was opened with
+    expect(storeManifestBytes(audioDir, oldRevision)).toEqual(oldManifestBytes);
+    expect(storeFiles(audioDir, oldRevision)).toEqual(oldFiles);
+  });
+
+  it('re-imports an identical CSV under the same secret to the same revision and the same store bytes', async () => {
+    const { db, audioDir, tools } = setup('same-key-again');
+    const first = await importBank(BANK_A, { db, audioDir, tools });
+    const revision = first.result.revision;
+    const manifestBytes = storeManifestBytes(audioDir, revision);
+    const files = storeFiles(audioDir, revision);
+    const calls = tools.calls.length;
+
+    const again = await importBank(BANK_A, { db, audioDir, tools });
+    expect(again.code).toBe(0);
+    expect(again.result.revision).toBe(revision);
+    expect(again.result.rendered).toBe(0);
+    expect(tools.calls).toHaveLength(calls);
+    expect(storeManifestBytes(audioDir, revision)).toEqual(manifestBytes);
+    expect(storeFiles(audioDir, revision)).toEqual(files);
+    expect(fs.readdirSync(path.join(audioDir, 'spelling'))).toEqual([revision]);
+  });
+
+  it('serves a pinned round the same sealed URL and bytes after a re-import and a restart', async () => {
+    const { db, audioDir } = setup('sealed-pinned-bytes');
+    const first = await importBank(BANK_A, { db, audioDir });
+    const revision = first.result.revision;
+    const kid1 = await login(makeApp(db, audioDir));
+    const started = await kid1.post('/api/spelling/runs');
+    expect(started.status).toBe(201);
+    const runId = started.body.state.run.id;
+    const prompt = started.body.state.current;
+    const urls = [prompt.word.audio, prompt.word.audioSlow, prompt.sentence.audio, prompt.sentence.audioSlow];
+    const localPath = (url) => path.join(audioDir, url.replace(/^\/audio\//, ''));
+    for (const url of urls) {
+      expect(url).toMatch(new RegExp(`^/audio/spelling/${revision}/de/[0-9a-f]{16}\\.mp3$`));
+      expect(fs.readFileSync(localPath(url), 'utf8')).toMatch(/^wav:/);
+    }
+    const before = new Map(urls.map((url) => [url, fs.readFileSync(localPath(url))]));
+
+    // An identical import changes nothing; a rotated secret publishes another revision and store.
+    expect((await importBank(BANK_A, { db, audioDir })).result.revision).toBe(revision);
+    const rotated = await importBank(BANK_A, { db, audioDir, namingKey: OTHER_NAMING_KEY });
+    expect(rotated.code).toBe(0);
+    expect(rotated.result.revision).not.toBe(revision);
+
+    // A restart builds its lookups from disk: the round still names its own revision and serves the same bytes.
+    const kid2 = await login(makeApp(db, audioDir));
+    const state = (await kid2.get(`/api/spelling/runs/${runId}`)).body;
+    expect(state.current.word).toEqual(prompt.word);
+    expect(state.current.sentence).toEqual(prompt.sentence);
+    for (const url of urls) {
+      expect((await kid2.get(url)).status).toBe(200);
+      expect(fs.readFileSync(localPath(url))).toEqual(before.get(url));
+    }
+    const served = await finishPinnedRound(kid2, db, runId);
+    for (const pair of served) {
+      expect((await kid2.get(pair.audio)).status).toBe(200);
+      expect((await kid2.get(pair.audioSlow)).status).toBe(200);
+    }
   });
 
 });

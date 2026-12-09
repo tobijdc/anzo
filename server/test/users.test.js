@@ -228,7 +228,8 @@ describe('user management API', () => {
     const cardId = spellingCardId({ locale: 'fr', word: 'chat' });
     db.prepare("INSERT INTO spelling_cards (card_id, locale, word, category, created_at) VALUES (?, 'fr', 'chat', 'animal', 'x')").run(cardId);
     db.prepare("INSERT INTO spelling_progress (user_id, card_id, strength, due_day, created_at, updated_at) VALUES (?, ?, 0, '2030-01-01', 'x', 'x')").run(id, cardId);
-    const runId = db.prepare("INSERT INTO spelling_runs (user_id, bank_revision, started_at) VALUES (?, 'bank-test', 'x')").run(id).lastInsertRowid;
+    const runId = db.prepare("INSERT INTO spelling_runs (user_id, bank_revision, started_at, prompt_secret) VALUES (?, 'bank-test', 'x', ?)")
+      .run(id, 'e'.repeat(64)).lastInsertRowid;
     db.prepare("INSERT INTO spelling_attempts (run_id, user_id, card_id, first_attempt, submitted_text, correct, submitted_at) VALUES (?, ?, ?, 1, 'chat', 1, 'x')").run(runId, id, cardId);
 
     // Every table with a user_id column, found from the schema (so a future table can't be forgotten).

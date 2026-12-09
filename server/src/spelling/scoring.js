@@ -40,8 +40,10 @@ export function completionResult(db, run) {
                              WHERE run_id = ? AND user_id = ? AND awarded_day IS NOT NULL
                              ORDER BY id`).all(run.id, run.userId)
     .map((row) => ({ ...row, points: XP_SPELLING_DUE }));
+  // The prompt secret is private to the server: it keys prompt ids, so it never travels with a result.
+  const { promptSecret, ...publicRun } = run;
   return {
-    ...run,
+    ...publicRun,
     awards,
     points: awards.reduce((total, award) => total + award.points, 0),
     practiceDay: run.outcome === 'completed' && run.finishedAt ? amsterdamDate(new Date(run.finishedAt)) : null,

@@ -13,6 +13,7 @@
     "en": "Englisch",
     "fr": "Französisch",
     "nl": "Niederländisch",
+    "de": "Deutsch",
     "fr-en": "Französisch"
   },
   "uiLanguages": {
@@ -39,6 +40,7 @@
     "xp": "XP",
     "xpLabel": "{n} XP",
     "streakLabel": "{n} Tage in Folge",
+    "streakLabelOne": "1 Tag in Folge",
     "empty": "Es gibt noch keine Lektionen.",
     "lessonDone": "{title}: fertig",
     "lessonCurrent": "{title}: Start",
@@ -50,6 +52,7 @@
     "currentLesson": "Aktuelle Lektion",
     "practice": "Üben",
     "practiceLabel": "Üben: {n} Wörter zum Wiederholen",
+    "practiceLabelOne": "Üben: 1 Wort zum Wiederholen",
     "practiceCaughtUp": "Üben: alles wiederholt",
     "profile": "Mein Profil",
     "todayXp": "{xp} / {goal} XP heute",
@@ -369,7 +372,7 @@
     "preview": {
       "title": "Vorschau: {level}",
       "open": "Ansehen",
-      "intro": "Spiele eine Lektion, wie eine Lernende sie sieht. Es wird nichts gespeichert: kein Fortschritt, keine XP und keine Antworten.",
+      "intro": "Probiere eine Lektion so aus, wie Lernende sie sehen. Es wird nichts gespeichert: kein Fortschritt, keine XP und keine Antworten.",
       "lessons": "{n} Übungen",
       "extra": "freiwillig",
       "back": "Zurück zu den Lektionen",
@@ -470,9 +473,10 @@
     "resume": "Runde fortsetzen",
     "hearPrompt": "Tippe das Wort, das du hörst.",
     "sentence": "So klingt es in einem Satz",
+    "sentencePlay": "Beispielsatz anhören",
     "progress": "Wort {n} von {total}",
     "progressLabel": "Rechtschreibung, Wort {n} von {total}",
-    "quit": "Rechtschreibung beenden",
+    "quit": "Runde verlassen",
     "youWrote": "Du hast geschrieben:",
     "correctSpelling": "Richtig geschrieben:",
     "marked": "Die Buchstaben, die sich unterscheiden, sind markiert.",
@@ -487,13 +491,18 @@
       "run_finished": "Diese Runde ist schon fertig.",
       "run_not_found": "Wir finden diese Runde nicht. Vielleicht gehört sie zu einem anderen Konto.",
       "audio_missing": "Der Ton für dieses Wort fehlt. Versuch es später noch einmal.",
-      "card_missing": "Dieses Wort steht nicht mehr in der Wörterliste."
+      "card_missing": "Dieses Wort steht nicht mehr in der Wörterliste.",
+      "card_not_found": "Dieses Wort ist gerade nicht verfügbar."
     },
     "doneTitle": "Runde geschafft!",
-    "doneScore": "{correct} von {answered} Wörtern richtig geschrieben.",
+    "doneScore": "Richtig geschrieben: {correct} von {answered}.",
     "doneScoreOne": "Du hast das Wort richtig geschrieben.",
     "doneFamily": "Zum Familienbrett",
-    "doneAgain": "Noch eine Runde"
+    "doneAgain": "Noch eine Runde",
+    "endRound": "Diese Runde beenden",
+    "endFailed": "Die Runde konnte gerade nicht beendet werden. Versuch es noch einmal.",
+    "endedTitle": "Du hast die Runde beendet",
+    "endedNote": "Diese Runde bringt keine Punkte."
   },
   "practice": {
     "title": "Üben",
@@ -835,7 +844,7 @@
       "copied": "Kopiert: eine fertige Frage auf Deutsch mit der Übung und den Meldungen, um jemanden um eine zweite Meinung zu bitten.",
       "actionFailed": "Das hat nicht geklappt. Versuch es noch einmal.",
       "markFixed": "Anders gelöst",
-      "fixedConfirm": "Schon außerhalb der Korrekturen gelöst (z. B. neue Audio)? Jede Lernende bekommt „Deine Meldung hat einen Fehler behoben“ und beim ersten Mal das Abzeichen Fehlersucher.",
+      "fixedConfirm": "Schon außerhalb der Korrekturen gelöst (z. B. neue Audio)? Alle Lernenden, die den Fehler gemeldet haben, bekommen die Nachricht „Deine Meldung hat einen Fehler behoben“ und beim ersten Mal das Abzeichen „Fehlersucher“.",
       "closedFixed": "Als gelöst geschlossen: {n} Nachricht(en) gesendet."
     },
     "ask": {
@@ -1092,8 +1101,8 @@
       "course": "Lektionen",
       "spelling": "Rechtschreibung"
     },
-    "spellingHint": "Rechtschreibpunkte zählen extra: Sie zählen nicht für Lektionen, das Familienziel, Serien oder Kronen. Eine abgeschlossene Rechtschreibrunde markiert den Tag als geübt.",
-    "spellingPoints": "{n} Rechtschreibpunkte",
+    "spellingHint": "Deine Rechtschreibpunkte zählen getrennt von den Kurs-XP und nicht für das Familienziel, Serien oder Kronen. Wenn du eine Rechtschreibrunde abschließt, zählt dieser Tag hier als Übungstag.",
+    "spellingPoints": "Punkte: {n}",
     "spellingEmpty": "Diese Woche hat noch niemand Rechtschreibung geübt.",
     "cardLabel": "Familienbrett: diese Woche zusammen {xp} von {goal} XP. Öffne das Brett",
     "week": "{from} – {to}",
@@ -1203,7 +1212,7 @@
   },
   "rules": {
     "title": "Was als richtig zählt",
-    "intro": "Wie die App Antworten beurteilt: eine Regel pro Abmachung, mit einem Beispiel. Öffne eine Überschrift oder suche. Diese Regeln gelten für jede Lernende gleich.",
+    "intro": "Wie die App Antworten beurteilt: eine Regel pro Abmachung, mit einem Beispiel. Öffne eine Überschrift oder suche. Die Regeln gelten für alle Lernenden.",
     "languages": "Sprache des Kurses",
     "all": "Alle",
     "search": "In den Regeln suchen",
@@ -1212,6 +1221,7 @@
     "you": {
       "typed": "Du tippst „{typed}“ für „{expected}“",
       "dictation": "Du hörst „{expected}“ und tippst „{typed}“",
+      "spelling": "Du hörst das Wort „{expected}“ und tippst „{typed}“",
       "build": "Du legst die Kacheln „{typed}“ für „{expected}“",
       "pairs": "{n} falsche Tipps beim Paarefinden"
     },

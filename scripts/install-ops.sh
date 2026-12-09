@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Sets up Anzo's privilege model and background jobs. Safe to re-run (it converges; it never deletes data).
 #   group anzo-ops (anzo + the developer account) · /var/spool/anzo (root:anzo-ops 2770) · /var/log/anzo (root:anzo-ops 2755)
+#   the spelling store's parent below audio/ (anzo:anzo 0755)
 #   /etc/sudoers.d/anzo-jobs · systemd units and timers from deploy/ (rendered by scripts/ops/render-deploy.sh) · logrotate
 # Run as the developer account (with sudo), from anywhere. ANZO_DEV_USER (the environment, else .env, else anzo-dev) is that
 # account: it owns the code and runs the content job and the disk check.
@@ -15,6 +16,12 @@ trap 'rm -rf "${RENDERED}"' EXIT
 "${REPO_DIR}/scripts/ops/render-deploy.sh" "${RENDERED}" >/dev/null
 SPOOL=/var/spool/anzo
 LOGS=/var/log/anzo
+AUDIO_DIR="${ANZO_AUDIO_DIR:-}"
+if [[ -z "${AUDIO_DIR}" && -r "${REPO_DIR}/.env" ]]; then
+  AUDIO_DIR="$(node --input-type=commonjs -e 'process.loadEnvFile(process.argv[1]); process.stdout.write(process.env.ANZO_AUDIO_DIR || "")' "${REPO_DIR}/.env")"
+fi
+AUDIO_DIR="${AUDIO_DIR:-/opt/anzo/audio}"
+SPELLING_DIR="${AUDIO_DIR}/spelling"
 
 echo "==> group anzo-ops (members: anzo, ${DEV_USER})"
 getent group anzo-ops >/dev/null || sudo groupadd --system anzo-ops
@@ -25,6 +32,21 @@ done
 echo "==> spool ${SPOOL} (root:anzo-ops 2770; files keep the group)"
 sudo install -d -o root -g anzo-ops -m 2770 "${SPOOL}"
 for d in requests results processed status; do sudo install -d -o root -g anzo-ops -m 2770 "${SPOOL}/${d}"; done
+
+echo "==> spelling store ${SPELLING_DIR} (anzo:anzo 0755: the import worker writes it, the service reads it)"
+# The installed import runs as `anzo` (deploy/anzo-jobs.sudoers) and renders into this tree, so neither the developer
+# account nor the service may block it. Refuse to act through a symlink: install -d would follow it as root.
+if [[ -L "${AUDIO_DIR}" || -L "${SPELLING_DIR}" ]]; then
+  echo "    ${SPELLING_DIR} or its parent is a symlink; not touching it (point ANZO_AUDIO_DIR at the real directory)"
+elif [[ ! -d "${AUDIO_DIR}" ]]; then
+  echo "    ${AUDIO_DIR} does not exist yet (no render or recording download); skipping until it does"
+else
+  sudo install -d -o anzo -g anzo -m 0755 "${SPELLING_DIR}"
+  # Converge an existing tree (an interrupted earlier run, a copy restored as the wrong owner), never a symlink inside it.
+  sudo find -P "${SPELLING_DIR}" -type d -exec chmod 0755 {} +
+  sudo find -P "${SPELLING_DIR}" -type f -exec chmod 0644 {} +
+  sudo chown -R anzo:anzo "${SPELLING_DIR}"
+fi
 
 echo "==> logs ${LOGS} (root:anzo-ops 2755: only root creates or replaces files there; each log is pre-created)"
 # Root writes here (systemd appends app.log; the watchdog, cleanup and the full archive log as root), so nobody else may

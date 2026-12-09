@@ -7,7 +7,7 @@ export default function StreakFlame({ streak, activeToday }) {
       className="stat-pill stat-pill--streak"
       data-testid="streak"
       data-active={String(Boolean(activeToday))}
-      aria-label={t('home.streakLabel', { n: streak })}
+      aria-label={streak === 1 ? t('home.streakLabelOne') : t('home.streakLabel', { n: streak })}
     >
       <IconFlame />
       <span>{streak}</span>

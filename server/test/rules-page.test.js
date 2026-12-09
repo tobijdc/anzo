@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { grade } from '../src/content/grading.js';
 import { loadContent, knownWordsOf } from '../src/content/loader.js';
+import { gradeSpelling } from '../src/spelling/grading.js';
 import { OUT, parseRules, rulesJson } from '../../scripts/docs-rules.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -25,6 +26,7 @@ function gradeExample({ track, kind, expected, typed }) {
       return grade({ type: 'build_sentence', id: 'x', answer: expected, tokens, distractors: [] }, typed.split(/\s+/), opts);
     }
     case 'pairs': return grade({ type: 'match_pairs', id: 'x', pairs: [] }, { mistakes: Number(typed) }, opts);
+    case 'spelling': return gradeSpelling(typed, expected);
     default: throw new Error(kind);
   }
 }
@@ -34,9 +36,9 @@ describe('the rules page and docs/grading-rules.md', () => {
   it('client/src/data/grading-rules.json is compiled from section 8 (npm run docs:rules)', () => {
     expect(fs.readFileSync(OUT, 'utf8')).toBe(rulesJson());
   });
-  it('8–10 sections, each rule in English, Dutch and German, with an example', () => {
+  it('8–11 sections, each rule in English, Dutch and German, with an example', () => {
     expect(data.sections.length).toBeGreaterThanOrEqual(8);
-    expect(data.sections.length).toBeLessThanOrEqual(10);
+    expect(data.sections.length).toBeLessThanOrEqual(11);
     for (const s of data.sections) expect(s.title.en && s.title.nl && s.title.de, s.id).toBeTruthy();
     expect(data.sections.find((s) => s.id === 'capitals').title.de).toBe('Groß- und Kleinschreibung, Satzzeichen');
     expect(data.sections.find((s) => s.id === 'capitals').rules.find((r) => r.id === 'case').text.de).toBe('Großbuchstaben zählen nie.');

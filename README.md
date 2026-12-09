@@ -41,7 +41,7 @@ and every word a learner sees can be tapped to hear it, at normal or slow speed.
   in a missing word, listening and choosing, dictation; from B1 on, text lessons — reading, dialogues, listening, putting
   paragraphs in order, texts with gaps — and at B2 gapped texts, summaries, word formation, open cloze and key word
   transformations. Learners can also start a course-independent spelling round from Home: hear a word, type it, see the
-  correction, and resume an unfinished round after a reload.
+  correction, and resume an unfinished round after a reload or end it early.
 - Fair, explained grading: small slips, missing accents, written-out contractions and digits for numbers are accepted, and
   a dictation that is not quite right comes back with every word marked. The rules are listed in the app (*What counts as correct*).
 - Practice of the words a learner finds hardest, XP, a daily streak and goal, badges, a mascot per course, and a family board
@@ -114,10 +114,11 @@ if needed (`sudo adduser anzo-dev && sudo usermod -aG sudo anzo-dev`), log in as
 
      These are exactly the recordings the original installation serves, checked by ear. They match the lessons of
      version 1.0.0.
-   - **B: make them yourself:** `nice -n 10 npm run audio:render -- --workers 2`. That takes about 7 hours on a machine
-     with 4 CPU cores. Your recordings will differ slightly from the published ones, because each machine renders the speech a
-     little differently. Most will sound the same, but a few may come out worse, so plan a listening round in *Admin →
-     Listen check*.
+   - **B: make them yourself:** `nice -n 10 npm run audio:render -- --no-live-db --workers 2`. That takes about 7 hours on a
+     machine with 4 CPU cores. `--no-live-db` is for this first render (the database does not exist yet) and keeps every clip
+     already on disk; later renders read the live database and stop instead of pruning when they cannot. Your recordings will
+     differ slightly from the published ones, because each machine renders the speech a little differently. Most will sound the
+     same, but a few may come out worse, so plan a listening round in *Admin → Listen check*.
 
 6. **Build and start:**
 

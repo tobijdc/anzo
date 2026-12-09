@@ -225,7 +225,7 @@ test.describe.serial('spelling', () => {
     await page.getByTestId('spelling-continue').click();
     await expect(page.getByTestId('spelling-done')).toBeVisible();
     await expect(page.getByTestId('spelling-done-score')).toHaveText(t('spelling.doneScore', 'nl', { correct: 2, answered: 3 }));
-    await expect(page.getByTestId('spelling-family-link')).toHaveAttribute('href', '/family');
+    await expect(page.getByTestId('spelling-family-link')).toHaveAttribute('href', '/family?view=spelling');
   });
 
   test('a missed word comes back as a retry prompt before the round ends', async ({ page }) => {

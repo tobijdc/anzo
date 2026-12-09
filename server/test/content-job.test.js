@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
-  affectedPacks, applyEditToText, applyHideToText, audioSnapshot, checkAndUpdateLock, levelOfFile, processRequest, recoverInterrupted,
+  affectedPacks, applyEditToText, applyHideToText, audioSnapshot, checkAndUpdateLock, cleanupReleasedClips, levelOfFile, processRequest, recoverInterrupted,
   releasedClipFiles, restoreAudio, validateRequest,
   traceProblems,
 } from '../../scripts/jobs/content-job-lib.js';
@@ -93,6 +93,29 @@ describe('content job: helpers', () => {
     expect(restoreAudio(dir, snap)).toEqual({ removed: 1 });
     expect(fs.readdirSync(path.join(dir, 'en'))).toEqual(['aaaaaaaaaaaaaaaa.mp3']);
     expect(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8')).toBe('{"v":1}');
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('a snapshot that cannot be read stops the success cleanup before the first clip is deleted', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'anzo-audio-'));
+    fs.mkdirSync(path.join(dir, 'en'));
+    const old = 'en/aaaaaaaaaaaaaaaa.mp3';
+    const now = 'en/bbbbbbbbbbbbbbbb.mp3';
+    fs.writeFileSync(path.join(dir, old), 'old');
+    fs.writeFileSync(path.join(dir, now), 'new');
+    const before = JSON.stringify({ clips: { en: { normal: { old } } } });
+    fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ clips: { en: { normal: { now } } } }));
+    const env = (legacyAudioFiles) => ({ audioDir: dir, legacyAudioFiles });
+
+    // The snapshot is read before anything is deleted: a failure leaves every clip for the next run that can read it.
+    expect(() => cleanupReleasedClips(env(() => { throw new Error('cannot read /opt/anzo/data/anzo.sqlite: sudo refused'); }), { manifestBefore: before }))
+      .toThrow(/sudo refused/);
+    expect(fs.existsSync(path.join(dir, old))).toBe(true);
+    // A legacy round or bank that still hears the old clip keeps it; with nothing to preserve it is released.
+    expect(cleanupReleasedClips(env(new Set([old])), { manifestBefore: before })).toEqual([]);
+    expect(fs.existsSync(path.join(dir, old))).toBe(true);
+    expect(cleanupReleasedClips(env(new Set()), { manifestBefore: before })).toEqual([old]);
+    expect(fs.existsSync(path.join(dir, old))).toBe(false);
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
@@ -192,5 +215,31 @@ describe.skipIf(Boolean(clipsSkip))(`content job: processRequest on a scratch re
     const result = await processRequest(nativeFix('en-a2-u01-s02', 'x', 'y'), env());
     expect(result).toMatchObject({ status: 'rejected', reason: expect.stringMatching(/corrections are paused/) });
     git('checkout', '--', 'content/');
+  });
+
+  it('a snapshot that cannot be read keeps the applied correction and deletes no clip', async () => {
+    // A clip only the old manifest names (the render below drops the entry, as a correction that stops using it would):
+    // the success cleanup would delete it, so it is the witness that the cleanup was skipped, not merely empty.
+    const orphan = 'en/00000000deadbeef.mp3';
+    const manifestFile = path.join(S.scratch.audioDir, 'manifest.json');
+    const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+    manifest.clips.en = { ...(manifest.clips.en ?? {}) };
+    manifest.clips.en.normal = { ...(manifest.clips.en.normal ?? {}), 'a sentence the lesson dropped': orphan };
+    fs.writeFileSync(manifestFile, JSON.stringify(manifest));
+    fs.writeFileSync(path.join(S.scratch.audioDir, orphan), 'x');
+    const head = git('rev-parse', 'HEAD');
+    const reason = 'cannot read the live database /opt/anzo/data/anzo.sqlite: sudo: a password is required';
+    const result = await processRequest(nativeFix('en-a2-u01-s01', 'Ik ben in januari jarig.', 'Ik ben in januari geboren.'),
+      env({ legacyAudioFiles: () => { throw new Error(reason); } }));
+    expect(result).toMatchObject({ status: 'applied', rendered: 0, deletedClips: 0, orphansSkipped: reason });
+    expect(result.failedStep).toBeUndefined();
+    expect(result.steps).toContain('orphans');
+    expect(result.reason).toMatch(/^Applied\./);
+    expect(result.reason).toMatch(/Recordings this correction no longer uses were kept/);
+    expect(result.detail).toContain(`orphans: none deleted — ${reason}`);
+    expect(fs.existsSync(path.join(S.scratch.audioDir, orphan))).toBe(true); // not deleted without the snapshot
+    expect(git('rev-parse', 'HEAD')).not.toBe(head); // the correction is committed and live, not rolled back
+    expect(unitText()).toContain('Ik ben in januari geboren.');
+    expect(git('status', '--porcelain', '--', 'content/')).toBe('');
   });
 });

@@ -48,7 +48,7 @@ function PracticeButton({ summary, onOpen }) {
       data-testid="practice-button"
       data-due={due}
       data-unlocked={String(Boolean(summary?.unlocked))}
-      aria-label={due ? t('home.practiceLabel', { n: due }) : t('home.practiceCaughtUp')}
+      aria-label={due === 1 ? t('home.practiceLabelOne') : due ? t('home.practiceLabel', { n: due }) : t('home.practiceCaughtUp')}
       onClick={onOpen}
     >
       <IconPractice />

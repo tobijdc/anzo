@@ -8,7 +8,7 @@ import {
 } from '../src/audio/clips.js';
 import { validateContent } from '../src/content/validate.js';
 import { parseSpellingBank } from '../src/spelling/bank.js';
-import { collectClips, readVoices, SPELLING_LOCALES } from '../../scripts/render-audio/collect.js';
+import { collectClips, readSpellingCards, readVoices, SPELLING_LOCALES } from '../../scripts/render-audio/collect.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const CONTENT = path.join(ROOT, 'content');
@@ -53,18 +53,22 @@ describe('clipsForCards and the spelling bank in the render pipeline', () => {
     expect(JSON.stringify(collectClips({ contentDir }))).toBe(JSON.stringify(withoutBank));
   });
 
-  it('collects the bank as word normal/slow and example-sentence normal/slow under the two-letter track', () => {
+  it('no longer renders a spelling bank into the course audio root, while readSpellingCards still reads it', () => {
     const contentDir = contentFixture(read('audio-bank.csv'));
     const voices = { ...readVoices(contentDir), de: DE };
     const clips = collectClips({ contentDir, voices });
+    // the bank adds no course clip at all: its audio belongs to the bank's own immutable store, under sealed names
+    expect(clips).toEqual(collectClips({ contentDir: contentFixture(), voices }));
+    // the importer still reads the bank here; clipsForCards still names every card clip (word and example, normal and slow)
+    expect(readSpellingCards(contentDir)).toEqual(rows);
     const expected = clipsForCards(rows, voices, readAudioOverrides(contentDir), readPronunciations(contentDir));
-    expect(clips.filter((c) => c.track === 'de')).toEqual(expected);
-    expect(clips.length).toBe(collectClips({ contentDir: contentFixture(), voices }).length + expected.length);
     for (const row of rows) {
       expect(expected.filter((c) => c.text === row.word).map((c) => c.speed).sort()).toEqual(['normal', 'slow']);
       expect(expected.filter((c) => c.text === row.example_sentence).map((c) => c.speed).sort()).toEqual(['normal', 'slow']);
     }
     expect(expected.every((c) => /^de\/[0-9a-f]{16}\.mp3$/.test(c.file))).toBe(true);
+    // the course root would have served exactly these public names; none of them is in the collected list
+    for (const clip of expected) expect(clips.some((c) => c.file === clip.file)).toBe(false);
   });
 
   it('names each card clip by the same content-addressed rule as a pack clip', () => {

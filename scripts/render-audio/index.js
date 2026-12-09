@@ -1,37 +1,54 @@
 #!/usr/bin/env node
-// npm run audio:render [-- --force] [-- --keep-orphans] [-- --workers N (1–4 synth.py processes, 4 ONNX threads in all)]
+// npm run audio:render [-- --force] [-- --keep-orphans] [-- --no-live-db] [-- --workers N (1–4 synth.py processes, 4 ONNX
+// threads in all)]
 // Renders every clip the available packs need into audio/ (ANZO_AUDIO_DIR), reusing existing
 // files, deleting orphans, and writing audio/manifest.json. Authoring time only; the running app
 // never synthesizes. --force re-renders everything (needed only after changing synth.py itself). --keep-orphans leaves
 // unused clips on disk (the content job deletes them only once a correction is fully applied, so a rollback has them).
+// Before it touches anything, the renderer reads which root clips an open pre-store spelling round or a live bank that
+// was never re-imported still needs (live-files.js): from the live database directly, or on /opt/anzo from a consistent
+// copy taken as `anzo` (the same sudo rule as check:integrity). If neither is possible it stops without changing
+// anything — a render that silently preserved nothing would prune clips an open round still hears. --no-live-db skips
+// that read for a first render before any database exists (it also keeps every existing clip).
 import fs from 'node:fs';
 import path from 'node:path';
 import { collectClips, readVoices, ROOT } from './collect.js';
+import { INSTALLED_ROOT, readLiveLegacyFiles } from './live-files.js';
 import { writeLexicon } from './lexicon.js';
 import { runRender } from './render.js';
 import { lameEncode, modelPath, piperSynthesizer } from './tools.js';
 import { workersFor } from '../lib/machine.js';
 import { loadConfig } from '../../server/src/config.js';
-import { openDbReadOnly } from '../../server/src/db/index.js';
-import { loadAudio } from '../../server/src/audio/manifest.js';
 
 const audioDir = path.resolve(process.env.ANZO_AUDIO_DIR || path.join(ROOT, 'audio'));
 const force = process.argv.includes('--force');
-const keepOrphans = process.argv.includes('--keep-orphans');
+const noLiveDb = process.argv.includes('--no-live-db');
+const keepOrphans = process.argv.includes('--keep-orphans') || noLiveDb;
 const wi = process.argv.indexOf('--workers');
 // --workers N: at most 2 (standing rule 13) and what the machine's memory holds (≈ 0.7 GB per synth.py); default 1
 const workers = wi > 0 ? Math.max(1, Math.min(workersFor({ max: 2, perWorkerGB: 0.7, reserveGB: 2 }), Number(process.argv[wi + 1]) || 1)) : 1;
 const started = Date.now();
 const config = loadConfig();
-const dbFile = path.join(config.dataDir, 'anzo.sqlite');
 let preserveFiles = new Set();
-if (fs.existsSync(dbFile)) {
-  const db = openDbReadOnly(config.dataDir);
+if (noLiveDb) {
+  // A first render before any database exists: nothing can be preserved, but nothing may be pruned either. Never infer
+  // this from an unreadable database — on an installation, a manifest means the service has run.
+  const manifestFile = path.join(audioDir, 'manifest.json');
+  if (path.resolve(config.rootDir) === INSTALLED_ROOT && fs.existsSync(manifestFile)) {
+    console.error('Audio render stopped; nothing was changed. --no-live-db is only for a first render before any database exists, and '
+      + `${manifestFile} already exists: run the render without --no-live-db so the live database can be read.`);
+    process.exit(1);
+  }
+  console.log('--no-live-db: no database is read; every existing clip is kept');
+} else {
   try {
-    const audio = loadAudio({ audioDir, contentDir: config.contentDir, content: null });
-    preserveFiles = audio.legacyAudioFiles(db);
-  } finally {
-    db.close();
+    const snapshot = readLiveLegacyFiles({ dataDir: config.dataDir, audioDir }, { rootDir: config.rootDir, log: (m) => console.log(m) });
+    preserveFiles = snapshot.files;
+    if (snapshot.source === 'absent') console.log(`no database yet at ${config.dataDir}: nothing to preserve`);
+  } catch (err) {
+    console.error(`Audio render stopped; nothing was changed. ${err.message}`);
+    console.error('On /opt/anzo, run ./scripts/install-ops.sh and log in again as the developer account.');
+    process.exit(1);
   }
 }
 

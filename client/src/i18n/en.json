@@ -13,6 +13,7 @@
     "en": "English",
     "fr": "French",
     "nl": "Dutch",
+    "de": "German",
     "fr-en": "French"
   },
   "uiLanguages": {
@@ -39,6 +40,7 @@
     "xp": "XP",
     "xpLabel": "{n} XP",
     "streakLabel": "{n} days in a row",
+    "streakLabelOne": "1 day in a row",
     "empty": "There are no lessons yet.",
     "lessonDone": "{title}: done",
     "lessonCurrent": "{title}: start",
@@ -50,6 +52,7 @@
     "currentLesson": "Current lesson",
     "practice": "Practice",
     "practiceLabel": "Practice: {n} words to review",
+    "practiceLabelOne": "Practice: 1 word to review",
     "practiceCaughtUp": "Practice: all caught up",
     "profile": "My profile",
     "todayXp": "{xp} / {goal} XP today",
@@ -470,9 +473,10 @@
     "resume": "Continue the round",
     "hearPrompt": "Type the word you hear.",
     "sentence": "Hear it in a sentence",
+    "sentencePlay": "Hear the example sentence",
     "progress": "Word {n} of {total}",
     "progressLabel": "Spelling, word {n} of {total}",
-    "quit": "Stop spelling",
+    "quit": "Leave the round",
     "youWrote": "You wrote:",
     "correctSpelling": "Correct spelling:",
     "marked": "The letters that differ are marked.",
@@ -487,13 +491,18 @@
       "run_finished": "This round is already finished.",
       "run_not_found": "We cannot find this round. It may belong to another account.",
       "audio_missing": "The sound for this word is missing. Try again later.",
-      "card_missing": "This word is no longer in the word list."
+      "card_missing": "This word is no longer in the word list.",
+      "card_not_found": "This word isn't available right now."
     },
     "doneTitle": "Round finished!",
-    "doneScore": "{correct} of {answered} words spelled right.",
+    "doneScore": "Spelled correctly: {correct} of {answered}.",
     "doneScoreOne": "You spelled the word right.",
     "doneFamily": "See the family board",
-    "doneAgain": "Another round"
+    "doneAgain": "Another round",
+    "endRound": "End this round",
+    "endFailed": "The round couldn't end just now. Try again.",
+    "endedTitle": "You ended the round",
+    "endedNote": "This round doesn't add any points."
   },
   "practice": {
     "title": "Practice",
@@ -1093,7 +1102,7 @@
       "spelling": "Spelling"
     },
     "spellingHint": "Spelling points count on their own: they do not add to lessons, the family goal, streaks or crowns. A completed spelling round marks the day as practised.",
-    "spellingPoints": "{n} spelling points",
+    "spellingPoints": "Points: {n}",
     "spellingEmpty": "Nobody practised spelling this week yet.",
     "cardLabel": "Family board: {xp} of {goal} XP together this week. Open the board",
     "week": "{from} – {to}",
@@ -1212,6 +1221,7 @@
     "you": {
       "typed": "You type “{typed}” for “{expected}”",
       "dictation": "You hear “{expected}” and type “{typed}”",
+      "spelling": "You hear the word “{expected}” and type “{typed}”",
       "build": "You put the tiles “{typed}” for “{expected}”",
       "pairs": "{n} wrong tap while matching pairs"
     },

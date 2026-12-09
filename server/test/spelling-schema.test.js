@@ -27,9 +27,13 @@ function insertProgress(db, userId, cardId, { strength = 0, dueDay = '2026-09-01
     VALUES (?, ?, ?, ?, '2026-09-01T08:00:00.000Z', '2026-09-01T08:00:00.000Z')`).run(userId, cardId, strength, dueDay);
 }
 
-function insertRun(db, userId, { bankRevision = 'bank-2026-09-01', startedAt = '2026-09-01T08:00:00.000Z', finishedAt = null, outcome = null } = {}) {
-  return db.prepare(`INSERT INTO spelling_runs (user_id, bank_revision, started_at, finished_at, outcome)
-    VALUES (?, ?, ?, ?, ?)`).run(userId, bankRevision, startedAt, finishedAt, outcome).lastInsertRowid;
+function insertRun(db, userId, { bankRevision = 'bank-2026-09-01', promptSecret = 'a'.repeat(64), startedAt = '2026-09-01T08:00:00.000Z', finishedAt = null, outcome = null } = {}) {
+  if (promptSecret === null) {
+    return db.prepare(`INSERT INTO spelling_runs (user_id, bank_revision, started_at, finished_at, outcome)
+      VALUES (?, ?, ?, ?, ?)`).run(userId, bankRevision, startedAt, finishedAt, outcome).lastInsertRowid;
+  }
+  return db.prepare(`INSERT INTO spelling_runs (user_id, bank_revision, started_at, finished_at, outcome, prompt_secret)
+    VALUES (?, ?, ?, ?, ?, ?)`).run(userId, bankRevision, startedAt, finishedAt, outcome, promptSecret).lastInsertRowid;
 }
 
 function insertAttempt(db, runId, userId, cardId, { first = false, submittedText = 'cat', correct = true, submittedAt = '2026-09-01T08:00:00.000Z' } = {}) {
@@ -55,7 +59,7 @@ describe('migration 023: spelling tables', () => {
       'user_id', 'card_id', 'strength', 'due_day', 'created_at', 'updated_at',
     ]);
     expect(columnNames(db, 'spelling_runs')).toEqual([
-      'id', 'user_id', 'bank_revision', 'card_ids', 'started_at', 'finished_at', 'outcome', 'pinned_cards',
+      'id', 'user_id', 'bank_revision', 'card_ids', 'started_at', 'finished_at', 'outcome', 'pinned_cards', 'prompt_secret',
     ]);
     expect(columnNames(db, 'spelling_attempts')).toEqual([
       'id', 'run_id', 'user_id', 'card_id', 'first_attempt', 'submitted_text', 'correct', 'submitted_at',
@@ -179,14 +183,45 @@ describe('migration 023: spelling tables', () => {
       const kid1 = idOf(db, 'kid1');
       const { cardId } = insertCard(db);
       insertProgress(db, kid1, cardId);
-      const runId = insertRun(db, kid1);
+      const runId = insertRun(db, kid1, { promptSecret: null });
       insertAttempt(db, runId, kid1, cardId, { first: true });
       db.prepare("INSERT INTO daily_goal_days (user_id, day, goal, xp, reached_at) VALUES (?, '2026-09-01', 20, 30, 'x')").run(kid1);
 
-      expect(runMigrations(db)).toEqual(['026_spelling_scoring.sql', '027_spelling_goal_snapshot.sql', '028_ui_lang_check.sql']);
+      expect(runMigrations(db)).toEqual(['026_spelling_scoring.sql', '027_spelling_goal_snapshot.sql', '028_ui_lang_check.sql', '029_spelling_prompt_secret.sql']);
       expect(db.prepare('SELECT eligible, awarded_day, award_rank, goal_at_answer FROM spelling_attempts').get())
         .toEqual({ eligible: 0, awarded_day: null, award_rank: null, goal_at_answer: null });
       expect(db.prepare('SELECT spelling_only FROM daily_goal_days').pluck().get()).toBe(0);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('migration 029 backfills a private prompt secret for every existing run', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'anzo-mig-029-'));
+    try {
+      for (const f of fs.readdirSync(MIGRATIONS).filter((x) => parseInt(x, 10) <= 28)) fs.copyFileSync(path.join(MIGRATIONS, f), path.join(dir, f));
+      const db = new Database(':memory:');
+      db.pragma('foreign_keys = ON');
+      runMigrations(db, dir);
+      seedUsers(db);
+      const kid1 = idOf(db, 'kid1');
+      const kid2 = idOf(db, 'kid2');
+      db.prepare(`INSERT INTO spelling_runs (user_id, bank_revision, started_at)
+                  VALUES (?, ?, ?)`).run(kid1, 'bank-2026-09-01', '2026-09-01T08:00:00.000Z');
+      db.prepare(`INSERT INTO spelling_runs (user_id, bank_revision, started_at)
+                  VALUES (?, ?, ?)`).run(kid2, 'bank-2026-09-02', '2026-09-02T08:00:00.000Z');
+
+      expect(runMigrations(db)).toEqual(['029_spelling_prompt_secret.sql']);
+      const rows = db.prepare('SELECT id, user_id, bank_revision, prompt_secret FROM spelling_runs ORDER BY id').all();
+      expect(rows).toHaveLength(2);
+      expect(rows.map(({ prompt_secret }) => prompt_secret)).toEqual(expect.arrayContaining([
+        expect.stringMatching(/^[0-9a-f]{64}$/), expect.stringMatching(/^[0-9a-f]{64}$/),
+      ]));
+      expect(new Set(rows.map(({ prompt_secret }) => prompt_secret)).size).toBe(2);
+      expect(rows.map(({ user_id, bank_revision }) => ({ user_id, bank_revision }))).toEqual([
+        { user_id: kid1, bank_revision: 'bank-2026-09-01' },
+        { user_id: kid2, bank_revision: 'bank-2026-09-02' },
+      ]);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

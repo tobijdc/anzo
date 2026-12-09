@@ -7,4 +7,6 @@ commands:
   # A run worktree holds tracked files only (node_modules is not in git), so the gate installs its own
   # dependencies before the suite; no-mistakes runs `prepare` once per worktree, before Test/Lint/Format.
   prepare: npm ci --no-audit --no-fund
-  test: npm test --workspace server
+  # `commands` knows only prepare/test/lint/format, and the server suite never compiles client/src: a broken
+  # import, JSX element or CSS rule would pass it. The client build (fast) runs first in the Test step.
+  test: npm run build --workspace client && npm test --workspace server

@@ -3,7 +3,7 @@
 // /var/spool/anzo/requests, oldest first, one at a time, and writes each result to /var/spool/anzo/results.
 // Steps and rollback: content-job-lib.js. Log: /var/log/anzo/jobs.log (JSON lines). Progress: status/content-job.json.
 // Settings (env; defaults are the production ones):
-//   ANZO_ROOT (the repository), ANZO_SPOOL_DIR, ANZO_AUDIO_DIR, ANZO_JOB_LOG, ANZO_HEALTH_URL,
+//   ANZO_ROOT (the repository), ANZO_SPOOL_DIR, ANZO_AUDIO_DIR, ANZO_DATA_DIR, ANZO_JOB_LOG, ANZO_HEALTH_URL,
 //   ANZO_RELOAD_CMD (default "sudo -n systemctl reload anzo"), ANZO_JOB_TESTS (space-separated vitest files; "none" = skip),
 //   ANZO_GIT_AUTO_PUSH=1 (in /opt/anzo/.env: push after each applied correction; a failure is reported, never blocks)
 import fs from 'node:fs';
@@ -59,7 +59,10 @@ if (prev?.state === 'running' && Number.isInteger(prev.id) && !fs.existsSync(res
 // A "Record again" interrupted midway: put content/ back, let the renderer rewrite the manifest from it, report the failure.
 if (prev?.state === 'running' && Number.isInteger(prev.rerecord) && !fs.existsSync(rerecordResult(prev.rerecord))) {
   run('git', ['restore', '--staged', '--worktree', '--source=HEAD', '--', 'content/'], { cwd: ROOT });
-  run(process.execPath, [path.join(ROOT, 'scripts/render-audio/index.js'), '--keep-orphans'], { cwd: ROOT, env: { ANZO_AUDIO_DIR: env.audioDir } });
+  // both paths the renderer needs: the course root, and the database it takes its preservation snapshot from
+  run(process.execPath, [path.join(ROOT, 'scripts/render-audio/index.js'), '--keep-orphans'], {
+    cwd: ROOT, env: { ANZO_AUDIO_DIR: env.audioDir, ...(env.dataDir ? { ANZO_DATA_DIR: env.dataDir } : {}) },
+  });
   writeJsonAtomic(rerecordResult(prev.rerecord), { id: prev.rerecord, phase: prev.phase, status: 'failed', finishedAt: new Date().toISOString(),
     reason: 'The content job was interrupted (for example by a restart of the server), so nothing was changed. Ask again.' });
   log({ level: 'error', msg: 'record again interrupted', id: prev.rerecord, phase: prev.phase });

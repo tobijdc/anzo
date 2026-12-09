@@ -98,7 +98,7 @@ function Finish({ result }) {
         )}
       </div>
       <div className="stack">
-        {!ended && <Link to="/family" className="btn btn--big btn--block" data-testid="spelling-family-link">{t('spelling.doneFamily')}</Link>}
+        {!ended && <Link to="/family?view=spelling" className="btn btn--big btn--block" data-testid="spelling-family-link">{t('spelling.doneFamily')}</Link>}
         {!ended && <Link to="/spelling" className="btn btn--secondary btn--big btn--block" data-testid="spelling-again">{t('spelling.doneAgain')}</Link>}
         <Link to="/" className="btn btn--secondary btn--big btn--block" data-testid="spelling-done-home">{t('lesson.backHome')}</Link>
       </div>
@@ -367,7 +367,7 @@ function Round({ runId }) {
           {current.sentence && (
             <div className="row" data-testid="spelling-sentence">
               <span className="muted small">{t('spelling.sentence')}</span>
-              <SpeakerButton url={current.sentence.audio} label={t('spelling.sentence')} testId="spelling-sentence-play" />
+              <SpeakerButton url={current.sentence.audio} label={t('spelling.sentencePlay')} testId="spelling-sentence-play" />
               <SpeakerButton url={current.sentence.audioSlow} slow label={t('audio.playSlow')} testId="spelling-sentence-slow" />
             </div>
           )}

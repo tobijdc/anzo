@@ -60,7 +60,7 @@ export function MemberRow({ member, week, spelling = false }) {
       <span className="family-stats">
         <span className="family-xp" data-testid="family-xp">{spelling ? t('family.spellingPoints', { n: member.xp }) : t('family.xp', { n: member.xp })}</span>
         {Number.isInteger(member.streak) && (
-          <span className="family-streak" aria-label={t('home.streakLabel', { n: member.streak })}><IconFlame /> {member.streak}</span>
+          <span className="family-streak" aria-label={member.streak === 1 ? t('home.streakLabelOne') : t('home.streakLabel', { n: member.streak })}><IconFlame /> {member.streak}</span>
         )}
       </span>
     </li>

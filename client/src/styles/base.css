@@ -961,10 +961,20 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 .family-day { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--border); background: var(--surface); flex: none; }
 .family-day[data-done='true'] { border-color: var(--success); background: var(--success); }
 .family-day[data-today='true'] { outline: 2px solid var(--accent); outline-offset: 2px; }
-.family-stats { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex: none; }
-.family-xp { font-weight: 800; color: var(--text); white-space: nowrap; }
+.family-stats { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex: 0 1 auto; min-width: 0; text-align: right; }
+.family-xp { font-weight: 800; color: var(--text); white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
 .family-streak { display: inline-flex; align-items: center; gap: 2px; font-size: var(--fs-sm); font-weight: 700; color: var(--text-muted); }
 .family-streak svg { width: 16px; height: 16px; color: var(--flame); }
+
+/* Narrow phones: the stats line goes under the name, so a long bold line cannot crowd the name out of the row. */
+@media (max-width: 380px) {
+  .family-row { display: grid; grid-template-columns: 22px 46px minmax(0, 1fr); grid-template-areas: 'rank avatar who' '. . stats'; }
+  .family-row .family-rank { grid-area: rank; }
+  .family-row .family-avatar { grid-area: avatar; }
+  .family-row .family-who { grid-area: who; min-width: 0; }
+  .family-row .family-stats { grid-area: stats; }
+  .family-row .family-name { white-space: normal; overflow-wrap: anywhere; }
+}
 
 /* Spelling: Home's side door. The round itself only uses existing classes; the marks of a correction use the
    lesson's .mark--wrong (solid bar) and .mark--missing (dashed box), which read without colour. */

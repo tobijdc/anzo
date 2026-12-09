@@ -112,8 +112,11 @@ POST /api/admin/system/problems/ack {key}|{all:true}   hide one problem (its key
 GET  /api/admin/system/diagnostics                 { text (header first, redacted, ≤ 25 KB), bytes, filename }
 GET  /api/admin/corrections/search?q=              { vocabulary, sentences, exercise } — every course's items, French for English speakers
                                                    (fe…) too; a row: {id, kind, target, native, track, targetLang, nativeLang, sharedWith: [{track,
-                                                   nativeLang}] (the other courses built from the same French text), packId, level, unit…, exercises}
-GET  /api/admin/corrections/item/:id               { item (+ editable from the source YAML, exercises as admin views) }
+                                                   nativeLang}] (the other courses built from the same French text), packId, cefr, levelTitle (the
+                                                   manifest title map), level (legacy: the CEFR and Dutch title in one string), unitId,
+                                                   unitTitle (in the course's native language), exercises}
+GET  /api/admin/corrections/item/:id               { item (+ the same cefr, levelTitle and unitTitle; editable from the source YAML, exercises as
+                                                   admin views) }
 GET  /api/admin/corrections/exercise/:id           { exercise }
 POST /api/admin/corrections/preview {id, after}    { before, after, usedIn, audioChange, sharedWith (only when the target text changes), exercises: [{before, after,
                                                    mayChange}] } | 400 invalid_correction | nothing_changed. An fe item's `native` is its English meaning (the

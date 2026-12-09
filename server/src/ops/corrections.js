@@ -29,6 +29,7 @@ const fold = (s) => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').repl
 // { nl } for English and French, { en } for Dutch).
 const nl = (v) => nativeText(v, 'nl');
 const nativeOfTrack = (content, track) => content.manifest?.tracks?.find((t) => t.id === track)?.native ?? 'nl';
+// Legacy display string (Dutch title) for clients that do not localize it themselves; `levelTitle` carries the map.
 export const levelName = (p) => `${p.pack.cefr}${p.entry.title?.nl ? ` ${p.entry.title.nl}` : ''}`;
 
 // ---- index: item -> where it is and which exercises use it ---------------------------------------------------------
@@ -50,6 +51,7 @@ function corrIndex(content) {
     // a variant course (fr-en) is built from its target's sources with fr ids: its items are edited there, in its
     // own meaning layer; its French text is the one the target's course has
     const track = tracks.find((t) => t.id === p.trackId);
+    const native = track?.native ?? 'nl';
     const prefix = track?.idPrefix ?? p.trackId;
     const src = (id) => sourceIdOf(id, prefix, p.target);
     const level = p.pack.id.slice(prefix.length + 1);
@@ -57,8 +59,8 @@ function corrIndex(content) {
     const sharedWith = tracks.filter((t) => t.id !== p.trackId && (t.target ?? t.id) === p.target && content.packs.has(`${t.idPrefix ?? t.id}-${level}`))
       .map((t) => ({ track: t.id, nativeLang: t.native ?? 'nl' }));
     for (const unit of p.pack.units) {
-      const at = { packId: p.pack.id, track: p.trackId, target: p.target, nativeLang: track?.native ?? 'nl', cefr: p.pack.cefr, level: levelName(p),
-        unitId: unit.id, unitTitle: nl(unit.title), sourceUnitId: src(unit.id), sharedWith };
+      const at = { packId: p.pack.id, track: p.trackId, target: p.target, nativeLang: native, cefr: p.pack.cefr, levelTitle: p.entry.title, level: levelName(p),
+        unitId: unit.id, unitTitle: nativeText(unit.title, native), sourceUnitId: src(unit.id), sharedWith };
       for (const v of unit.vocabulary) items.set(v.id, { kind: 'vocabulary', data: v, sourceId: src(v.id), ...at });
       for (const s of unit.sentences || []) items.set(s.id, { kind: 'sentence', data: s, sourceId: src(s.id), ...at });
       for (const lesson of unit.lessons) {
@@ -100,7 +102,9 @@ function summary(content, audio, id) {
     nativeLang: it.nativeLang,
     sharedWith: it.sharedWith,
     packId: it.packId,
+    cefr: it.cefr,
     level: it.level,
+    levelTitle: it.levelTitle,
     unitId: it.unitId,
     unitTitle: it.unitTitle,
     exercises: exercisesUsing(content, id).map((exId) => {

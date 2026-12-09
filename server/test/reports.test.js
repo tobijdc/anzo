@@ -162,13 +162,23 @@ describe('corrections API', () => {
     const { app } = makeApp();
     const admin = await adminAgent(app);
     const byText = (await admin.get('/api/admin/corrections/search?q=cat')).body;
-    expect(byText.vocabulary[0]).toMatchObject({ id: 'en.cat', target: 'cat', native: 'kat', track: 'en', level: 'Pre-A1 Starters' });
+    const enUnit = content.packs.get('en-pre-a1').pack.units.find((u) => u.id === 'en-pre-a1-u01');
+    expect(byText.vocabulary[0]).toMatchObject({
+      id: 'en.cat', target: 'cat', native: 'kat', track: 'en', cefr: 'Pre-A1', levelTitle: { nl: 'Starters', en: 'Starters', de: 'Starters' },
+      level: 'Pre-A1 Starters', unitId: 'en-pre-a1-u01', unitTitle: enUnit.title.nl, // the course's native language (Dutch)
+    });
     expect((await admin.get('/api/admin/corrections/search?q=kat')).body.vocabulary[0].id).toBe('en.cat');
     expect((await admin.get(`/api/admin/corrections/search?q=${EX.id}`)).body.exercise).toMatchObject({ id: EX.id });
     expect((await admin.get('/api/admin/corrections/search?q=ecole')).body.vocabulary.map((v) => v.id)).toContain('fr.ecole');
     const item = (await admin.get('/api/admin/corrections/item/en.cat')).body.item;
-    expect(item).toMatchObject({ id: 'en.cat', kind: 'vocabulary', editable: { target: 'cat', native: 'kat', acceptAlso: [] }, sourceFile: 'content/src/en/pre-a1/01-animals.yaml' });
+    expect(item).toMatchObject({ id: 'en.cat', kind: 'vocabulary', cefr: 'Pre-A1', levelTitle: { nl: 'Starters', en: 'Starters', de: 'Starters' }, unitTitle: enUnit.title.nl,
+      editable: { target: 'cat', native: 'kat', acceptAlso: [] }, sourceFile: 'content/src/en/pre-a1/01-animals.yaml' });
     expect(item.exercises.length).toBeGreaterThan(3);
+    // the Dutch course's native language is English: its unit title is the English one, not a Dutch key that is not there
+    const nlUnit = content.packs.get('nl-a1').pack.units[0];
+    const nlItem = nlUnit.vocabulary[0];
+    const nlRow = (await admin.get(`/api/admin/corrections/search?q=${encodeURIComponent(nlItem.id)}`)).body.vocabulary.find((v) => v.id === nlItem.id);
+    expect(nlRow).toMatchObject({ unitId: nlUnit.id, unitTitle: nlUnit.title.en });
     expect((await admin.get('/api/admin/corrections/item/en.nope')).status).toBe(404);
   });
 

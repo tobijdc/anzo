@@ -139,6 +139,21 @@ describe('API', () => {
     expect((await admin.get('/api/content/tracks')).body.tracks.map((t) => t.id)).toEqual(['en', 'fr', 'nl', 'fr-en']);
   });
 
+  it('tracks and paths name every level in every interface language; unit and lesson titles stay course-native', async () => {
+    const { app: a } = makeApp();
+    const admin = await adminAgent(a);
+    const tracks = (await admin.get('/api/content/tracks')).body.tracks;
+    const en = tracks.find((t) => t.id === 'en');
+    expect(en.name).toMatchObject({ nl: 'Engels', en: 'English', de: 'Englisch' });
+    expect(en.packs.find((p) => p.id === 'en-pre-a1').title).toMatchObject({ nl: 'Starters', en: 'Starters', de: 'Starters' });
+
+    const path = (await admin.get('/api/content/packs/en-pre-a1/path')).body;
+    expect(path.title).toMatchObject({ nl: 'Starters', en: 'Starters', de: 'Starters' }); // the client localizes this
+    const pack = content.packs.get('en-pre-a1').pack;
+    expect(path.units[0].title).toBe(pack.units[0].title.nl); // already selected: a plain course-native string
+    expect(path.units[0].lessons[0].title).toBe(pack.units[0].lessons[0].title.nl);
+  });
+
   // The English pack is generated (npm run content:generate): tests find exercises by type, not by fixed id.
   const L1 = 'en-pre-a1-u01-l01';
   const l1 = () => content.lessons.get(L1).lesson.exercises;

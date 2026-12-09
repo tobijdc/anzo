@@ -32,6 +32,7 @@ export default function Levels() {
               key={pack.id}
               pack={pack}
               progress={pack.progress && { done: pack.progress.lessonsDone, total: pack.progress.lessonsTotal, percent: pack.progress.percent }}
+              after={pack.branch ? track.packs.find((x) => x.id === pack.after) ?? null : null}
             >
               {/* Admin → Levels → Preview: play any lesson of a loaded level, a preview level too; nothing is stored */}
               {['available', 'preview'].includes(pack.status) && (

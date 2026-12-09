@@ -4,6 +4,7 @@ import { getCorrectionItem, hideExercise, previewCorrection, submitCorrection } 
 import { t } from '../i18n/index.js';
 import { courseLabel } from '../lib/courseLabel.js';
 import TopBar from '../components/TopBar.jsx';
+import { levelName } from '../components/LevelBar.jsx';
 import Button from '../components/Button.jsx';
 import SpeakerButton from '../components/SpeakerButton.jsx';
 import RerecordPanel from '../components/RerecordPanel.jsx';
@@ -112,7 +113,7 @@ export default function CorrectionEdit() {
         </div>
         <dl className="facts">
           <dt>{t('ops.corrections.id')}</dt><dd><code>{item.id}</code></dd>
-          <dt>{t('ops.corrections.levelUnit')}</dt><dd data-testid="correction-course">{`${courseLabel(item)} · ${item.level} · ${item.unitTitle}`}</dd>
+          <dt>{t('ops.corrections.levelUnit')}</dt><dd data-testid="correction-course">{`${courseLabel(item)} · ${item.levelTitle ? levelName({ title: item.levelTitle, cefr: item.cefr }) : item.level} · ${item.unitTitle}`}</dd>
           {item.kind === 'vocabulary' && <><dt>{t('ops.corrections.pos')}</dt><dd>{item.pos}{item.gender ? ` · ${t(`ops.corrections.gender.${item.gender}`)}` : ''}</dd></>}
           <dt>{t('ops.corrections.source')}</dt><dd><code>{item.sourceFile}</code></dd>
         </dl>

@@ -78,9 +78,13 @@ export function tIn(language, key, params) {
   return params ? value.replace(/\{(\w+)\}/g, (m, name) => (name in params ? String(params[name]) : m)) : value;
 }
 
-/** Manifest labels such as level titles ({ nl: "Starters" }) in the interface language, falling back to Dutch. */
+/**
+ * Manifest labels such as level titles and track names ({ nl: "Starters", en: "Starters", de: "Starters" }) in the
+ * interface language: the current language, else English, else Dutch. This is for manifest metadata only; text of an
+ * already-selected course (unit and lesson titles, exercise hints) reaches the client as a plain string and passes through.
+ */
 export function loc(text) {
   if (!text) return '';
   if (typeof text === 'string') return text;
-  return text[lang] ?? text.nl ?? '';
+  return text[lang] ?? text.en ?? text.nl ?? '';
 }

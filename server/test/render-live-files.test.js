@@ -122,7 +122,7 @@ describe('the live database snapshot for legacy clips', () => {
     const { calls, exec } = fakeExec((step, args) => {
       if (step === 'sqlite3' && String(args[5]).startsWith('.backup')) {
         const destination = copyPathOf(args[5]);
-        fs.copyFileSync(live.dbFile, destination); // a WAL-safe copy would hold the same rows
+        fs.writeFileSync(destination, fs.readFileSync(live.dbFile)); // sqlite3 writes into the securely allocated file
         allocated.fileMode = fs.statSync(destination).mode & 0o777;
         allocated.dirMode = fs.statSync(path.dirname(destination)).mode & 0o7777;
         return undefined;
@@ -133,7 +133,10 @@ describe('the live database snapshot for legacy clips', () => {
     expect(snapshot.source).toBe('copy');
     expect([...snapshot.files].sort()).toEqual([...audio.expected].sort());
     expect(calls[0].slice(0, 5)).toEqual(['sudo', '-n', '-u', 'anzo', 'sqlite3']);
-    expect(calls.some((c) => c[4] === 'sqlite3' && c[6] === 'PRAGMA journal_mode=DELETE;')).toBe(true); // c[0] is 'sudo'
+    expect(calls[0][5]).toBe(path.join(dataDir, 'anzo.sqlite'));
+    expect(calls[0][6]).toBe(`.backup '${copyPathOf(calls[0][6])}'`);
+    expect(calls[1].slice(0, 6)).toEqual(['sudo', '-n', '-u', 'anzo', 'sqlite3', copyPathOf(calls[0][6])]);
+    expect(calls[1][6]).toBe('PRAGMA journal_mode=DELETE;');
     const copy = copyPathOf(calls.find((c) => c[4] === 'sqlite3' && String(c[6]).startsWith('.backup'))[6]);
     expect(copy).toMatch(/^\/tmp\/anzo-integrity-\d+-\d+-[A-Za-z0-9_-]+\/anzo\.sqlite$/);
     expect(allocated.fileMode).toBe(0o660);
@@ -163,7 +166,10 @@ describe('the live database snapshot for legacy clips', () => {
     expect(run(() => ({ status: 1, stderr: 'Error: unable to open database file' })))
       .toMatch(/the backup copy .*exited with 1/);
     // the command answered 0 but no copy appeared
-    expect(run(() => undefined)).toMatch(/the copy .* was not written/);
+    expect(run((step, args) => {
+      if (step === 'sqlite3' && String(args[5]).startsWith('.backup')) fs.rmSync(copyPathOf(args[5]));
+      return undefined;
+    })).toMatch(/the copy .* was not written/);
     // a copy that is not SQLite: the read fails, the copy is still removed
     const calls = [];
     let copy = null;

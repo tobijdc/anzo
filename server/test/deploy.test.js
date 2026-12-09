@@ -33,11 +33,18 @@ function policyAllows(rules, invocation) {
   if (args[0] !== '-n' || args[1] !== '-u') return false;
   const runas = args[2];
   const command = args[3].startsWith('/') ? args[3] : `/usr/bin/${args[3]}`;
-  const actualArgs = args.slice(4).join(' ');
+  const actualArgs = args.slice(4);
   return rules.some((rule) => {
     if (rule.user !== me.username || rule.runas !== runas || rule.command !== command) return false;
-    const pattern = `^${rule.args.split('*').map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`;
-    return new RegExp(pattern).test(actualArgs);
+    const expected = rule.args.split(' ');
+    if (expected[1] === '.backup' || expected[1] === 'PRAGMA') expected.splice(1, expected.length - 1, expected.slice(1).join(' '));
+    if (expected.length !== actualArgs.length) return false;
+    return expected.every((pattern, index) => {
+      const value = actualArgs[index];
+      const wildcard = pattern.indexOf('*');
+      return wildcard < 0 ? pattern === value
+        : value.startsWith(pattern.slice(0, wildcard)) && value.endsWith(pattern.slice(wildcard + 1));
+    });
   });
 }
 
@@ -94,9 +101,10 @@ describe('deploy templates', () => {
       const result = readLiveLegacyFiles({ dataDir: '/opt/anzo/data', audioDir: tmp },
         { rootDir: '/opt/anzo', copyGroupId: process.getgid() });
       expect(result.source).toBe('copy');
-      const invocations = fs.readFileSync(capture, 'utf8').trim().split('\n').map((line) => ['sudo', ...line.split('\t')]);
+      const invocations = fs.readFileSync(capture, 'utf8').trim().split('\n').map((line) => ['sudo', ...line.split('\t').filter((arg) => arg !== '')]);
       expect(invocations).toHaveLength(2);
       expect(invocations.every((call) => policyAllows(rules, call))).toBe(true);
+      expect(policyAllows(rules, [...invocations[0], '--unexpected'])).toBe(false);
     } finally {
       if (previous.path === undefined) delete process.env.PATH; else process.env.PATH = previous.path;
       if (previous.capture === undefined) delete process.env.ANZO_CAPTURE; else process.env.ANZO_CAPTURE = previous.capture;

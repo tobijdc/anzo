@@ -60,8 +60,9 @@ function liveDatabase(name) {
   const now = '2026-09-01T08:00:00.000Z';
   db.prepare(`INSERT INTO spelling_cards (card_id, locale, word, example_sentence, category, created_at)
               VALUES (?, ?, ?, ?, 'Nomen', ?)`).run(live.cardId, live.locale, live.word, live.exampleSentence, now);
-  db.prepare(`INSERT INTO spelling_runs (user_id, bank_revision, card_ids, pinned_cards, started_at) VALUES (?, ?, ?, ?, ?)`)
-    .run(userId, `sha1:${'a'.repeat(40)}`, JSON.stringify([pinned.cardId]), JSON.stringify({ [pinned.cardId]: pinned }), now);
+  db.prepare(`INSERT INTO spelling_runs (user_id, bank_revision, card_ids, pinned_cards, started_at, prompt_secret) VALUES (?, ?, ?, ?, ?, ?)`)
+    .run(userId, `sha1:${'a'.repeat(40)}`, JSON.stringify([pinned.cardId]), JSON.stringify({ [pinned.cardId]: pinned }), now,
+      '1'.repeat(64));
   db.pragma('journal_mode = DELETE'); // a plain file, so a test can copy it like the `.backup` step does
   db.close();
   return { dataDir, dbFile: path.join(dataDir, 'anzo.sqlite') };

@@ -493,8 +493,8 @@ describe('spelling scoring', () => {
 
   it('the database itself refuses an eleventh award in one day', () => {
     const { db, kid1 } = setup();
-    const secondRun = db.prepare(`INSERT INTO spelling_runs (user_id, bank_revision, card_ids, started_at, finished_at, outcome)
-                                  VALUES (?, 'bank', '[]', 'x', 'x', 'completed')`).run(kid1).lastInsertRowid;
+    const secondRun = db.prepare(`INSERT INTO spelling_runs (user_id, bank_revision, card_ids, started_at, finished_at, outcome, prompt_secret)
+                                  VALUES (?, 'bank', '[]', 'x', 'x', 'completed', ?)`).run(kid1, 'd'.repeat(64)).lastInsertRowid;
     const insertAttempt = db.prepare(`INSERT INTO spelling_attempts
       (run_id, user_id, card_id, first_attempt, submitted_text, correct, submitted_at, eligible, awarded_day, award_rank)
       VALUES (?, ?, ?, 1, 'Schutz', 1, 'x', 1, ?, ?)`);

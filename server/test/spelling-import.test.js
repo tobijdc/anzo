@@ -147,8 +147,8 @@ describe('spelling bank import', () => {
     const first = await importBank(BANK, { db, audioDir, tools });
     const cardId = spellingCardId({ locale: 'de-AT', word: 'Birne' });
     const progress = addProgress(db, cardId);
-    const runId = db.prepare(`INSERT INTO spelling_runs (user_id, bank_revision, started_at) VALUES (?, ?, ?)`)
-      .run(userId(db), first.result.revision, '2026-09-01T08:00:00.000Z').lastInsertRowid;
+    const runId = db.prepare(`INSERT INTO spelling_runs (user_id, bank_revision, started_at, prompt_secret) VALUES (?, ?, ?, ?)`)
+      .run(userId(db), first.result.revision, '2026-09-01T08:00:00.000Z', 'b'.repeat(64)).lastInsertRowid;
     db.prepare(`INSERT INTO spelling_attempts (run_id, user_id, card_id, first_attempt, submitted_text, correct, submitted_at)
       VALUES (?, ?, ?, 1, 'Birne', 1, '2026-09-01T08:01:00.000Z')`).run(runId, userId(db), cardId);
     const beforeIds = readLiveCards(db).map((c) => c.card_id).sort();

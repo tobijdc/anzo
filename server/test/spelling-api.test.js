@@ -275,6 +275,57 @@ describe('spelling API', () => {
     expect(runCount(other.db)).toBe(1);
   });
 
+  it('serves a prompt id keyed by the run, not derivable from the word', async () => {
+    const cards = [card('Haus')];
+    const { db, app, words } = makeApp(cards);
+    const kid = await login(app, 'kid1');
+
+    const started = await kid.post('/api/spelling/runs');
+    expect(started.status).toBe(201);
+    const runId = started.body.state.run.id;
+    const cardId = runCardIds(db, runId)[0];
+    const promptId = started.body.state.current.promptId;
+    // The old, unkeyed derivation a client could replay for a fresh run's first prompt.
+    const oldPromptId = createHash('sha1')
+      .update(`${runId}\u0000${spellingCardId({ locale: 'de-AT', word: 'Haus' })}\u00001`)
+      .digest('hex').slice(0, 16);
+    expect(cardId).toBe(spellingCardId({ locale: 'de-AT', word: 'Haus' }));
+    expect(promptId).toMatch(/^[0-9a-f]{16}$/);
+    expect(promptId).not.toBe(oldPromptId);
+
+    const secret = db.prepare('SELECT prompt_secret FROM spelling_runs WHERE id = ?').pluck().get(runId);
+    expect(secret).toMatch(/^[0-9a-f]{64}$/);
+    expect(JSON.stringify(started.body)).not.toContain(secret);
+
+    const reread = await kid.get(`/api/spelling/runs/${runId}`);
+    expect(reread.body.current.promptId).toBe(promptId);
+    expect(JSON.stringify(reread.body)).not.toContain(secret);
+
+    const attempt = await kid.post(`/api/spelling/runs/${runId}/attempt`).send({ promptId, answer: words.get(cardId) });
+    expect(attempt.status).toBe(200);
+    expect(attempt.body.attempt).toMatchObject({ promptId, correct: true });
+    expect(JSON.stringify(attempt.body)).not.toContain(secret);
+  });
+
+  it('gives two runs of the same learner over the same bank different prompt ids for the same card', async () => {
+    const cards = [card('Haus')];
+    const { db, app } = makeApp(cards);
+    const kid = await login(app, 'kid1');
+
+    const first = await kid.post('/api/spelling/runs');
+    const firstRunId = first.body.state.run.id;
+    const firstCardId = runCardIds(db, firstRunId)[0];
+    const firstPromptId = first.body.state.current.promptId;
+    expect((await kid.post(`/api/spelling/runs/${firstRunId}/end`)).status).toBe(200);
+
+    const second = await kid.post('/api/spelling/runs');
+    expect(second.body.created).toBe(true);
+    const secondRunId = second.body.state.run.id;
+    expect(secondRunId).not.toBe(firstRunId);
+    expect(runCardIds(db, secondRunId)).toEqual([firstCardId]);
+    expect(second.body.state.current.promptId).not.toBe(firstPromptId);
+  });
+
   it('returns the same verdict for a replayed attempt and stores nothing twice', async () => {
     const cards = [card('Haus'), card('Schule'), card('Berg')];
     const { db, app, words } = makeApp(cards);

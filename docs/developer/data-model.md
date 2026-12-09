@@ -177,8 +177,10 @@ spelling_cards     id INTEGER PK (the revision row), card_id (spellingCardId(loc
 spelling_progress  (user_id, card_id) PK, strength 0..5, due_day 'YYYY-MM-DD' (Amsterdam, dueDay()), created_at, updated_at;
                    index (user_id, due_day)
 spelling_runs      id, user_id, bank_revision? / card_ids? (at least one: the bank revision or JSON card set the run is pinned
-                   to), started_at, finished_at?, outcome completed|ended_early? (NULL while open), pinned_cards? (JSON snapshot
-                   of the card text used by this run); open-run index (user_id) WHERE finished_at IS NULL
+                   to), prompt_secret (private per-run key for prompt-occurrence ids, backfilled by 029, never sent to the
+                   client and backed up with the run), started_at, finished_at?, outcome completed|ended_early? (NULL while
+                   open), pinned_cards? (JSON snapshot of the card text used by this run); open-run index (user_id) WHERE
+                   finished_at IS NULL
 spelling_attempts  id, run_id, user_id, card_id, first_attempt 0|1, submitted_text, correct 0|1, submitted_at; index
                    (run_id); a partial unique index on (run_id, card_id) WHERE first_attempt = 1
 ```
@@ -215,6 +217,8 @@ Adding a language needs no further database migration. The table is rebuilt, as 
 Spelling points count toward the daily goal and the daily-goal week, but not toward `user_stats.xp`, the course streak, or course badges; the goal-week badge counts only `spelling_only = 0` days.
 
 027 (`027_spelling_goal_snapshot.sql`): `spelling_attempts.goal_at_answer` stores the daily goal in force when a first attempt was answered (NULL on a retry and on rows written before this migration). Settlement judges an answer day earlier than the completion day by the last snapshot among its awarded answers, so a goal raised overnight cannot turn yesterday's reached goal into a miss; the completion day keeps using the current target, so lowering the goal that day still counts. Past targets are only known from the moment this ships: a snapshot-less answer day falls back to the current target, and a goal change later on an already-settled answer day is not retroactively known.
+
+029 (`029_spelling_prompt_secret.sql`): `spelling_runs.prompt_secret` is a private per-run key for prompt-occurrence ids, backfilled for every existing run. A prompt id is an HMAC of the run id, card id and occurrence under this key, so it is stable for the run but not derivable from the word; the secret is never sent to the client and is backed up with the run.
 
 019 (`019_listen_compare.sql`) created `listen_compare`, the votes of a former voice compare round; 020
 (`020_drop_listen_compare.sql`) drops it.

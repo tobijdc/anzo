@@ -152,7 +152,7 @@ const MIGRATIONS = path.resolve(here, '../src/db/migrations');
 /** A database of the pre-025 shape: spelling_runs has no pinned_cards column yet. */
 function pre025Db() {
   const dir = fs.mkdtempSync(path.join(tmpRoot, 'migrations-'));
-  for (const name of fs.readdirSync(MIGRATIONS).filter((f) => parseInt(f, 10) < 25).sort()) {
+  for (const name of fs.readdirSync(MIGRATIONS).filter((f) => parseInt(f, 10) < 25 || parseInt(f, 10) === 29).sort()) {
     fs.copyFileSync(path.join(MIGRATIONS, name), path.join(dir, name));
   }
   const db = new Database(':memory:');
@@ -708,9 +708,10 @@ describe('spelling publication and serving', () => {
       manifest.clips.de.normal['Das Haus ist alt.'], manifest.clips.de.slow['Das Haus ist alt.']];
     const cards = readLiveCards(db);
     const kidId = db.prepare("SELECT id FROM users WHERE username = 'kid1'").pluck().get();
-    const runId = db.prepare(`INSERT INTO spelling_runs (user_id, bank_revision, card_ids, started_at)
-                              VALUES (?, ?, ?, ?)`)
-      .run(kidId, `sha1:${'b'.repeat(40)}`, JSON.stringify(cards.map((c) => c.card_id)), new Date().toISOString()).lastInsertRowid;
+    const runId = db.prepare(`INSERT INTO spelling_runs (user_id, bank_revision, card_ids, started_at, prompt_secret)
+                              VALUES (?, ?, ?, ?, ?)`)
+      .run(kidId, `sha1:${'b'.repeat(40)}`, JSON.stringify(cards.map((c) => c.card_id)), new Date().toISOString(),
+        'c'.repeat(64)).lastInsertRowid;
 
     const courseClips = clipsForPacks([{
       target: 'de', units: [{ vocabulary: [{ id: 'v-1', target: 'Hallo' }], sentences: [], lessons: [], texts: [] }],

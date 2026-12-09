@@ -171,8 +171,9 @@ POST /api/admin/preview/attempt {exerciseId, answer}       admin: grades any loa
 Spelling answers never leave the server before they are earned: `summary`, `runs` and the state of a round carry no
 word, example sentence, queue or remaining card list, only opaque clip URLs and a `promptId` that names one *occurrence*
 in a round rather than the word — the delayed retry of a missed word comes back under a new `promptId` (its audio is the
-same clip), so a client always sends back the `promptId` it was given and never a card id, a word or a position. An
-open run's card text is pinned at start, so later bank edits do not change its prompts or grading; the API still exposes
+same clip), so a client always sends back the `promptId` it was given and never a card id, a word or a position. A
+`promptId` is opaque: it is stable for the run and cannot be derived from the word.
+An open run's card text is pinned at start, so later bank edits do not change its prompts or grading; the API still exposes
 only that run's clips. An answer the child typed is graded the moment it arrives, so its own response may name that word;
 each prompt occurrence is answered once, and a retry is a new prompt even when the child repeats the same wrong text. A
 replayed attempt returns its stored verdict without advancing the current retry. Spelling grading trims surrounding whitespace,

@@ -67,6 +67,8 @@ export function scratchSuite(prefix = 'anzo-job-') {
   S.git = (...args) => execFileSync('git', ['-C', S.scratch.root, ...args], { encoding: 'utf8' }).trim();
   S.env = (over = {}) => ({
     root: S.scratch.root, spoolDir: S.scratch.spoolDir, audioDir: S.scratch.audioDir, healthUrl,
+    // a scratch checkout without a database: the preservation snapshot is 'absent', as on a first render
+    dataDir: path.join(S.base, 'data'),
     reloadCmd: [process.execPath, path.join(S.base, 'fake-reload.mjs')], testFiles: [], reloadTimeoutMs: 5000, ...over,
   });
   S.request = (over) => ({ id: nextId++, kind: 'edit', author: 'admin', track: 'en', packId: 'en-a2', unitId: 'en-a2-u01', reason: 'test', ...over });

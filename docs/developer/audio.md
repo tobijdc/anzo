@@ -83,7 +83,14 @@ server/src/audio/manifest.js spellingBoth(revision, …)   ·   /audio/spelling/
   reads only `clips`, and the legacy spelling fallback reads `legacyClips` first, so an old recording never takes over a
   text the current course renders in another voice. The renderer reads the open rounds, live cards and committed revision
   pointer in one database snapshot before it decides what to preserve, and the content job's rollback and success cleanup
-  leave those clips and any `audio/spelling/<revision>` store alone. The smallest safe sequence after an upgrade is therefore:
+  leave those clips and any `audio/spelling/<revision>` store alone. The developer account cannot read `data/`
+  (`anzo:anzo 750`), so both take that snapshot from a WAL-safe `.backup` copy made as `anzo` — the same `sudo` rule as
+  `npm run check:integrity` — and read the copy read-only; a database that exists but cannot be read is never an empty
+  set: the render prints `Audio render stopped; nothing was changed. …` and exits 1 before it touches the lexicon, any
+  clip or the manifest, and the content job keeps every old clip (as `--keep-orphans` would) without undoing the applied
+  correction. `npm run audio:render -- --no-live-db` skips the read for a first render before any database exists (it
+  keeps every existing clip, and on `/opt/anzo` it refuses when `audio/manifest.json` already exists).
+  The smallest safe sequence after an upgrade is therefore:
   1. `./scripts/fetch-models.sh` (the voices the new `content/voices.json` names, for example German) and
      `sudo systemctl restart anzo`, waited for (`/api/live`): startup installs the new migrations, and the import refuses to
      migrate the live database itself.

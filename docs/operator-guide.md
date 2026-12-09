@@ -459,8 +459,12 @@ cd /opt/anzo
 npm run install:all                # all npm dependencies (server, client, test tools)
 ./scripts/install-system.sh        # once more, so the browsers match the installed Playwright version
 ./scripts/fetch-models.sh          # speech tools (Python venv with Piper) and the voices in content/voices.json
-npm run audio:render               # every recording into audio/ — or unzip the release's archive (README, step 5)
+npm run audio:render -- --no-live-db   # every recording into audio/ — or unzip the release's archive (README, step 5)
 ```
+
+`--no-live-db` is for this first render: there is no database yet, so nothing can be preserved for an open round, and the
+render keeps every clip it finds instead of reading (or missing) a database. Later renders read it (see *Updating an
+installation*).
 
 Create the configuration file (the service reads it; nobody else can):
 
@@ -534,7 +538,10 @@ npm run spelling:import -- "$HOME/anzo-banks/de-at.csv"
 Course audio comes last: `npm run audio:render` records only new or changed lessons and leaves the rest alone. A render
 between the upgrade and the bank re-import is only safe because it preserves the legacy recordings an open old round or
 an un-re-imported bank still needs; run it after the import unless you mean to keep those
-([details](developer/audio.md)). `npm run audio:render` only changes files, so the reload follows it:
+([details](developer/audio.md)). To do that, the renderer takes a consistent copy of the live database as the service user
+`anzo` (the same read-only `sudo` rule as `npm run check:integrity`, installed by `./scripts/install-ops.sh`); if it can
+neither read the database nor take that copy, it stops with `Audio render stopped; nothing was changed. …` and changes
+nothing instead of pruning clips an open round still hears. `npm run audio:render` only changes files, so the reload follows it:
 
 ```bash
 npm run audio:render
@@ -784,8 +791,11 @@ files. The details: `docs/developer/audio.md`.
   `content/audio-overrides.json`) and lists what is left for a person to hear.
 - **After changing lesson content:** `npm run audio:render`, then `sudo systemctl reload anzo` (corrections made in the
   browser do this by themselves). Only missing recordings are made; recordings nothing uses any more are removed. The command
-  prints how many were recorded, reused and removed, and the total size. `npm run content:validate -- --audio` lists lessons
-  with missing recordings.
+  prints how many were recorded, reused and removed, and the total size. To know which old recordings an open spelling round
+  or a bank that was never re-imported still hears, it first takes a consistent copy of the live database as `anzo` (one
+  read-only `sudo` rule, also used by `npm run check:integrity`); when it cannot read the database and cannot take that copy
+  either, it stops with `Audio render stopped; nothing was changed. …` instead of removing clips. `npm run content:validate
+  -- --audio` lists lessons with missing recordings.
 - **A spelling word bank:** the repository ships none. Keep the CSV outside the checkout (for example
   `$HOME/anzo-banks/de-at.csv`, backed up separately) and see [content/spelling/README.md](../content/spelling/README.md)
   for its columns and quoting. From `/opt/anzo`, **as the developer account and without sudo**:
@@ -922,8 +932,9 @@ recording has to be made again — or downloaded.
 
 1. Install as in *Install from scratch* (`install-system.sh`, `npm run install:all`, `./scripts/fetch-models.sh`, `.env`).
 2. The recordings: unzip the recordings archive of the matching release (README, *Getting started*) — the published
-   recordings, byte for byte — or render them: `nice -n 10 ionice -c3 npm run audio:render -- --workers 2`, about 50,000
-   clips, **about 7 hours** with 2 workers on 4 CPU cores (nothing else heavy beside it on a 4 GB machine).
+   recordings, byte for byte — or render them: `nice -n 10 ionice -c3 npm run audio:render -- --no-live-db --workers 2`,
+   about 50,000 clips, **about 7 hours** with 2 workers on 4 CPU cores (nothing else heavy beside it on a 4 GB machine).
+   `--no-live-db` skips the snapshot of a live database that may not be there yet and keeps every clip already rendered.
 3. After rendering, check them: `npm run audio:check` (the first time about 7 hours), then `npm run audio:fix --
    --keep-orphans --workers 2` for whatever it flags, and `npm run audio:check` again.
 4. Listen to a sample before learners use it again (*Admin → Listen check*: the clips heard most are single words, then

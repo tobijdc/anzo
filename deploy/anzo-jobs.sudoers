@@ -7,6 +7,8 @@
 # As the service user `anzo`, the only account that can read data/ (750):
 #  - npm run check:integrity: a consistent copy of the live database into /tmp (.backup), the copy switched to a plain
 #    rollback journal, and the copy removed again;
+#  - npm run audio:render and the content job's success cleanup: the same copy, read for the clip preservation snapshot
+#    (which root clips an open pre-store spelling round or a bank not yet re-imported still needs);
 #  - npm run publish:check and audio:check: read-only queries of the live database (-readonly).
 #  - npm run spelling:import: one fixed worker, this file run as `anzo`, which reads the bank CSV from stdin and writes the
 #    spelling store under audio/spelling/ and the cards in the live database. Only these two argument lists are authorised:

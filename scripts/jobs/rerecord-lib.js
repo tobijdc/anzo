@@ -95,7 +95,9 @@ export async function processRerecord(req, env) {
   const overridesFile = path.join(contentDir, 'audio-overrides.json');
   const manifestFile = path.join(audioDir, 'manifest.json');
   const git = (...args) => run('git', args, { cwd: root });
-  const node = (script, args = []) => run(process.execPath, [path.join(root, script), ...args], { cwd: root, env: { ANZO_AUDIO_DIR: audioDir }, timeoutMs: 15 * 60_000 });
+  // a render child reads the same course root and the same live database (its preservation snapshot) as this job
+  const renderEnv = { ANZO_AUDIO_DIR: audioDir, ...(env.dataDir ? { ANZO_DATA_DIR: env.dataDir } : {}) };
+  const node = (script, args = []) => run(process.execPath, [path.join(root, script), ...args], { cwd: root, env: renderEnv, timeoutMs: 15 * 60_000 });
   const base = { id: Number.isInteger(req?.id) ? req.id : null, phase: req?.phase ?? null };
   const step = (name) => env.progress?.(name);
   const voices = JSON.parse(fs.readFileSync(path.join(contentDir, 'voices.json'), 'utf8'));

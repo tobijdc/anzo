@@ -114,10 +114,11 @@ if needed (`sudo adduser anzo-dev && sudo usermod -aG sudo anzo-dev`), log in as
 
      These are exactly the recordings the original installation serves, checked by ear. They match the lessons of
      version 1.0.0.
-   - **B: make them yourself:** `nice -n 10 npm run audio:render -- --workers 2`. That takes about 7 hours on a machine
-     with 4 CPU cores. Your recordings will differ slightly from the published ones, because each machine renders the speech a
-     little differently. Most will sound the same, but a few may come out worse, so plan a listening round in *Admin →
-     Listen check*.
+   - **B: make them yourself:** `nice -n 10 npm run audio:render -- --no-live-db --workers 2`. That takes about 7 hours on a
+     machine with 4 CPU cores. `--no-live-db` is for this first render (the database does not exist yet) and keeps every clip
+     already on disk; later renders read the live database and stop instead of pruning when they cannot. Your recordings will
+     differ slightly from the published ones, because each machine renders the speech a little differently. Most will sound the
+     same, but a few may come out worse, so plan a listening round in *Admin → Listen check*.
 
 6. **Build and start:**
 

@@ -487,13 +487,18 @@
       "run_finished": "Deze ronde is al klaar.",
       "run_not_found": "We kunnen deze ronde niet vinden. Misschien hoort hij bij een ander account.",
       "audio_missing": "Het geluid van dit woord ontbreekt. Probeer het later nog eens.",
-      "card_missing": "Dit woord staat niet meer in de woordenlijst."
+      "card_missing": "Dit woord staat niet meer in de woordenlijst.",
+      "card_not_found": "Dit woord is nu niet beschikbaar."
     },
     "doneTitle": "Ronde klaar!",
     "doneScore": "{correct} van de {answered} woorden goed gespeld.",
     "doneScoreOne": "Je hebt het woord goed gespeld.",
     "doneFamily": "Bekijk het familieprikbord",
-    "doneAgain": "Nog een ronde"
+    "doneAgain": "Nog een ronde",
+    "endRound": "Deze ronde stoppen",
+    "endFailed": "De ronde kon nu niet worden gestopt. Probeer het nog eens.",
+    "endedTitle": "Je hebt de ronde gestopt",
+    "endedNote": "Deze ronde levert geen punten op."
   },
   "practice": {
     "title": "Oefenen",

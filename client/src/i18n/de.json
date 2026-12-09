@@ -487,13 +487,18 @@
       "run_finished": "Diese Runde ist schon fertig.",
       "run_not_found": "Wir finden diese Runde nicht. Vielleicht gehört sie zu einem anderen Konto.",
       "audio_missing": "Der Ton für dieses Wort fehlt. Versuch es später noch einmal.",
-      "card_missing": "Dieses Wort steht nicht mehr in der Wörterliste."
+      "card_missing": "Dieses Wort steht nicht mehr in der Wörterliste.",
+      "card_not_found": "Dieses Wort ist gerade nicht verfügbar."
     },
     "doneTitle": "Runde geschafft!",
     "doneScore": "{correct} von {answered} Wörtern richtig geschrieben.",
     "doneScoreOne": "Du hast das Wort richtig geschrieben.",
     "doneFamily": "Zum Familienbrett",
-    "doneAgain": "Noch eine Runde"
+    "doneAgain": "Noch eine Runde",
+    "endRound": "Diese Runde beenden",
+    "endFailed": "Die Runde konnte gerade nicht beendet werden. Versuch es noch einmal.",
+    "endedTitle": "Du hast die Runde beendet",
+    "endedNote": "Diese Runde bringt keine Punkte."
   },
   "practice": {
     "title": "Üben",

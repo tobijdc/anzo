@@ -9,7 +9,7 @@ import { requireAuth } from '../middleware/requireAuth.js';
 import { gradeSpelling } from '../spelling/grading.js';
 import { selectRound } from '../spelling/queue.js';
 import {
-  candidatesFor, completeRun, openRun, roundState, SpellingError, startRun, submitAttempt,
+  candidatesFor, completeRun, endRunEarly, openRun, roundState, SpellingError, startRun, submitAttempt,
 } from '../spelling/runs.js';
 
 const liveCards = (db) => db.prepare('SELECT COUNT(*) FROM spelling_cards WHERE archived = 0').pluck().get();
@@ -173,6 +173,15 @@ export function spellingRoutes(ctx) {
     const state = roundState(db, req.user, req.params.id);
     const replayed = Boolean(state.run.finishedAt);
     const finished = replayed ? state.run : completeRun(db, req.user, state.run.id);
+    return res.json({ result: resultOf(finished, state.attempts), replayed });
+  }));
+
+  // End this round early: the way out of a run whose prompt cannot be served. No awards are settled and no practice day
+  // is recorded; only /complete settles. A repeat answers with the stored outcome.
+  r.post('/spelling/runs/:id/end', handle((req, res) => {
+    const state = roundState(db, req.user, req.params.id);
+    const replayed = Boolean(state.run.finishedAt);
+    const finished = replayed ? state.run : endRunEarly(db, req.user, state.run.id);
     return res.json({ result: resultOf(finished, state.attempts), replayed });
   }));
 

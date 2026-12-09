@@ -14,3 +14,6 @@ export const postSpellingAttempt = (runId, promptId, answer) =>
 /** { result, replayed } once nothing is left; 409 run_incomplete. */
 export const completeSpellingRun = (runId) =>
   api(`/spelling/runs/${encodeURIComponent(runId)}/complete`, { method: 'POST' });
+/** { result, replayed } of a round ended early; settles nothing, and a repeat answers with the stored outcome. */
+export const endSpellingRun = (runId) =>
+  api(`/spelling/runs/${encodeURIComponent(runId)}/end`, { method: 'POST' });

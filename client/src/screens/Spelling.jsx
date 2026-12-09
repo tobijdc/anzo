@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext.jsx';
 import {
-  completeSpellingRun, getSpellingRun, getSpellingSummary, postSpellingAttempt, startSpellingRun,
+  completeSpellingRun, endSpellingRun, getSpellingRun, getSpellingSummary, postSpellingAttempt, startSpellingRun,
 } from '../api/spelling.js';
 import { t } from '../i18n/index.js';
 import { IconCheck, IconClose, IconCross } from '../icons/index.jsx';
@@ -20,7 +20,9 @@ import ListenType from '../exercises/ListenType.jsx';
 // types it, sees the correction letter by letter, and finishes. /spelling/:runId is the round itself, so a reload
 // continues where the round stood (the server owns the state; the URL only names the run).
 
-const REASONS = ['no_bank', 'nothing_due', 'no_cards', 'run_finished', 'run_not_found', 'audio_missing', 'card_missing'];
+const REASONS = [
+  'no_bank', 'nothing_due', 'no_cards', 'run_finished', 'run_not_found', 'audio_missing', 'card_missing', 'card_not_found',
+];
 
 /** A short line for a server refusal (the documented error codes) or for a failure that is not one. */
 const reasonText = (reason) => (REASONS.includes(reason) ? t(`spelling.reason.${reason}`) : t('spelling.loadFailed'));
@@ -56,33 +58,48 @@ function MarkedWord({ text, other, differences = [] }) {
 }
 
 /** A plain way out: the short message, a retry when retrying can help, always a way Home. */
-function Problem({ text, onRetry, testId, notice = false }) {
+function Problem({ text, errorText, onRetry, onEnd, endBusy = false, testId, notice = false }) {
   return (
     <main className="page" data-testid={testId}>
       <div className="center stack">
         <p className={notice ? 'notice' : 'form-error'} role={notice ? 'status' : 'alert'} data-testid={`${testId}-text`}>{text}</p>
+        {errorText && <p className="form-error" role="alert" data-testid={`${testId}-error`}>{errorText}</p>}
         {onRetry && <Button onClick={onRetry} data-testid={`${testId}-retry`}>{t('app.retry')}</Button>}
+        {onEnd && (
+          <Button variant="secondary" disabled={endBusy} onClick={onEnd} data-testid={`${testId}-end`}>
+            {t('spelling.endRound')}
+          </Button>
+        )}
         <Link to="/" className="btn btn--secondary" data-testid={`${testId}-home`}>{t('lesson.backHome')}</Link>
       </div>
     </main>
   );
 }
 
-/** The end of a round: its result, and the family board the captain asked for (nothing is awarded, this is practice). */
+/**
+ * The end of a round: its result, and the family board the captain asked for (nothing is awarded, this is practice).
+ * A round ended early settles nothing, so it carries a neutral note, the score it did earn as practice, and Home as its
+ * only way on: no board, no another-round, nothing to celebrate.
+ */
 function Finish({ result }) {
+  const ended = result.outcome === 'ended_early';
+  const scored = !ended || result.answered > 0;
   return (
-    <main className="page done-page" data-testid="spelling-done" data-run-id={result.runId}>
+    <main className="page done-page" data-testid="spelling-done" data-run-id={result.runId} data-outcome={result.outcome}>
       <div className="done-hero">
-        <h1>{t('spelling.doneTitle')}</h1>
-        <p className="done-line" data-testid="spelling-done-score" data-correct={result.correct} data-answered={result.answered}>
-          {singleWordRight(result)
-            ? t('spelling.doneScoreOne')
-            : t('spelling.doneScore', { correct: result.correct, answered: result.answered })}
-        </p>
+        <h1>{ended ? t('spelling.endedTitle') : t('spelling.doneTitle')}</h1>
+        {ended && <p className="done-line" data-testid="spelling-done-note">{t('spelling.endedNote')}</p>}
+        {scored && (
+          <p className="done-line" data-testid="spelling-done-score" data-correct={result.correct} data-answered={result.answered}>
+            {singleWordRight(result)
+              ? t('spelling.doneScoreOne')
+              : t('spelling.doneScore', { correct: result.correct, answered: result.answered })}
+          </p>
+        )}
       </div>
       <div className="stack">
-        <Link to="/family" className="btn btn--big btn--block" data-testid="spelling-family-link">{t('spelling.doneFamily')}</Link>
-        <Link to="/spelling" className="btn btn--secondary btn--big btn--block" data-testid="spelling-again">{t('spelling.doneAgain')}</Link>
+        {!ended && <Link to="/family" className="btn btn--big btn--block" data-testid="spelling-family-link">{t('spelling.doneFamily')}</Link>}
+        {!ended && <Link to="/spelling" className="btn btn--secondary btn--big btn--block" data-testid="spelling-again">{t('spelling.doneAgain')}</Link>}
         <Link to="/" className="btn btn--secondary btn--big btn--block" data-testid="spelling-done-home">{t('lesson.backHome')}</Link>
       </div>
     </main>
@@ -157,6 +174,8 @@ function Round({ runId }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(null); // a short line above the prompt (a stale answer, a quiet clip)
   const [audioFailed, setAudioFailed] = useState(false);
+  const [ending, setEnding] = useState(false); // an end request is on its way
+  const [endError, setEndError] = useState(null); // { offline } of the end request that failed
 
   /** Show a round: a finished one ends the screen, anything else is the next prompt (or the prompt error panel). */
   const apply = useCallback((round) => {
@@ -255,7 +274,11 @@ function Round({ runId }) {
       playSfx(response.attempt.correct ? 'correct' : 'wrong');
     } catch (err) {
       const problem = failure(err);
-      if (problem.reason === 'prompt_stale' || problem.reason === 'run_finished') {
+      if (problem.reason === 'card_not_found') {
+        // The pinned card is gone: read the round, which names this same dead end as its prompt error.
+        setAnswer(null);
+        await load();
+      } else if (problem.reason === 'prompt_stale' || problem.reason === 'run_finished') {
         // The round moved on (another tab, an answer that did arrive): read it and answer what it names now.
         setAnswer(null);
         setNotice(t('spelling.stale'));
@@ -265,6 +288,23 @@ function Round({ runId }) {
       }
     } finally {
       setBusy(false);
+    }
+  };
+
+  // The way out of a prompt that cannot be served: end the round. Nothing is awarded; a repeat answers with the stored
+  // outcome, so a double tap cannot settle anything twice.
+  const endRound = async () => {
+    if (ending) return;
+    setEnding(true);
+    setEndError(null);
+    try {
+      const { result: ended } = await endSpellingRun(runId);
+      setResult(ended);
+      setState(null);
+    } catch (err) {
+      setEndError({ offline: !err?.status });
+    } finally {
+      setEnding(false);
     }
   };
 
@@ -286,7 +326,11 @@ function Round({ runId }) {
     return <Problem text={failureText(error)} onRetry={load} testId="spelling-problem" />;
   }
   if (state.promptError) {
-    return <Problem text={reasonText(state.promptError)} onRetry={load} testId="spelling-prompt-problem" notice />;
+    return (
+      <Problem text={reasonText(state.promptError)}
+        errorText={endError && (endError.offline ? t('app.offline') : t('spelling.endFailed'))}
+        onRetry={load} onEnd={endRound} endBusy={ending} testId="spelling-prompt-problem" notice />
+    );
   }
   if (!state.current) {
     // The round is being completed; a failure keeps a way forward here.

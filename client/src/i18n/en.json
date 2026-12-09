@@ -487,13 +487,18 @@
       "run_finished": "This round is already finished.",
       "run_not_found": "We cannot find this round. It may belong to another account.",
       "audio_missing": "The sound for this word is missing. Try again later.",
-      "card_missing": "This word is no longer in the word list."
+      "card_missing": "This word is no longer in the word list.",
+      "card_not_found": "This word isn't available right now."
     },
     "doneTitle": "Round finished!",
     "doneScore": "{correct} of {answered} words spelled right.",
     "doneScoreOne": "You spelled the word right.",
     "doneFamily": "See the family board",
-    "doneAgain": "Another round"
+    "doneAgain": "Another round",
+    "endRound": "End this round",
+    "endFailed": "The round couldn't end just now. Try again.",
+    "endedTitle": "You ended the round",
+    "endedNote": "This round doesn't add any points."
   },
   "practice": {
     "title": "Practice",

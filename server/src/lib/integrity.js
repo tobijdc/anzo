@@ -3,7 +3,7 @@
 // this finds such rows before they matter. Pure: takes an open database and a loaded content index.
 import { amsterdamDate } from './gamification.js';
 import { itemsDiffer } from './legacy.js';
-import { NATIVE_LANGS } from './langs.js';
+import { NATIVE_LANGS, UI_LANGS } from './langs.js';
 import { USER_TABLES } from './users.js';
 
 /**
@@ -44,6 +44,8 @@ export function checkIntegrity(db, content, { today = amsterdamDate() } = {}) {
 
     // Courses: enrolments name real courses and start levels; the active course is enrolled and not hidden.
     if (!NATIVE_LANGS.includes(u.native_lang)) err(`native_lang "${u.native_lang}" is not a native language (${NATIVE_LANGS.join(', ')})`);
+    // ui_lang has no CHECK since migration 028: the API and this check are what validate it against langs.js.
+    if (!UI_LANGS.includes(u.ui_lang)) err(`ui_lang "${u.ui_lang}" is not an interface language (${UI_LANGS.join(', ')})`);
     const courses = db.prepare('SELECT * FROM user_courses WHERE user_id = ? ORDER BY enrolled_at, track').all(u.id);
     const enrolled = new Set(courses.map((c) => c.track));
     for (const c of courses) {
@@ -207,6 +209,57 @@ export function checkIntegrity(db, content, { today = amsterdamDate() } = {}) {
         nextReviewAt: range(strengths, 'next_review_at'),
       },
     });
+  }
+
+  // Spelling (023+): the invariants the FKs and CHECKs cannot state. Each check is skipped when its table or column
+  // is missing, because the nightly job also runs against a database that predates a migration.
+  // `date(x) IS NOT x` is null-safe: an unparseable day gives NULL, which a `<>` comparison would never count.
+  const count = (sql) => db.prepare(sql).pluck().get();
+  if (hasTable('spelling_attempts') && hasTable('spelling_runs')) {
+    // Beyond the composite FK (run_id, user_id): a row must reach a run of its own user, also with foreign keys off.
+    const unowned = count(`SELECT COUNT(*) FROM spelling_attempts a WHERE NOT EXISTS
+                           (SELECT 1 FROM spelling_runs r WHERE r.id = a.run_id AND r.user_id = a.user_id)`);
+    if (unowned) errors.push(`spelling_attempts: ${unowned} row(s) whose run does not exist or belongs to another user`);
+  }
+  if (hasColumn('spelling_attempts', 'schedule_strength') && hasColumn('spelling_attempts', 'schedule_due_day')) {
+    // The first attempt of a card in a round is the one the schedule follows; a retry repeats it and may be empty.
+    // Attempts written before the schedule columns existed (migration 024) are legitimate and stay NULL, so once the
+    // column of 027 exists only rows the scheduling engine wrote are judged: it always sets the goal and the schedule.
+    const written = hasColumn('spelling_attempts', 'goal_at_answer') ? ' AND goal_at_answer IS NOT NULL' : '';
+    const unscheduled = count(`SELECT COUNT(*) FROM spelling_attempts
+                               WHERE first_attempt = 1 AND (schedule_strength IS NULL OR schedule_due_day IS NULL)${written}`);
+    if (unscheduled) errors.push(`spelling_attempts: ${unscheduled} first attempt(s) without a schedule (schedule_strength or schedule_due_day is NULL)`);
+  }
+  if (hasColumn('spelling_attempts', 'awarded_day') && hasColumn('spelling_attempts', 'award_rank')) {
+    const badDay = count(`SELECT COUNT(*) FROM spelling_attempts
+                          WHERE awarded_day IS NOT NULL AND date(awarded_day) IS NOT awarded_day`);
+    if (badDay) errors.push(`spelling_attempts: ${badDay} awarded row(s) whose awarded_day is not YYYY-MM-DD`);
+    const unpaired = count('SELECT COUNT(*) FROM spelling_attempts WHERE (award_rank IS NULL) <> (awarded_day IS NULL)');
+    // The CHECK added with the column already makes them one award; kept as a cheap guard on a rebuilt table.
+    if (unpaired) errors.push(`spelling_attempts: ${unpaired} row(s) with an award_rank but no awarded_day or the other way round (the schema sets them together)`);
+    if (hasColumn('spelling_attempts', 'eligible')) {
+      // An award is worth points only as one eligible, correct first attempt (XP_SPELLING_DUE); nothing else may carry one.
+      const pointless = count(`SELECT COUNT(*) FROM spelling_attempts
+                               WHERE awarded_day IS NOT NULL AND (first_attempt <> 1 OR correct <> 1 OR eligible <> 1)`);
+      if (pointless) errors.push(`spelling_attempts: ${pointless} award(s) on a row that is not an eligible correct first attempt (worth no points)`);
+    }
+  }
+  if (hasTable('spelling_progress') && hasTable('spelling_cards')) {
+    // An archived card still explains its progress; a card_id no revision ever had does not.
+    const unknownCard = count(`SELECT COUNT(*) FROM spelling_progress p
+                               WHERE NOT EXISTS (SELECT 1 FROM spelling_cards c WHERE c.card_id = p.card_id)`);
+    if (unknownCard) errors.push(`spelling_progress: ${unknownCard} row(s) for a card_id that is in no spelling_cards row (not even archived)`);
+  }
+  if (hasTable('spelling_progress')) {
+    const badDay = count('SELECT COUNT(*) FROM spelling_progress WHERE due_day IS NULL OR date(due_day) IS NOT due_day');
+    if (badDay) errors.push(`spelling_progress: ${badDay} row(s) whose due_day is not YYYY-MM-DD`);
+    const badStrength = count('SELECT COUNT(*) FROM spelling_progress WHERE strength < 1 OR strength > 5');
+    if (badStrength) errors.push(`spelling_progress: ${badStrength} row(s) whose strength is outside 1..5`);
+  }
+  if (hasTable('spelling_runs')) {
+    // The CHECK constraint in 023 already says so; it is one count on a small table and would catch a rebuilt one.
+    const unfinished = count('SELECT COUNT(*) FROM spelling_runs WHERE (finished_at IS NULL) <> (outcome IS NULL)');
+    if (unfinished) errors.push(`spelling_runs: ${unfinished} run(s) whose finished_at and outcome are not both null or both set`);
   }
 
   // Rows of users that no longer exist (every table deleteUser clears).

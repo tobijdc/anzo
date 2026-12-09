@@ -56,7 +56,7 @@ System page). On success one reference is swapped, then `afterLoad` runs. Routes
 | `server/src/lib/langs.js` | the one list of native languages (`NATIVE_LANGS`), interface languages, audiences |
 | `server/src/lib/courses.js` | courses and enrolment: `offeredCourses`, `enrolments`, `visibleCourses`, `activeCourse`/`activeTrack`, `learnsTrack`, `enrol`, `hideCourse`, `setActiveTrack`, `setStartPack`, `xpByTrack`, `withActiveTrack` |
 | `server/src/lib/limiter.js` | in-memory failure limiter (wrong passwords per account) |
-| `server/src/lib/integrity.js` | read-only progress-vs-content check (`npm run check:integrity`): orphan lesson/exercise/item ids, XP = Σ completions, streak dates; `errors` / `warnings` / `info` (legacy attempts and attempts on retired exercises are info) |
+| `server/src/lib/integrity.js` | read-only progress-vs-content check (`npm run check:integrity`): orphan lesson/exercise/item ids, XP = Σ completions, streak dates, the spelling schedule/progress/awards and `users.ui_lang`; `errors` / `warnings` / `info` (legacy attempts and attempts on retired exercises are info) |
 | `server/src/lib/legacy.js` | `attempts.legacy`: `markLegacyAttempts(db, content)` (both directions, at every load) |
 | `server/src/content/store.js` | `loadRuntime`, `createContentStore` (atomic reload), `lockProblemsFor` |
 | `server/src/content/idlock.js` | id-lock logic incl. `retired` (re-exported by `scripts/content/idlock.js`) |

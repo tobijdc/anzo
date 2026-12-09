@@ -126,6 +126,8 @@ export async function runRender({ clips, voices, audioDir, synthesizer, encode, 
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'anzo-render-'));
   let deleted = 0;
+  // files whose stats are already dropped below; unlinked only after the new manifest is in place
+  const remove = [];
   try {
     if (plan.render.length) {
       log(`synthesizing ${plan.render.length} clip(s)…`);
@@ -171,8 +173,8 @@ export async function runRender({ clips, voices, audioDir, synthesizer, encode, 
     }
     for (const f of keepOrphans ? [] : plan.orphans) {
       if (preserveFiles.has(f)) continue;
-      fs.rmSync(path.join(audioDir, f), { force: true });
-      delete stats[f];
+      delete stats[f]; // not in the measures or the manifest built below
+      remove.push(f);
       deleted += 1;
     }
   } finally {
@@ -199,6 +201,10 @@ export async function runRender({ clips, voices, audioDir, synthesizer, encode, 
     fs.writeFileSync(`${manifestFile}.tmp`, text);
     fs.renameSync(`${manifestFile}.tmp`, manifestFile);
   }
+  // Only now, with the measures and the manifest renamed into place, are the orphan files unlinked: a manifest never
+  // names a file that is no longer there, so a crash or a full disk in between leaves the old manifest (still naming
+  // clips that exist) instead of a live manifest pointing at deleted ones. The next render deletes them.
+  for (const f of remove) fs.rmSync(path.join(audioDir, f), { force: true });
 
   const totalBytes = ok.reduce((sum, c) => sum + (stats[c.file]?.bytes ?? 0), 0);
   return {

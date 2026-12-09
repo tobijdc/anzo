@@ -485,6 +485,7 @@ no longer read it.
 | `SESSION_SECRET` | — | 96 hex characters; signs the login cookie. Changing it logs everyone out |
 | `ANZO_DATA_DIR` | `/opt/anzo/data` | Database |
 | `ANZO_AUDIO_DIR` | `/opt/anzo/audio` | Pre-recorded lesson audio (read-only for the service) |
+| `ANZO_SPELLING_AUDIO_SECRET` | — | 64 hex characters; names a spelling bank's clips. Keep it with the backups (a changed value publishes a new bank revision). A bank import refuses without it |
 | `ANZO_CONTENT_DIR` | `/opt/anzo/content` | Content packs and schema |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
 | `TZ` | `Europe/Amsterdam` | Streak days always follow Amsterdam time |
@@ -805,13 +806,15 @@ files. The details: `docs/developer/audio.md`.
   npm run spelling:import -- "$HOME/anzo-banks/de-at.csv"
   ```
 
-  The command uses one fixed sudo rule internally: it hands the CSV to the import worker that runs as `anzo`, because
-  `data/` and `audio/spelling/` are that account's. If it reports that it cannot start as `anzo`, run
-  `./scripts/install-ops.sh` and retry as the developer account — **never** retry as root. A successful import is live at
-  once, without a second restart. The procedure, `--dry-run` behavior, and publication details—including the one-time
-  import needed after an upgrade—are documented in [Audio and spelling banks](developer/audio.md); then play one round at
-  both speeds. A round whose recording is missing can be ended by the learner (*Diese Runde beenden*); restore or
-  re-render the pinned bank revision's audio, and note that a course-progress reset does not touch spelling.
+  A bank import needs `ANZO_SPELLING_AUDIO_SECRET` in `.env` (see the variable table above): without it the command
+  prints a clear message and changes nothing. The command uses one fixed sudo rule internally: it hands the CSV to the
+  import worker that runs as `anzo`, because `data/` and `audio/spelling/` are that account's. If it reports that it cannot
+  start as `anzo`, run `./scripts/install-ops.sh` and retry as the developer account — **never** retry as root. A
+  successful import is live at once, without a second restart. The procedure, `--dry-run` behavior, and publication
+  details—including the one-time import needed after an upgrade—are documented in
+  [Audio and spelling banks](developer/audio.md); then play one round at both speeds. A round whose recording is missing
+  can be ended by the learner (*Diese Runde beenden*); restore or re-render the pinned bank revision's audio, and note
+  that a course-progress reset does not touch spelling.
 - **Voices:** one voice per language, the same for every word and sentence of that language (French for English speakers
   uses the French recordings), named in `content/voices.json` with its speaking speed and a sample sentence: English
   `en_GB-cori-medium`, French `fr_FR-siwis-medium`, Dutch `nl_BE-rdh-medium` (a Belgian voice), German

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validateContent, formatErrors } from '../../server/src/content/validate.js';
 import { parseSpellingBank } from '../../server/src/spelling/bank.js';
-import { clipPacks, clipsForCards, clipsForPacks, readAudioOverrides, readPronunciations } from '../../server/src/audio/clips.js';
+import { clipPacks, clipsForPacks, readAudioOverrides, readPronunciations } from '../../server/src/audio/clips.js';
 
 export { clipsForPacks };
 
@@ -36,21 +36,19 @@ export function readSpellingCards(contentDir = path.join(ROOT, 'content'), suppo
 }
 
 /**
- * Validate content and return the clip list for every available pack and spelling card. `lexicon`: another compiled
- * lexicon's `tracks` (a candidate heard before release); default content/pronunciations.json. `spellingLocales`: the
- * bank's allowed locale tags (default SPELLING_LOCALES).
+ * Validate content and return the clip list for every available pack. `lexicon`: another compiled lexicon's `tracks` (a
+ * candidate heard before release); default content/pronunciations.json. A spelling bank's words are not course audio: they
+ * live in the bank's own immutable store under audio/spelling/, named with the installation's secret, so this renderer
+ * neither renders nor prunes them (a pre-store bank keeps its root clips through the render's preservation snapshot).
  */
 export function collectClips({
   contentDir = path.join(ROOT, 'content'), voices = readVoices(contentDir), lexicon = undefined,
-  spellingLocales = SPELLING_LOCALES,
 } = {}) {
   const { errors, packs } = validateContent({ packsDir: path.join(contentDir, 'packs') });
   if (errors.length) throw new Error(`content is invalid; fix it first:\n${formatErrors(errors)}`);
   const overrides = readAudioOverrides(contentDir);
   const lex = lexicon === undefined ? readPronunciations(contentDir) : lexicon;
-  const packClips = clipsForPacks(clipPacks(packs), voices, overrides, lex);
-  const cardClips = clipsForCards(readSpellingCards(contentDir, spellingLocales), voices, overrides, lex);
-  return [...packClips, ...cardClips].sort((a, b) => a.file.localeCompare(b.file));
+  return clipsForPacks(clipPacks(packs), voices, overrides, lex);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

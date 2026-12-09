@@ -33,29 +33,17 @@ export function filesOnDisk(audioDir) {
 }
 
 /**
- * The first directory that actually holds a pinned clip's file, or null. `pinSources` are authoring sources outside the
- * render target, in lookup order; a spelling import checks the course root, the store being written and the store of the
- * previously committed revision, where a take chosen by ear survives a course prune. The dry run and the real staged
- * copy use this one resolver, so they agree on whether a pin exists.
+ * What needs doing. A clip is reused when its file exists (names are content hashes), and only the target directory is
+ * consulted: a spelling import stages its pinned takes into the store it renders, resolving them by their course (source)
+ * name in scripts/spelling/publish.js, so an opaque store name is never looked for somewhere else.
  */
-export function pinnedFileSource(file, pinSources = []) {
-  for (const dir of pinSources) if (dir && fs.existsSync(path.join(dir, file))) return dir;
-  return null;
-}
-
-/**
- * What needs doing. A clip is reused when its file exists (names are content hashes). `pinSources` are other directories a
- * pinned take may live in (a spelling import stages a pin from the course root or an earlier revision store into its
- * empty revision store); they only answer whether the pin exists, they never count as files of the render target.
- */
-export function planRender(clips, audioDir, { force = false, pinSources = [] } = {}) {
+export function planRender(clips, audioDir, { force = false } = {}) {
   const wanted = new Set(clips.map((c) => c.file));
   const onDisk = new Set(filesOnDisk(audioDir));
-  const pinnedPresent = (c) => onDisk.has(c.file) || pinnedFileSource(c.file, pinSources) !== null;
   // a pinned clip is never rendered (not even with --force): it is the file chosen by ear; a missing one is a failure
   const render = clips.filter((c) => !c.pinned && (force || !onDisk.has(c.file)));
   const reuse = clips.filter((c) => onDisk.has(c.file) && (c.pinned || !force));
-  const lostPins = clips.filter((c) => c.pinned && !pinnedPresent(c));
+  const lostPins = clips.filter((c) => c.pinned && !onDisk.has(c.file));
   const orphans = [...onDisk].filter((f) => !wanted.has(f)).sort();
   return { render, reuse, orphans, lostPins };
 }

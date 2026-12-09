@@ -151,6 +151,12 @@ app_settings  key PK, value, updated_at, updated_by (the admin's username as tex
               its immutable audio store is audio/spelling/<revision>/)
 ```
 
+That store's `manifest.json` is a file, not a table: `clips` maps each card's word and example sentence per track and speed to
+a clip file, and `files[file]` carries the clip's byte count and `sourceFile` — the course file name the sealed clip was
+rendered from, which is how a later import finds a pinned take in that store. The secret that seals those names
+(`ANZO_SPELLING_AUDIO_SECRET`) is not in the database: it lives in `.env` next to `SESSION_SECRET`, and it is not part of a
+backup of the database.
+
 014 (`014_audio_lab.sql`) created `lab_votes`, the votes of a former Admin → Audio lab; 015 (`015_lab_both_bad.sql`, a table
 rebuild) widened its `vote`; 018 (`018_drop_lab_votes.sql`) drops it.
 

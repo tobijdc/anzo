@@ -21,7 +21,7 @@ import { loadConfig } from '../../server/src/config.js';
 import { openDb, openDbReadOnly, runMigrations } from '../../server/src/db/index.js';
 import { readVoices, SPELLING_LOCALES } from '../render-audio/collect.js';
 import { lameEncode, modelPath, piperSynthesizer } from '../render-audio/tools.js';
-import { formatBankError, formatUnresolved, publishSpellingBank, SpellingBankError, SpellingCoverageError, SpellingRenderError, validateBank } from './publish.js';
+import { formatBankError, formatUnresolved, isNamingKey, publishSpellingBank, SpellingBankError, SpellingCoverageError, SpellingRenderError, validateBank } from './publish.js';
 
 // The installation whose data/ and audio/ the service user owns; the import worker there runs as `anzo`.
 export const INSTALLED_ROOT = '/opt/anzo';
@@ -39,6 +39,10 @@ export const WORKER_STARTED = 'anzo-spelling-worker-started\n';
 const NOT_READY = 'The live spelling database is not ready; nothing was changed. Restart anzo and wait for /api/live before retrying.';
 const NOT_STARTED = 'Spelling import could not start as anzo; nothing was changed. Run ./scripts/install-ops.sh and retry as the developer account.';
 const INTERRUPTED = 'Spelling import was interrupted. Check the live bank revision before retrying.';
+
+/** The one thing an import cannot do without: the secret that names a bank's clips (never generated, never defaulted). */
+export const NAMING_KEY_REQUIRED = 'Spelling import needs ANZO_SPELLING_AUDIO_SECRET in .env: a 64-character lowercase hex secret '
+  + '(node -p "require(\'node:crypto\').randomBytes(32).toString(\'hex\')"). Nothing was changed.';
 
 /** The command's arguments; unknown flags and extra files are errors. */
 export function parseArgs(argv) {
@@ -93,14 +97,14 @@ export function reportImportError(err, { error = console.error } = {}) {
  * success, { code: 1, error } on a validation, rendering or database failure.
  */
 export async function runImport({
-  file, csvText, db, audioDir, contentDir = null, supportedLocales = SPELLING_LOCALES,
+  file, csvText, db, audioDir, namingKey, contentDir = null, supportedLocales = SPELLING_LOCALES,
   voices, dryRun = false, synthesizer, encode, modelPath: modelPathFn,
   render, planClips, now, hooks, log = console.log, error = console.error,
 }) {
   try {
     const text = csvText ?? fs.readFileSync(file, 'utf8');
     const result = await publishSpellingBank({
-      db, csvText: text, supportedLocales, voices, audioDir, contentDir,
+      db, csvText: text, namingKey, supportedLocales, voices, audioDir, contentDir,
       synthesizer, encode, modelPath: modelPathFn, render, planClips, now, dryRun, hooks, log,
     });
     report(result, { log });
@@ -134,9 +138,14 @@ function liveSchemaVersion(dataDir) {
  * opens anything; without that line nothing ran as `anzo`. Returns { code }.
  */
 export function launchInstalledImport(csvText, {
-  dryRun = false, spawn = spawnSync, rootDir = INSTALLED_ROOT,
+  dryRun = false, spawn = spawnSync, rootDir = INSTALLED_ROOT, namingKey = undefined,
   out = (text) => process.stdout.write(text), error = console.error,
 } = {}) {
+  // Before dispatching: the worker cannot name a clip without the secret, so nothing is handed to sudo.
+  if (!isNamingKey(namingKey)) {
+    error(NAMING_KEY_REQUIRED);
+    return { code: 1 };
+  }
   // Exactly the argument lists deploy/anzo-jobs.sudoers authorises, and the CSV on stdin, never in an argument.
   const child = spawn('sudo', ['-n', '-u', 'anzo', '/usr/bin/node',
     path.join(rootDir, 'scripts/spelling/import.js'), '--stdin', ...(dryRun ? ['--dry-run'] : [])], {
@@ -180,6 +189,12 @@ async function workerMain(argv) {
     reportImportError(err, { error: console.error });
     return 1;
   }
+  // loadConfig() has read .env by now; a missing secret is refused here, before the start marker and any write.
+  const namingKey = process.env.ANZO_SPELLING_AUDIO_SECRET;
+  if (!isNamingKey(namingKey)) {
+    console.error(NAMING_KEY_REQUIRED);
+    return 1;
+  }
   // Everything after this line may have written audio or committed cards; the launcher reports the difference.
   process.stdout.write(WORKER_STARTED);
 
@@ -204,7 +219,7 @@ async function workerMain(argv) {
     try {
       const voices = readVoices(config.contentDir);
       const outcome = await runImport({
-        csvText, db, audioDir: config.audioDir, contentDir: config.contentDir, voices,
+        csvText, db, audioDir: config.audioDir, namingKey, contentDir: config.contentDir, voices,
         dryRun: true, synthesizer: piperSynthesizer, encode: lameEncode, modelPath,
       });
       return outcome.code;
@@ -217,7 +232,7 @@ async function workerMain(argv) {
   try {
     const voices = readVoices(config.contentDir);
     const outcome = await runImport({
-      csvText, db, audioDir: config.audioDir, contentDir: config.contentDir, voices,
+      csvText, db, audioDir: config.audioDir, namingKey, contentDir: config.contentDir, voices,
       dryRun: false, synthesizer: piperSynthesizer, encode: lameEncode, modelPath,
     });
     return outcome.code;
@@ -251,12 +266,18 @@ export async function main(argv = process.argv.slice(2), { spawn = spawnSync, ro
   }
 
   const config = loadConfig();
+  // The clip-naming secret comes from .env (loadConfig reads it) or the environment, never from SESSION_SECRET.
+  const namingKey = process.env.ANZO_SPELLING_AUDIO_SECRET;
+  if (!isNamingKey(namingKey)) {
+    console.error(NAMING_KEY_REQUIRED);
+    return 1;
+  }
   if ((rootDir ?? config.rootDir) === INSTALLED_ROOT) {
     if (process.getuid?.() === 0) {
       console.error('Run spelling:import as the developer account, without sudo; nothing was changed.');
       return 1;
     }
-    return launchInstalledImport(csvText, { dryRun: args.dryRun, spawn }).code;
+    return launchInstalledImport(csvText, { dryRun: args.dryRun, spawn, namingKey }).code;
   }
 
   if (args.dryRun) {
@@ -274,7 +295,7 @@ export async function main(argv = process.argv.slice(2), { spawn = spawnSync, ro
       }
       const voices = readVoices(config.contentDir);
       const outcome = await runImport({
-        csvText, db, audioDir: config.audioDir, contentDir: config.contentDir, voices,
+        csvText, db, audioDir: config.audioDir, namingKey, contentDir: config.contentDir, voices,
         dryRun: true, synthesizer: piperSynthesizer, encode: lameEncode, modelPath,
       });
       return outcome.code;
@@ -288,7 +309,7 @@ export async function main(argv = process.argv.slice(2), { spawn = spawnSync, ro
     runMigrations(db);
     const voices = readVoices(config.contentDir);
     const outcome = await runImport({
-      csvText, db, audioDir: config.audioDir, contentDir: config.contentDir, voices,
+      csvText, db, audioDir: config.audioDir, namingKey, contentDir: config.contentDir, voices,
       dryRun: args.dryRun, synthesizer: piperSynthesizer, encode: lameEncode, modelPath,
     });
     return outcome.code;

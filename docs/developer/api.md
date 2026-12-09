@@ -164,9 +164,13 @@ POST /api/admin/preview/attempt {exerciseId, answer}       admin: grades any loa
                                                            (+ preview: true); stores nothing (Admin → Levels → Preview)
 ```
 
-`/audio/<track>/<16 hex>.mp3` are the only files served from
+`/audio/<track>/<16 hex>.mp3` and `/audio/spelling/<revision>/<track>/<16 hex>.mp3` are the only files served from
 `audio/` (`audio/mpeg`, `Accept-Ranges`, clips `immutable` for a year). Everything else under
-`/audio`, notably `manifest.json`, is 404: it maps text to files and would reveal listening answers.
+`/audio`, notably `manifest.json`, is 404: it maps text to files and would reveal listening answers. A course clip's name
+is a hash of its text and the public voice settings, so it hides nothing; a spelling bank's store clips are named with a
+per-installation secret (`ANZO_SPELLING_AUDIO_SECRET`, `server/src/audio/store.js`), so a URL cannot be matched to a
+guessed word. A bank published before the stores existed keeps its old root clip names, and rounds pinned to it keep
+resolving them; re-importing the bank publishes a new revision with sealed names.
 
 Spelling answers never leave the server before they are earned: `summary`, `runs` and the state of a round carry no
 word, example sentence, queue or remaining card list, only opaque clip URLs and a `promptId` that names one *occurrence*

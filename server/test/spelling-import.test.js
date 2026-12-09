@@ -10,14 +10,17 @@ import { openMemoryDb } from '../src/db/index.js';
 import { seedUsers } from '../src/lib/users.js';
 import { spellingCardId } from '../src/spelling/cards.js';
 import { readBankRevision, readLiveCards, spellingStoreDir } from '../../scripts/spelling/publish.js';
+import { spellingClipFile } from '../src/audio/store.js';
 import { filesOnDisk } from '../../scripts/render-audio/render.js';
-import { launchInstalledImport, main, runImport, WORKER_STARTED } from '../../scripts/spelling/import.js';
+import { launchInstalledImport, main, NAMING_KEY_REQUIRED, runImport, WORKER_STARTED } from '../../scripts/spelling/import.js';
 
 const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'anzo-render-spelling-import-'));
 afterAll(() => fs.rmSync(tmpRoot, { recursive: true, force: true }));
 
 const HEADER = 'language,word,example_sentence,category\n';
 const LOCALES = ['de-AT'];
+// The clip-naming secret every import in this file is given (ANZO_SPELLING_AUDIO_SECRET in an installation).
+const NAMING_KEY = 'a1'.repeat(32);
 const VOICES = {
   de: {
     voice: 'de_DE-test-medium', speaker: null, lengthScale: 1.1, slowLengthScale: 1.6,
@@ -52,9 +55,9 @@ function setup(name) {
   return { db, audioDir, tools: fakeTools() };
 }
 
-function importBank(bank, { db, audioDir, tools = fakeTools(), ...options }) {
+function importBank(bank, { db, audioDir, tools = fakeTools(), namingKey = NAMING_KEY, ...options }) {
   return runImport({
-    csvText: bank, db, audioDir, voices: VOICES, supportedLocales: LOCALES,
+    csvText: bank, db, audioDir, namingKey, voices: VOICES, supportedLocales: LOCALES,
     synthesizer: tools.synthesizer, encode: tools.encode, modelPath: tools.modelPath,
     log: () => {}, error: () => {}, ...options,
   });
@@ -442,8 +445,10 @@ describe('spelling bank import', () => {
     bareDb.close();
     const previousDataDir = process.env.ANZO_DATA_DIR;
     const previousDotenv = process.env.ANZO_DOTENV;
+    const previousSecret = process.env.ANZO_SPELLING_AUDIO_SECRET;
     process.env.ANZO_DATA_DIR = dataDir;
     process.env.ANZO_DOTENV = '0';
+    process.env.ANZO_SPELLING_AUDIO_SECRET = NAMING_KEY;
     const output = vi.spyOn(console, 'log').mockImplementation(() => {});
     try {
       expect(await main([bankFile, '--dry-run'])).toBe(0);
@@ -457,13 +462,15 @@ describe('spelling bank import', () => {
       else process.env.ANZO_DATA_DIR = previousDataDir;
       if (previousDotenv === undefined) delete process.env.ANZO_DOTENV;
       else process.env.ANZO_DOTENV = previousDotenv;
+      if (previousSecret === undefined) delete process.env.ANZO_SPELLING_AUDIO_SECRET;
+      else process.env.ANZO_SPELLING_AUDIO_SECRET = previousSecret;
     }
   });
 
   it('fails loudly, before any write, when the bank track has no configured voice', async () => {
     const { db, audioDir, tools } = setup('no-voice');
     const outcome = await runImport({
-      csvText: BANK, db, audioDir, voices: {}, supportedLocales: LOCALES,
+      csvText: BANK, db, audioDir, namingKey: NAMING_KEY, voices: {}, supportedLocales: LOCALES,
       synthesizer: tools.synthesizer, encode: tools.encode, modelPath: tools.modelPath,
       log: () => {}, error: () => {},
     });
@@ -474,6 +481,66 @@ describe('spelling bank import', () => {
     expect(readBankRevision(db)).toBeNull();
     expect(fs.existsSync(path.join(audioDir, 'manifest.json'))).toBe(false);
     expect(storeDirs(audioDir)).toEqual([]);
+  });
+
+  it('refuses a malformed ANZO_SPELLING_AUDIO_SECRET from .env, before it opens or creates anything', async () => {
+    const dataDir = path.join(tmpRoot, 'bad-secret-data');
+    const bankFile = path.join(tmpRoot, 'bad-secret-bank.csv');
+    fs.mkdirSync(dataDir, { recursive: true });
+    fs.writeFileSync(bankFile, BANK);
+    const previous = { data: process.env.ANZO_DATA_DIR, dotenv: process.env.ANZO_DOTENV, secret: process.env.ANZO_SPELLING_AUDIO_SECRET };
+    process.env.ANZO_DATA_DIR = dataDir;
+    process.env.ANZO_DOTENV = '0';
+    process.env.ANZO_SPELLING_AUDIO_SECRET = 'A'.repeat(64); // uppercase is not a byte-for-byte 64-character hex secret
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const output = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      expect(await main([bankFile])).toBe(1);
+      expect(error).toHaveBeenCalledWith(NAMING_KEY_REQUIRED);
+      expect(output).not.toHaveBeenCalled();
+      expect(fs.readdirSync(dataDir)).toEqual([]); // no database was created or migrated
+    } finally {
+      error.mockRestore();
+      output.mockRestore();
+      if (previous.data === undefined) delete process.env.ANZO_DATA_DIR;
+      else process.env.ANZO_DATA_DIR = previous.data;
+      if (previous.dotenv === undefined) delete process.env.ANZO_DOTENV;
+      else process.env.ANZO_DOTENV = previous.dotenv;
+      if (previous.secret === undefined) delete process.env.ANZO_SPELLING_AUDIO_SECRET;
+      else process.env.ANZO_SPELLING_AUDIO_SECRET = previous.secret;
+    }
+  });
+
+  it('refuses to publish without a clip-naming secret, and changes nothing', async () => {
+    const { db, audioDir, tools } = setup('no-naming-key');
+    for (const namingKey of [undefined, '', 'not-a-secret', 'A'.repeat(64), 'a'.repeat(63)]) {
+      const outcome = await runImport({
+        csvText: BANK, db, audioDir, namingKey, voices: VOICES, supportedLocales: LOCALES,
+        synthesizer: tools.synthesizer, encode: tools.encode, modelPath: tools.modelPath,
+        log: () => {}, error: () => {},
+      });
+      expect(outcome.code).toBe(1);
+      expect(outcome.error.name).toBe('SpellingNamingKeyError');
+    }
+    expect(readLiveCards(db)).toEqual([]);
+    expect(readBankRevision(db)).toBeNull();
+    expect(storeDirs(audioDir)).toEqual([]);
+    expect(tools.calls).toHaveLength(0);
+    expect(fs.existsSync(path.join(audioDir, 'manifest.json'))).toBe(false);
+  });
+
+  it('names a store\'s clips with the secret it was given, never with the public course name', async () => {
+    const { db, audioDir } = setup('naming-key');
+    const outcome = await importBank(BANK, { db, audioDir });
+    expect(outcome.code).toBe(0);
+    const man = storeManifest(audioDir, outcome.result.revision);
+    expect(man.clips.de.normal.Apfel).toMatch(/^de\/[0-9a-f]{16}\.mp3$/);
+    // every store file is sealed from the provenance it records: one key and source name always give the same name
+    for (const [file, entry] of Object.entries(man.files)) {
+      expect(entry.sourceFile).toMatch(/^de\/[0-9a-f]{16}\.mp3$/);
+      expect(file).toBe(spellingClipFile(NAMING_KEY, entry.sourceFile));
+      expect(file).not.toBe(entry.sourceFile);
+    }
   });
 });
 
@@ -494,7 +561,7 @@ describe('the installed spelling import', () => {
     for (const [dryRun, tail] of [[false, ['--stdin']], [true, ['--stdin', '--dry-run']]]) {
       const { calls, spawn } = fakeSpawn();
       const out = vi.fn();
-      expect(launchInstalledImport(BANK, { dryRun, spawn, out, error: () => {} }).code).toBe(0);
+      expect(launchInstalledImport(BANK, { dryRun, spawn, namingKey: NAMING_KEY, out, error: () => {} }).code).toBe(0);
       expect(calls).toHaveLength(1);
       expect(calls[0].command).toBe('sudo');
       expect(calls[0].args).toEqual(['-n', '-u', 'anzo', '/usr/bin/node', '/opt/anzo/scripts/spelling/import.js', ...tail]);
@@ -505,10 +572,38 @@ describe('the installed spelling import', () => {
     }
   });
 
+  it('refuses without a usable clip-naming secret, before it spawns anything', () => {
+    const { calls, spawn } = fakeSpawn();
+    for (const namingKey of [undefined, '', 'not-a-secret', 'A'.repeat(64), 'a'.repeat(63)]) {
+      const error = vi.fn();
+      expect(launchInstalledImport(BANK, { spawn, namingKey, out: () => {}, error }).code).toBe(1);
+      expect(error).toHaveBeenCalledWith(NAMING_KEY_REQUIRED);
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it('refuses at the launcher, before the sudo dispatch, when .env carries no secret', async () => {
+    const bankFile = path.join(tmpRoot, 'no-secret-bank.csv');
+    fs.writeFileSync(bankFile, BANK);
+    const { calls, spawn } = fakeSpawn();
+    const previousSecret = process.env.ANZO_SPELLING_AUDIO_SECRET;
+    delete process.env.ANZO_SPELLING_AUDIO_SECRET;
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(await main([bankFile], { spawn, rootDir: '/opt/anzo' })).toBe(1);
+      expect(calls).toEqual([]);
+      expect(error).toHaveBeenCalledWith(NAMING_KEY_REQUIRED);
+    } finally {
+      error.mockRestore();
+      if (previousSecret === undefined) delete process.env.ANZO_SPELLING_AUDIO_SECRET;
+      else process.env.ANZO_SPELLING_AUDIO_SECRET = previousSecret;
+    }
+  });
+
   it('forwards what the worker reported, without its start marker', () => {
     const { spawn } = fakeSpawn({ status: 0, signal: null, stdout: `${WORKER_STARTED}3 card(s): 3 added\nbank revision: spelling-abc\n` });
     const out = vi.fn();
-    expect(launchInstalledImport(BANK, { spawn, out, error: () => {} }).code).toBe(0);
+    expect(launchInstalledImport(BANK, { spawn, namingKey: NAMING_KEY, out, error: () => {} }).code).toBe(0);
     expect(out).toHaveBeenCalledWith('3 card(s): 3 added\nbank revision: spelling-abc\n');
   });
 
@@ -521,7 +616,7 @@ describe('the installed spelling import', () => {
       const { spawn } = fakeSpawn(failure);
       const out = vi.fn();
       const error = vi.fn();
-      expect(launchInstalledImport(BANK, { spawn, out, error }).code).toBe(1);
+      expect(launchInstalledImport(BANK, { spawn, namingKey: NAMING_KEY, out, error }).code).toBe(1);
       expect(out).not.toHaveBeenCalled();
       expect(error.mock.calls[0][0]).toBe('Spelling import could not start as anzo; nothing was changed. Run ./scripts/install-ops.sh and retry as the developer account.');
       if (failure.error) expect(error.mock.calls[1][0]).toMatch(/sudo: a password is required/);
@@ -537,7 +632,7 @@ describe('the installed spelling import', () => {
     for (const failure of failures) {
       const { spawn } = fakeSpawn(failure);
       const error = vi.fn();
-      expect(launchInstalledImport(BANK, { spawn, out: () => {}, error }).code).toBe(1);
+      expect(launchInstalledImport(BANK, { spawn, namingKey: NAMING_KEY, out: () => {}, error }).code).toBe(1);
       expect(error.mock.calls[0][0]).toBe('Spelling import was interrupted. Check the live bank revision before retrying.');
       expect(error.mock.calls[0][0]).not.toMatch(/nothing was changed/);
     }

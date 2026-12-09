@@ -1,7 +1,9 @@
 // Shared, pure audio-clip logic used by the render pipeline (scripts/render-audio) and the server.
 // Audio is derived from text: a clip's file name is a hash of (voice, speaker, lengthScale, text — plus, when they apply, the
-// override, the pronunciation lexicon's phoneme blocks and the carrier sentence), so a URL never reveals the word and
-// changing the voice or speed produces different files.
+// override, the pronunciation lexicon's phoneme blocks and the carrier sentence), so changing the voice or speed produces
+// different files and unchanged content re-renders nothing. The name is a public content key, not a secret: every input but
+// the text is public, so anyone can hash candidate texts. A spelling bank's store therefore seals its clip names with an
+// installation secret (server/src/audio/store.js).
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -144,7 +146,9 @@ export function synthOverride(entry) {
 
 /**
  * Content-addressed file name, relative to the audio dir: "<track>/<sha1[0:16]>.mp3". A per-clip synthesis override is part
- * of the key (so changing it renders anew); a clip without one keeps the name it always had.
+ * of the key (so changing it renders anew); a clip without one keeps the name it always had. This is a dedupe and cache key
+ * for content the learner may hear or read anyway, not an opaque URL: the text and every other input can be guessed, so a
+ * spelling bank's hidden answers are named with a secret instead (server/src/audio/store.js).
  */
 export function clipFile(track, { voice, speaker, lengthScale }, text, override = null, { said = null, carrier = null } = {}) {
   const o = synthOverride(override);

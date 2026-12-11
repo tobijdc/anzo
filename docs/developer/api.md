@@ -48,13 +48,20 @@ GET  /api/practice/summary                                 { unlocked, due (voca
 POST /api/practice/start {mode: 'due'|'mistakes'}          201 { session: { id, mode, exercises: [{id, lessonId, packId}] } } | 409 practice_locked | no_mistakes
 POST /api/practice/:id/attempt {exerciseId,answer}         like a lesson attempt; the exercise must be in that session; first_try computed server-side
 POST /api/practice/:id/complete {startedAt?}               { xpEarned, score, firstTryCorrect, total, stats, dailyGoal, badges } | 400 practice_incomplete | 409 practice_finished
-GET  /api/spelling/summary                                 learner: can this child practise spelling now? { bank: {published, words}, due (words due today),
-                                                           fresh (never seen), openRun: {id, startedAt} | null, canStart, reason: null | no_bank | nothing_due |
-                                                           no_cards }. Spelling is no course: it only reads the spelling bank and this learner's words; an open run
-                                                           remains resumable across bank changes and card removal, using the card text pinned when it started
-POST /api/spelling/runs                                    learner, empty body: start a round, or resume this learner's unfinished run, even across bank changes →
+GET  /api/spelling/summary                                 learner: can this child practise spelling now? { bank: {published, words}, scope?: {words, categoryCount,
+                                                           focusCount}, due (words due today), fresh (never seen), openRun: {id, startedAt} | null, canStart,
+                                                           reason: null | no_bank | no_scope_words | nothing_due | no_cards }. Spelling is no course: it only reads
+                                                           the spelling bank and this learner's words. scope is absent for an account without a restriction, and
+                                                           its counts (never labels, words or card ids) are the stored list lengths and the live cards they match;
+                                                           due and fresh already exclude everything the account may not practise. no_scope_words means a stored
+                                                           selection matches no live word; the reason order is no_bank, no_scope_words, nothing_due, no_cards. An
+                                                           open run remains resumable across bank and scope changes, using the card text pinned when it started
+POST /api/spelling/runs                                    learner, empty body (a spellingScope in the body is ignored): start a round, or resume this learner's
+                                                           unfinished run, even across bank changes →
                                                            201 { created: true, state } | 200 { created: false, state } (a second tab converges on the same
-                                                           run) | 409 no_bank / nothing_due / no_cards (only when no run is open)
+                                                           run) | 409 no_bank / no_scope_words / nothing_due / no_cards (only when no run is open). The stored
+                                                           selection is read inside the same immediate transaction that starts the run, so a concurrent import or
+                                                           account edit cannot slip between the check and the start
 GET  /api/spelling/runs/:id                                learner: a round's state, and reading starts, changes and extends nothing: { run: {id, startedAt,
                                                            finishedAt, outcome, finished}, answered, total (prompts in the round: answered plus the queue, which
                                                            gains the delayed retry of a miss), finished, current: {promptId, lang, word, sentence} | null,
@@ -85,10 +92,35 @@ POST /api/progress/reset {scope:'track'|'pack',track?,packId?,password,confirm} 
 GET  /api/admin/users                                      admin (403 forbidden; 403 must_change_password until the admin changes a seeded/reset password)
                                                            { users: [… courses: [{track, hidden}]], nativeLangs, audiences }
 POST /api/admin/users {username,displayName,role,nativeLang?,audience?,uiLang,avatar,avatarBg,password,mustChangePassword?,showOnLogin?,
-                       canSelfReset?,canSelfEnroll?,course?: {track, startPack?}}   (course: the first course, same transaction)
-                                                           201 { user } | 400 { error: invalid_user, fields: {field: code}, min? }
-GET  /api/admin/users/:id                                  { user } | 404 user_not_found
-PATCH /api/admin/users/:id {…all but username, password?, boardHidden? (bool)}  { user } | 400 invalid_user | 409 last_admin | cannot_demote_self
+                       canSelfReset?,canSelfEnroll?,course?: {track, startPack?},
+                       spellingScope?: {categories?: string[] | null, focusCardIds?: string[] | null} | null}
+                                                           (course: the first course, same transaction) 201 { user, spellingFocusCards } | 400
+                                                           { error: invalid_user, fields: {field: code}, min? }. A missing spellingScope creates an
+                                                           unrestricted account; the account, its first course and the selection are created together or
+                                                           refused together
+GET  /api/admin/users/:id                                  { user, spellingFocusCards } | 404 user_not_found. The detail, create and patch envelopes add
+                                                           user.spellingScope: {categories: string[] | null, focusCardIds: string[] | null}; null is no restriction,
+                                                           [] an explicit selection of nothing. spellingFocusCards describes the stored focus ids:
+                                                           [{cardId, locale, word, category, live}] from the live row, else the most recent archived revision, else
+                                                           the bare id with null fields and live: false; [] when there is no focus list. The admin listing has
+                                                           no scope and no focus readback; a restricted learner summary carries counts only, and a graded
+                                                           attempt keeps its post-grade correction contract (the submitted answer, and the expected spelling
+                                                           for that occurrence). No learner response carries a scope, a raw label, a card id or a pin
+PATCH /api/admin/users/:id {…all but username, password?, boardHidden? (bool), spellingScope?}  { user, spellingFocusCards } | 400 invalid_user
+                                                           (fields: spellingScope, spellingScope.categories or spellingScope.focusCardIds; code invalid |
+                                                           unavailable) | 409 last_admin | cannot_demote_self. An omitted spellingScope keeps both dimensions; null
+                                                           clears both; an object replaces each list it names and keeps the other (focusCardIds: null clears only
+                                                           focus). Each list holds at most 128 entries, ids are 16 lowercase hex (a stable card id, not a row id),
+                                                           and a newly added category or id must be live in the bank, so a stored selection survives a rename or an
+                                                           archived word. A focused word may lie outside the selected categories: the two intersect when a round is
+                                                           selected. Every invalid dimension is reported and nothing is written; the check and the write share one
+                                                           immediate transaction
+GET  /api/admin/spelling/categories                        admin: { categories: [{category, words}] } — the live bank's labels with their live word counts,
+                                                           sorted byte for byte; [] for an empty bank. Operator data: a label can itself be a target word
+GET  /api/admin/spelling/cards?q=…                         admin: { cards: [{cardId, locale, word, category}], hasMore } — the live words whose word contains the
+                                                           query as a literal, case-sensitive substring (instr(word, ?)), ordered by word, locale, card id; at most 50
+                                                           cards, hasMore when more matched. The query is trimmed and NFC-normalised and must then be 1..100 UTF-16
+                                                           units: 400 { error: invalid_query } otherwise. Operator data: never sent to a learner
 DELETE /api/admin/users/:id {confirmUsername}              204 | 409 last_admin | cannot_delete_self | 400 confirm_mismatch
 POST /api/admin/users/:id/password {next}
 GET  /api/admin/users/:id/courses                          the user's courses incl. hidden (hidden, offered) + offered ones not enrolled

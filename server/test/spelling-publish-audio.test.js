@@ -55,6 +55,11 @@ const BANK_A_NEW_EXAMPLE = bank(
 const BANK_WITHOUT_HAUS = bank(
   ['de-AT', 'Schule', 'Die Schule ist groß.', 'Nomen'],
 );
+// The same words and example sentences under another category label: a rename, not a new word.
+const BANK_A_RENAMED_CATEGORY = bank(
+  ['de-AT', 'Haus', 'Das Haus ist alt.', 'Substantive'],
+  ['de-AT', 'Schule', 'Die Schule ist groß.', 'Substantive'],
+);
 
 function fakeTools() {
   const calls = [];
@@ -105,6 +110,17 @@ async function login(app, username = 'kid1') {
   expect(res.status).toBe(200);
   return agent;
 }
+
+/** An admin agent past the forced password change: Admin → Users is where an account's category selection is set. */
+async function adminAgent(app) {
+  const agent = await login(app, 'admin');
+  expect((await agent.post('/api/auth/password').send({ current: 'admin', next: 'beheer-test-1' })).status).toBe(204);
+  return agent;
+}
+
+const userId = (db, username) => db.prepare('SELECT id FROM users WHERE username = ?').pluck().get(username);
+const progressRows = (db, id) => db.prepare(`SELECT card_id, strength, due_day FROM spelling_progress
+                                            WHERE user_id = ? ORDER BY card_id`).all(id);
 
 const runRow = (db, runId) => db.prepare('SELECT * FROM spelling_runs WHERE id = ?').get(runId);
 const pinnedCards = (db, runId) => JSON.parse(runRow(db, runId).pinned_cards);
@@ -1322,6 +1338,69 @@ describe('spelling publication and serving', () => {
       expect((await kid2.get(pair.audio)).status).toBe(200);
       expect((await kid2.get(pair.audioSlow)).status).toBe(200);
     }
+  });
+
+  // A category rename is the operator's decision, not the learner's: publishing may change what is eligible, but it never
+  // edits an account's saved selection and never re-dates a schedule.
+  it('publishing a renamed category keeps the saved selection and progress', async () => {
+    const { db, audioDir } = setup('renamed-category');
+    expect((await importBank(BANK_A, { db, audioDir })).code).toBe(0);
+    const app = makeApp(db, audioDir);
+    const admin = await adminAgent(app);
+    const kid = await login(app);
+    const kidId = userId(db, 'kid1');
+
+    // The account may practise exactly the label the bank publishes.
+    const set = await admin.patch(`/api/admin/users/${kidId}`).send({ spellingScope: { categories: ['Nomen'] } });
+    expect(set.status).toBe(200);
+    expect(set.body.user.spellingScope).toEqual({ categories: ['Nomen'], focusCardIds: null });
+    expect((await kid.get('/api/spelling/summary')).body).toMatchObject({
+      scope: { words: 2, categoryCount: 1, focusCount: null }, due: 0, fresh: 2, canStart: true, reason: null,
+    });
+
+    // A finished round leaves a real schedule behind; those rows are what a publish must not touch.
+    const started = await kid.post('/api/spelling/runs');
+    expect(started.status).toBe(201);
+    await finishPinnedRound(kid, db, started.body.state.run.id);
+    const scheduled = progressRows(db, kidId);
+    expect(scheduled).toHaveLength(2);
+
+    // The next publication keeps both words and renames their category.
+    const renamed = await importBank(BANK_A_RENAMED_CATEGORY, { db, audioDir });
+    expect(renamed.code).toBe(0);
+    expect(readLiveCards(db).map((card) => [card.word, card.category]).sort())
+      .toEqual([['Haus', 'Substantive'], ['Schule', 'Substantive']]);
+
+    // The import changed eligibility and nothing else: the saved label is still exactly what the admin chose, and the
+    // admin catalog stays live-only, so it does not offer the vanished label (that comes from the saved selection).
+    expect((await admin.get(`/api/admin/users/${kidId}`)).body.user.spellingScope.categories).toEqual(['Nomen']);
+    expect((await admin.get('/api/admin/spelling/categories')).body)
+      .toEqual({ categories: [{ category: 'Substantive', words: 2 }] });
+
+    // The learner is offered nothing: the selection has no live words, and nothing falls back to the wider bank.
+    expect((await kid.get('/api/spelling/summary')).body).toMatchObject({
+      scope: { words: 0, categoryCount: 1, focusCount: null }, due: 0, fresh: 0, canStart: false, reason: 'no_scope_words',
+    });
+    expect((await kid.post('/api/spelling/runs')).body).toEqual({ error: 'no_scope_words' });
+    expect(progressRows(db, kidId)).toEqual(scheduled); // same strengths, same due days: never paused or re-dated
+    expect(db.prepare('SELECT spelling_categories FROM users WHERE id = ?').pluck().get(kidId)).toBe('["Nomen"]');
+
+    // Saving the still-selected stale label works: a retained value stays valid after it went stale.
+    const kept = await admin.patch(`/api/admin/users/${kidId}`).send({ spellingScope: { categories: ['Nomen'] } });
+    expect(kept.status).toBe(200);
+    expect(kept.body.user.spellingScope.categories).toEqual(['Nomen']);
+
+    // The operator's repair: tick the new label, remove the vanished one. The word is selectable again on its old schedule.
+    const repaired = await admin.patch(`/api/admin/users/${kidId}`).send({ spellingScope: { categories: ['Substantive'] } });
+    expect(repaired.status).toBe(200);
+    expect((await kid.get('/api/spelling/summary')).body).toMatchObject({
+      scope: { words: 2, categoryCount: 1 }, due: 0, fresh: 0, canStart: false, reason: 'nothing_due',
+    });
+    db.prepare("UPDATE spelling_progress SET due_day = '2000-01-01' WHERE user_id = ?").run(kidId);
+    const again = await kid.post('/api/spelling/runs');
+    expect(again.status).toBe(201);
+    expect(Object.values(pinnedCards(db, again.body.state.run.id)).map((card) => card.word).sort()).toEqual(['Haus', 'Schule']);
+    expect(progressRows(db, kidId).map((row) => row.card_id)).toEqual(scheduled.map((row) => row.card_id));
   });
 
 });

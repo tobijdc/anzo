@@ -97,3 +97,25 @@ sample) (`courses.js` also exports `coursesView`, used by Admin → Users) |
    equals the lesson's playable exercise count, awards XP, updates streak and `lesson_progress`, stores the duration
    (clamped 1 s … 60 min), then records the daily goal and awards badges; the response carries `{badges, dailyGoal}`.
    A practice session runs through the same `SessionPlayer` with `/api/practice/:id/attempt` and `/complete`.
+
+## Request flow of a spelling round
+1. Home's spelling tile (and `/spelling`) read `GET /api/spelling/summary` in one read transaction: the live bank
+   size, this account's `scope` counts (absent without a restriction), its due and fresh pools, and its open run. Both
+   pools come from `candidatesFor` (`server/src/spelling/runs.js`), which filters the live cards in SQL by the account's
+   stored category and focus selections before `selectRound` (`queue.js`) applies the queue policy — a card must pass
+   every dimension that is set, so a focus list can only narrow the levels; a selection that matches no live card yields no
+   round at all, never the whole bank.
+2. The states are exclusive: `no_bank` (no live card at all), `no_scope_words` (live bank, nothing in the selection),
+   `nothing_due` (selection live, all seen, none due yet), `no_cards` (defensive: the selector returned nothing). An open
+   run always wins: `canStart` with `reason: null`, and the identical run is resumed from its `card_ids`, `pinned_cards`
+   and bank revision pin, whatever the bank or the selection has become since.
+3. `POST /api/spelling/runs` starts or resumes in one immediate transaction: the open-run check, the engine's start and
+   the scoped summary that names a refusal share it, so a concurrent import or account edit cannot slip in between and two
+   tabs agree on 201 versus 200. The request carries nothing: the stored selection alone decides what a new round may
+   serve, and no restriction is consulted while an existing round is open.
+4. Prompts, attempts and the two terminal transitions (`/complete`, `/end`) read only the pinned run, exactly as
+   `docs/developer/data-model.md` describes; the client renders `spelling.reason.<reason>` for every refusal and keeps
+   Retry and Home available.
+5. Admin → Users writes the selection (`PATCH /api/admin/users/:id`, one dimension at a time) and reads it back as
+   `spellingFocusCards`; the picker's word search is `GET /api/admin/spelling/cards?q=`, a bounded live substring search.
+   Both are admin-only operator data: no learner response carries a focus id, a word or a category label, only counts.

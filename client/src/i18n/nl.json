@@ -382,7 +382,32 @@
     },
     "myCourse": "Mijn cursus: {language}",
     "learn": "Zelf een taal leren",
-    "statusOptional": "Niet verplicht"
+    "statusOptional": "Niet verplicht",
+    "spellingScope": {
+      "title": "Spelling oefenen",
+      "levels": "Spellingniveaus",
+      "allLevels": "Alle niveaus",
+      "selectedLevels": "Alleen geselecteerde niveaus",
+      "nextRound": "Wijzigingen gelden vanaf de volgende nieuwe ronde.",
+      "empty": "Zonder selectie kan dit account geen nieuwe ronde starten.",
+      "missingLevel": "Geen woorden meer voor niveau: {label}",
+      "invalid": "Controleer de selectie. Kies maximaal 128 niveaus en 128 focuswoorden.",
+      "unavailable": "Een nieuwe keuze is niet meer beschikbaar. Controleer de woordenlijst.",
+      "focus": "Focuswoorden",
+      "noFocus": "Geen focuslijst",
+      "selectedWords": "Alleen geselecteerde woorden",
+      "focusHelp": "Alleen focuswoorden uit de gekozen niveaus komen in een ronde.",
+      "query": "Zoek op een deel van het woord (hoofdlettergevoelig).",
+      "search": "Zoeken",
+      "invalidQuery": "Typ 1 tot 100 tekens om te zoeken.",
+      "noResults": "Geen woorden gevonden.",
+      "moreResults": "Verfijn je zoekopdracht om meer woorden te vinden.",
+      "archivedWord": "Niet meer in de woordenlijst",
+      "outsideLevels": "Buiten de gekozen niveaus",
+            "removeWord": "Verwijder uit de focuslijst: {label}",
+      "draftBlocked": "De spellingkeuze is nog niet opgeslagen en de woordenlijst kon niet gelezen worden. Lees de lijst opnieuw of gooi de niet-opgeslagen wijziging weg.",
+      "discard": "Niet-opgeslagen spellingwijziging weggooien"
+    }
   },
   "audio": {
     "play": "Luister",
@@ -492,7 +517,8 @@
       "run_not_found": "We kunnen deze ronde niet vinden. Misschien hoort hij bij een ander account.",
       "audio_missing": "Het geluid van dit woord ontbreekt. Probeer het later nog eens.",
       "card_missing": "Dit woord staat niet meer in de woordenlijst.",
-      "card_not_found": "Dit woord is nu niet beschikbaar."
+      "card_not_found": "Dit woord is nu niet beschikbaar.",
+      "no_scope_words": "Er zijn geen woorden om te oefenen in je selectie."
     },
     "doneTitle": "Ronde klaar!",
     "doneScore": "Goed gespeld: {correct} van de {answered}.",
@@ -502,7 +528,9 @@
     "endRound": "Deze ronde stoppen",
     "endFailed": "De ronde kon nu niet worden gestopt. Probeer het nog eens.",
     "endedTitle": "Je hebt de ronde gestopt",
-    "endedNote": "Deze ronde levert geen punten op."
+    "endedNote": "Deze ronde levert geen punten op.",
+    "scopeLevels": "Gekozen niveaus: {n}",
+    "scopeFocus": "Gekozen focuswoorden: {n}"
   },
   "practice": {
     "title": "Oefenen",

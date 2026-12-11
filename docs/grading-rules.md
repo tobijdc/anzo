@@ -116,7 +116,8 @@ is `Ik ben net thuis gekomen` (with a spelling tip: a Dutch compound typed as tw
 
 Capital letters and the final full stop are **never** the reason a typed fill-in or a dictation is wrong. In spelling mode,
 capitals, accents and marks or spaces inside the word do count, but a final mark still does not (section 8, *Spelling: hear and
-type*).
+type*). The spelling levels and focus words an account is given in Admin → Users decide which cards a new round is offered
+at all, not which answers are accepted: once a word is served, the same strict spelling grading applies.
 
 ## 6. Rules that are decided when the content is generated (not in the grader)
 

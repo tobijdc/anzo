@@ -33,20 +33,57 @@ export function currentBankRevision(db) {
   return bankRevision(rows);
 }
 
-/** The round's candidate pools: due reviews (oldest due day first) and never-seen cards, both live only. */
+/**
+ * The account's spelling scope, as filter values: the selected categories and focus card ids, either of them null when
+ * that dimension is unrestricted. Server-owned values read by user id, never request filters, so no client can widen a
+ * selection; an empty array is a selection of nothing and allows no card. `type = 'text'` matters for a hand-edited row:
+ * `json_each` renders a stored object or array element as its JSON text, which must not match a card's own label.
+ */
+const SCOPE_SQL = `
+  AND (@categories IS NULL OR c.category COLLATE BINARY IN
+    (SELECT value FROM json_each(@categories) WHERE type = 'text'))
+  AND (@focusCardIds IS NULL OR c.card_id IN
+    (SELECT value FROM json_each(@focusCardIds) WHERE type = 'text'))`;
+
+function scopeBindings(db, userId) {
+  return db.prepare(`SELECT spelling_categories AS categories,
+                            spelling_focus_card_ids AS focusCardIds
+                     FROM users WHERE id = ?`).get(userId);
+}
+
+/** The round's candidate pools: due reviews (oldest due day first) and never-seen cards, both live and in scope. */
 export function candidatesFor(db, userId, now) {
+  const scope = scopeBindings(db, userId);
+  if (!scope) return { due: [], fresh: [] };
   const today = amsterdamDate(now);
   const due = db.prepare(`SELECT c.card_id AS cardId, p.due_day AS dueDay
                           FROM spelling_progress p
                           JOIN spelling_cards c ON c.card_id = p.card_id AND c.archived = 0
-                          WHERE p.user_id = ? AND p.due_day <= ?
-                          ORDER BY p.due_day, c.card_id`).all(userId, today);
+                          WHERE p.user_id = @userId AND p.due_day <= @today
+                          ${SCOPE_SQL}
+                          ORDER BY p.due_day, c.card_id`).all({ ...scope, userId, today });
   const fresh = db.prepare(`SELECT c.card_id AS cardId
                             FROM spelling_cards c
-                            LEFT JOIN spelling_progress p ON p.card_id = c.card_id AND p.user_id = ?
+                            LEFT JOIN spelling_progress p ON p.card_id = c.card_id AND p.user_id = @userId
                             WHERE c.archived = 0 AND p.card_id IS NULL
-                            ORDER BY c.card_id`).all(userId);
+                            ${SCOPE_SQL}
+                            ORDER BY c.card_id`).all({ ...scope, userId });
   return { due, fresh };
+}
+
+/**
+ * What the account's selection matches in the live bank, for the summary: { words, categoryCount, focusCount }. null
+ * means the learner has no configured restriction. The two counts are the stored list lengths, so a stale category or an
+ * archived focus word still counts while it stays selected; `words` counts the live cards that pass both filters.
+ */
+export function scopedBankCounts(db, userId) {
+  const scope = scopeBindings(db, userId);
+  if (!scope || (scope.categories === null && scope.focusCardIds === null)) return null;
+  return db.prepare(`SELECT COUNT(*) AS words,
+                            json_array_length(@categories) AS categoryCount,
+                            json_array_length(@focusCardIds) AS focusCount
+                     FROM spelling_cards c
+                     WHERE c.archived = 0 ${SCOPE_SQL}`).get(scope);
 }
 
 function runFromRow(row) {

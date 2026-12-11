@@ -1,4 +1,5 @@
-// Migrations 023, 025, 026 and 027: the spelling mode's own tables, card revisions, per-user progress, runs, idempotent first attempts, scoring and the answer-day goal snapshot.
+// Migrations 023, 025, 026, 027, 029 and 030: the spelling mode's own tables, card revisions, per-user progress, runs,
+// idempotent first attempts, scoring, the answer-day goal snapshot, prompt secrets and the per-account scope columns.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { openMemoryDb, runMigrations } from '../src/db/index.js';
 import { deleteUser, seedUsers, USER_TABLES } from '../src/lib/users.js';
 import { spellingCardId } from '../src/spelling/cards.js';
+import { migrationFixture } from './migration-files.js';
 
 const TABLES = ['spelling_attempts', 'spelling_cards', 'spelling_progress', 'spelling_runs'];
 const MIGRATIONS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../src/db/migrations');
@@ -173,9 +175,9 @@ describe('migration 023: spelling tables', () => {
   });
 
   it('migration 026 leaves existing attempts and goal days without a retroactive award', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'anzo-mig-026-'));
+    const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'anzo-mig-026-')), 'up-to-025');
     try {
-      for (const f of fs.readdirSync(MIGRATIONS).filter((x) => parseInt(x, 10) <= 25)) fs.copyFileSync(path.join(MIGRATIONS, f), path.join(dir, f));
+      const pending = migrationFixture(MIGRATIONS, dir, (f) => parseInt(f, 10) <= 25);
       const db = new Database(':memory:');
       db.pragma('foreign_keys = ON');
       runMigrations(db, dir);
@@ -187,19 +189,19 @@ describe('migration 023: spelling tables', () => {
       insertAttempt(db, runId, kid1, cardId, { first: true });
       db.prepare("INSERT INTO daily_goal_days (user_id, day, goal, xp, reached_at) VALUES (?, '2026-09-01', 20, 30, 'x')").run(kid1);
 
-      expect(runMigrations(db)).toEqual(['026_spelling_scoring.sql', '027_spelling_goal_snapshot.sql', '028_ui_lang_check.sql', '029_spelling_prompt_secret.sql']);
+      expect(runMigrations(db)).toEqual(pending);
       expect(db.prepare('SELECT eligible, awarded_day, award_rank, goal_at_answer FROM spelling_attempts').get())
         .toEqual({ eligible: 0, awarded_day: null, award_rank: null, goal_at_answer: null });
       expect(db.prepare('SELECT spelling_only FROM daily_goal_days').pluck().get()).toBe(0);
     } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
+      fs.rmSync(path.dirname(dir), { recursive: true, force: true });
     }
   });
 
   it('migration 029 backfills a private prompt secret for every existing run', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'anzo-mig-029-'));
+    const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'anzo-mig-029-')), 'up-to-028');
     try {
-      for (const f of fs.readdirSync(MIGRATIONS).filter((x) => parseInt(x, 10) <= 28)) fs.copyFileSync(path.join(MIGRATIONS, f), path.join(dir, f));
+      const pending = migrationFixture(MIGRATIONS, dir, (f) => parseInt(f, 10) <= 28);
       const db = new Database(':memory:');
       db.pragma('foreign_keys = ON');
       runMigrations(db, dir);
@@ -211,7 +213,7 @@ describe('migration 023: spelling tables', () => {
       db.prepare(`INSERT INTO spelling_runs (user_id, bank_revision, started_at)
                   VALUES (?, ?, ?)`).run(kid2, 'bank-2026-09-02', '2026-09-02T08:00:00.000Z');
 
-      expect(runMigrations(db)).toEqual(['029_spelling_prompt_secret.sql']);
+      expect(runMigrations(db)).toEqual(pending);
       const rows = db.prepare('SELECT id, user_id, bank_revision, prompt_secret FROM spelling_runs ORDER BY id').all();
       expect(rows).toHaveLength(2);
       expect(rows.map(({ prompt_secret }) => prompt_secret)).toEqual(expect.arrayContaining([
@@ -223,7 +225,52 @@ describe('migration 023: spelling tables', () => {
         { user_id: kid2, bank_revision: 'bank-2026-09-02' },
       ]);
     } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
+      fs.rmSync(path.dirname(dir), { recursive: true, force: true });
+    }
+  });
+
+  it('030 leaves existing users unrestricted and preserves progress and open pins', () => {
+    const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'anzo-mig-030-')), 'up-to-029');
+    try {
+      const pending = migrationFixture(MIGRATIONS, dir, (f) => parseInt(f, 10) <= 29);
+      const db = new Database(':memory:');
+      db.pragma('foreign_keys = ON');
+      runMigrations(db, dir);
+      seedUsers(db);
+      const kid1 = idOf(db, 'kid1');
+      const { cardId } = insertCard(db);
+      insertProgress(db, kid1, cardId, { strength: 2, dueDay: '2026-09-05' });
+      const pinned = { [cardId]: { cardId, locale: 'en', word: 'cat', exampleSentence: 'The cat sleeps.', category: 'animal' } };
+      const secret = 'a'.repeat(64);
+      db.prepare(`INSERT INTO spelling_runs (user_id, bank_revision, card_ids, pinned_cards, started_at, prompt_secret)
+                  VALUES (?, 'bank-2026-09-01', ?, ?, '2026-09-01T08:00:00.000Z', ?)`)
+        .run(kid1, JSON.stringify([cardId]), JSON.stringify(pinned), secret);
+
+      // The roster of pending files is derived from the directory, so only a genuinely partial schema is spelled out.
+      expect(runMigrations(db)).toEqual(pending);
+      expect(runMigrations(db)).toEqual([]);
+
+      // Every existing account, and one created afterwards, starts unrestricted: NULL means no restriction at all.
+      expect(db.prepare('SELECT COUNT(*) FROM users WHERE spelling_categories IS NOT NULL OR spelling_focus_card_ids IS NOT NULL')
+        .pluck().get()).toBe(0);
+      db.prepare("INSERT INTO users (username, password_hash, role, display_name) VALUES ('later', 'h', 'child', 'Later')").run();
+      expect(db.prepare("SELECT spelling_categories, spelling_focus_card_ids FROM users WHERE username = 'later'").get())
+        .toEqual({ spelling_categories: null, spelling_focus_card_ids: null });
+
+      // The columns hold a JSON array or nothing: an explicit empty selection is allowed, anything else is refused.
+      const setCategories = db.prepare('UPDATE users SET spelling_categories = ? WHERE id = ?');
+      expect(setCategories.run('[]', kid1).changes).toBe(1);
+      expect(() => setCategories.run('{}', kid1)).toThrow(/CHECK/);
+      expect(() => setCategories.run('animal', kid1)).toThrow(/CHECK/);
+      expect(setCategories.run(null, kid1).changes).toBe(1);
+
+      // The scope columns change nothing that was already there: the schedule and the open round's pins stay as stored.
+      expect(db.prepare('SELECT strength, due_day FROM spelling_progress WHERE user_id = ? AND card_id = ?').get(kid1, cardId))
+        .toEqual({ strength: 2, due_day: '2026-09-05' });
+      expect(db.prepare('SELECT card_ids, pinned_cards, bank_revision, prompt_secret FROM spelling_runs').get())
+        .toEqual({ card_ids: JSON.stringify([cardId]), pinned_cards: JSON.stringify(pinned), bank_revision: 'bank-2026-09-01', prompt_secret: secret });
+    } finally {
+      fs.rmSync(path.dirname(dir), { recursive: true, force: true });
     }
   });
 });

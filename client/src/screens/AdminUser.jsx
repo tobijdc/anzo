@@ -2,15 +2,18 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext.jsx';
 import {
-  createUser, deleteUser, getUser, getUserCourses, getUserProgress, listUsers, putUserCourse, resetUserProgress, updateUser,
+  createUser, deleteUser, getSpellingCategories, getUser, getUserCourses, getUserProgress, listUsers, putUserCourse, resetUserProgress,
+  searchSpellingCards, updateUser,
 } from '../api/admin.js';
 import { getTracks } from '../api/content.js';
 import { loc, t } from '../i18n/index.js';
 import { DISPLAY_NAME_MAX, minPasswordLength, USERNAME_RE } from '../lib/userRules.js';
 import AvatarPicker from '../components/AvatarPicker.jsx';
 import Button from '../components/Button.jsx';
+import FieldError from '../components/FieldError.jsx';
 import Flag from '../components/Flag.jsx';
 import LangToggle from '../components/LangToggle.jsx';
+import SpellingScopeFields from '../components/SpellingScopeFields.jsx';
 import TopBar from '../components/TopBar.jsx';
 import { availablePacks, scopeBody, scopeLabel, scopeValues } from '../components/SelfReset.jsx';
 import { Loading, LoadError } from '../components/Loading.jsx';
@@ -43,7 +46,11 @@ function serverErrors(body, role) {
     else if (field === 'password') out.password = t('admin.errors.password', { min: body.min ?? minPasswordLength(role) });
     else if (field === 'displayName') out.displayName = t('admin.errors.displayName');
     else if (field === 'course') out.form = t(code === 'invalid_start_pack' ? 'admin.errors.startPack' : 'admin.errors.course');
-    else out.form = t('app.error');
+    // The spelling dimensions keep their own message and their own control: an oversized list and a choice that is no
+    // longer live are different problems, and fixing one dimension never clears the other's message.
+    else if (field === 'spellingScope' || field === 'spellingScope.categories' || field === 'spellingScope.focusCardIds') {
+      out[field] = t(code === 'unavailable' ? 'admin.spellingScope.unavailable' : 'admin.spellingScope.invalid');
+    } else out.form = t('app.error');
   }
   return out;
 }
@@ -92,10 +99,6 @@ function Check({ name, checked, onChange, label }) {
       <span>{label}</span>
     </label>
   );
-}
-
-function FieldError({ text, id }) {
-  return text ? <p className="field-error" id={id} role="alert">{text}</p> : null;
 }
 
 /** Scope choice + confirmation for resetting one course of a user (the whole course or one level). */
@@ -326,9 +329,38 @@ export default function AdminUser() {
   const [failed, setFailed] = useState(false);
   const [progressKey, setProgressKey] = useState(0);
   const [showProgress, setShowProgress] = useState(false);
+  const [catalog, setCatalog] = useState(null); // the live spelling categories; false when the catalog could not be read
+  const [scopeDraft, setScopeDraft] = useState(undefined); // categories the admin changed here; undefined until then
+  const [focusDraft, setFocusDraft] = useState(undefined); // focus card ids the admin changed here; undefined until then
+  const [focusCards, setFocusCards] = useState([]); // the words the stored focus ids name (live or latest archived revision)
+  const [focusRefreshKey, setFocusRefreshKey] = useState(0); // asks the picker to re-issue its last search
+
+  // The catalog is needed for creating and editing alike; a failure keeps the rest of the form editable and never writes a
+  // scope, so nothing is substituted for a bank the admin could not see.
+  const loadCatalog = useCallback(() => {
+    setCatalog(null);
+    getSpellingCategories().then((d) => setCatalog(d.categories)).catch(() => setCatalog(false));
+  }, []);
+
+  // Re-reading after an `unavailable` refusal: the bank changed under the draft, so the labels and words are shown as they are
+  // now, while the admin's draft (and every other field) stays exactly as typed. The picker stays mounted and re-issues its
+  // last focus search, and an edit re-reads the saved detail.
+  const refreshCatalogs = useCallback(() => {
+    loadCatalog();
+    setFocusRefreshKey((key) => key + 1);
+    if (isNew) return;
+    getUser(id)
+      .then((found) => { setUser(found.user); setFocusCards(found.spellingFocusCards ?? []); })
+      .catch(() => {});
+  }, [id, isNew, loadCatalog]);
 
   const load = useCallback(async () => {
     setFailed(false);
+    setScopeDraft(undefined);
+    setFocusDraft(undefined);
+    // Opening, reopening or retrying the form re-reads the live catalog: a category may have been renamed or published since
+    // the last look, and the fieldset must mark that on the next look instead of trusting a stale list. No watcher, no polling.
+    loadCatalog();
     try {
       const [{ tracks: all }, list, found] = await Promise.all([getTracks(), listUsers(), isNew ? null : getUser(id)]);
       setTracks(all);
@@ -337,11 +369,12 @@ export default function AdminUser() {
       if (found) {
         setUser(found.user);
         setForm(fromUser(found.user));
+        setFocusCards(found.spellingFocusCards ?? []);
       }
     } catch {
       setFailed(true);
     }
-  }, [id, isNew]);
+  }, [id, isNew, loadCatalog]);
   useEffect(() => {
     load();
   }, [load]);
@@ -367,22 +400,39 @@ export default function AdminUser() {
       showOnLogin: form.showOnLogin, canSelfReset: form.canSelfReset, canSelfEnroll: form.canSelfEnroll, boardHidden: !form.onBoard,
       ...(form.password ? { password: form.password } : {}),
     };
+    // Only changed dimensions are sent, and only when the catalog was readable: an untouched create stays unrestricted and
+    // an untouched edit keeps both stored lists, so neither can widen or clear a learner's practice. Clearing focus sends
+    // focusCardIds: null and leaves the levels named here (or omitted) exactly as they were.
+    const scope = {};
+    if (catalog) {
+      if (scopeDraft !== undefined) scope.categories = scopeDraft;
+      if (focusDraft !== undefined) scope.focusCardIds = focusDraft;
+    }
+    const spelled = Object.keys(scope).length ? { spellingScope: scope } : {};
     try {
       if (isNew) {
         const course = form.course ? { track: form.course, startPack: form.startPack || null } : undefined;
-        const { user: created } = await createUser({ ...body, username: form.username.trim().toLowerCase(), ...(course ? { course } : {}) });
+        // The account, its first course and the selection are one create: a refused selection creates neither of the others.
+        const { user: created } = await createUser({ ...body, username: form.username.trim().toLowerCase(), ...(course ? { course } : {}), ...spelled });
         navigate(`/admin/users/${created.id}`, { replace: true, state: { created: created.displayName } });
         return;
       }
-      const { user: saved } = await updateUser(user.id, body);
+      const { user: saved, spellingFocusCards: savedFocus } = await updateUser(user.id, { ...body, ...spelled });
       setUser(saved);
       setForm(fromUser(saved));
+      setScopeDraft(undefined);
+      setFocusDraft(undefined);
+      setFocusCards(savedFocus ?? []);
       if (saved.id === me.id) setMe({ ...me, ...saved });
       setMessage({ ok: true, text: t('admin.userSaved') });
     } catch (err) {
       const code = err.body?.error;
-      if (code === 'invalid_user') setErrors(serverErrors(err.body, form.role));
-      else setMessage({ ok: false, text: ['last_admin', 'cannot_demote_self'].includes(code) ? t(`admin.errors.${code}`) : t('app.error') });
+      if (code === 'invalid_user') {
+        setErrors(serverErrors(err.body, form.role));
+        // A choice that is no longer live: show the bank as it is now, but never clear the draft or the other fields.
+        const stale = Object.entries(err.body?.fields ?? {}).some(([field, value]) => field.startsWith('spellingScope') && value === 'unavailable');
+        if (stale) refreshCatalogs();
+      } else setMessage({ ok: false, text: ['last_admin', 'cannot_demote_self'].includes(code) ? t(`admin.errors.${code}`) : t('app.error') });
     } finally {
       setBusy(false);
     }
@@ -390,6 +440,10 @@ export default function AdminUser() {
 
   const submit = (e) => {
     e.preventDefault();
+    // A scope the admin picked but could not save (the catalog is being read, or could not be read) is never dropped by a
+    // plain save: the request would omit it and an edit would report success while a create could leave the account
+    // unrestricted. Retry or an explicit discard frees the ordinary save again.
+    if (scopeBlocked) return;
     const found = validate(form, isNew);
     setErrors(found);
     if (Object.keys(found).length) return;
@@ -399,6 +453,26 @@ export default function AdminUser() {
   const err = (field) => (errors[field] ? { 'aria-invalid': true, 'aria-describedby': `err-${field}` } : {});
   const enrolled = (courseData?.courses ?? []).map((c) => c.track);
   const shownTrack = tracks.find((tr) => tr.id === (enrolled.includes(progressTrack) ? progressTrack : courseData?.active ?? enrolled[0]));
+  // What the fieldset shows: the draft the admin changed here, otherwise the stored selection; a new account starts
+  // unrestricted (null = all levels, null = no focus list) until the admin picks.
+  const scopeCategories = scopeDraft !== undefined ? scopeDraft : user?.spellingScope?.categories ?? null;
+  const scopeFocus = focusDraft !== undefined ? focusDraft : user?.spellingScope?.focusCardIds ?? null;
+  // A draft together with no readable catalog: the picker cannot tell a retained choice from a refused one, so a save would
+  // silently drop it. Only an explicit discard (or a finished catalog read) allows the ordinary save again.
+  const scopeBlocked = (scopeDraft !== undefined || focusDraft !== undefined) && !catalog;
+  // The explicit way out of that state: forget both drafts and their errors, so the ordinary save can send the stored
+  // selection (or no selection at all) again.
+  const discardScopeDrafts = () => {
+    setScopeDraft(undefined);
+    setFocusDraft(undefined);
+    setErrors((current) => {
+      const next = { ...current };
+      delete next.spellingScope;
+      delete next['spellingScope.categories'];
+      delete next['spellingScope.focusCardIds'];
+      return next;
+    });
+  };
 
   return (
     <main className="page" data-testid="admin-user">
@@ -501,7 +575,36 @@ export default function AdminUser() {
         </div>
 
         <FieldError text={errors.form} id="err-form" />
-        <Button type="submit" size="big" block disabled={busy} data-testid="user-save">
+
+        <SpellingScopeFields categories={scopeCategories} catalog={catalog || []} catalogLoading={catalog === null}
+          catalogFailed={catalog === false} onRetry={loadCatalog} refreshKey={focusRefreshKey}
+          shapeError={errors.spellingScope} categoryError={errors['spellingScope.categories']}
+          focusError={errors['spellingScope.focusCardIds']}
+          focusCardIds={scopeFocus} focusCards={focusCards} onFocusChange={(ids) => {
+            setFocusDraft(ids);
+            setErrors((current) => ({ ...current, 'spellingScope.focusCardIds': undefined }));
+          }}
+          searchCards={searchSpellingCards}
+          onChange={(categories) => {
+            setScopeDraft(categories);
+            setErrors((current) => ({ ...current, 'spellingScope.categories': undefined }));
+          }} />
+
+        {scopeBlocked && (
+          <div className="stack" data-testid="spelling-draft-blocked">
+            <p className="field-help" role="status">{t('admin.spellingScope.draftBlocked')}</p>
+            <div className="row">
+              <Button type="button" variant="secondary" size="small" onClick={loadCatalog} data-testid="spelling-draft-retry">
+                {t('app.retry')}
+              </Button>
+              <Button type="button" variant="secondary" size="small" onClick={discardScopeDrafts} data-testid="spelling-draft-discard">
+                {t('admin.spellingScope.discard')}
+              </Button>
+            </div>
+          </div>
+        )}
+
+        <Button type="submit" size="big" block disabled={busy || scopeBlocked} data-testid="user-save">
           {isNew ? t('admin.form.create') : t('app.save')}
         </Button>
         {message && <p className={message.ok ? 'form-ok' : 'form-error'} role="alert" data-testid="user-message">{message.text}</p>}

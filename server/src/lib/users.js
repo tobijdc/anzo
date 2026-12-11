@@ -27,6 +27,8 @@ export function minPasswordLength(role) {
 
 const COLUMNS = ['username', 'password_hash', 'role', 'display_name', 'avatar', 'avatar_bg', 'ui_lang', 'native_lang', 'audience',
   'must_change_password', 'show_on_login', 'can_self_reset', 'can_self_enroll', 'board_hidden'];
+// Migration 030: the account's spelling selection, kept out of COLUMNS so the seed and pre-030 fixtures insert as before.
+const SCOPE_COLUMNS = ['spelling_categories', 'spelling_focus_card_ids'];
 const ROW_DEFAULTS = {
   ui_lang: 'nl', native_lang: 'nl', audience: 'child', avatar_bg: 'sky', must_change_password: 0, show_on_login: 0, can_self_reset: 0, can_self_enroll: 1,
   board_hidden: 0,
@@ -76,6 +78,24 @@ export function findUserByUsername(db, username) {
 
 export function findUserById(db, id) {
   return db.prepare('SELECT * FROM users WHERE id = ?').get(id);
+}
+
+/**
+ * The account's spelling selection as stored (migration 030): both lists, or null where that dimension is unrestricted.
+ * A hand-edited row can hold a CHECK-legal array of anything (the CHECK constrains only the outer array), so only the
+ * entries this code can compare are kept; a non-null list stays a list, never a silent widening to unrestricted.
+ */
+export function spellingScopeOf(u) {
+  return {
+    categories: scopeEntries(u.spelling_categories, (entry) => typeof entry === 'string'),
+    focusCardIds: scopeEntries(u.spelling_focus_card_ids, (entry) => typeof entry === 'string' && SPELLING_CARD_ID_RE.test(entry)),
+  };
+}
+
+function scopeEntries(raw, accept) {
+  if (raw === null || raw === undefined) return null;
+  const parsed = JSON.parse(raw);
+  return Array.isArray(parsed) ? parsed.filter(accept) : [];
 }
 
 export function publicUser(u) {
@@ -157,6 +177,101 @@ export function listUsersWithStats(db) {
 // ---------------------------------------------------------------------------------------------
 // Validation shared by create / edit (admin) and preferences (self). Mirrored in client/src/lib/userRules.js.
 
+/** One spelling selection may name at most this many entries, and its category list may encode to this many UTF-8 bytes. */
+export const SPELLING_SCOPE_MAX = 128;
+export const SPELLING_SCOPE_BYTES = 16 * 1024;
+/** A focus entry is a stable card id (`spellingCardId({ locale, word })`), never a revision row id. */
+export const SPELLING_CARD_ID_RE = /^[0-9a-f]{16}$/;
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
+/**
+ * One selected category list: null (no restriction) or a bounded list of distinct, non-empty, already-trimmed, well-formed
+ * labels, compared byte for byte. Returns { value } or { error: 'invalid' }.
+ */
+function categoryList(value) {
+  if (value === null) return { value: null };
+  if (!Array.isArray(value) || value.length > SPELLING_SCOPE_MAX) return { error: 'invalid' };
+  const seen = new Set();
+  for (const entry of value) {
+    if (typeof entry !== 'string' || entry === '' || entry !== entry.trim()) return { error: 'invalid' };
+    if (LONE_SURROGATE.test(entry) || seen.has(entry)) return { error: 'invalid' };
+    seen.add(entry);
+  }
+  if (Buffer.byteLength(JSON.stringify(value), 'utf8') > SPELLING_SCOPE_BYTES) return { error: 'invalid' };
+  return { value };
+}
+
+/**
+ * One focus list: null (no restriction) or a bounded list of distinct stable card ids. The id says which word, not which
+ * revision of it, so a corrected word is a new id and a new example sentence is not. Returns { value } or { error }.
+ */
+function focusList(value) {
+  if (value === null) return { value: null };
+  if (!Array.isArray(value) || value.length > SPELLING_SCOPE_MAX) return { error: 'invalid' };
+  const seen = new Set();
+  for (const entry of value) {
+    if (typeof entry !== 'string' || !SPELLING_CARD_ID_RE.test(entry) || seen.has(entry)) return { error: 'invalid' };
+    seen.add(entry);
+  }
+  return { value };
+}
+
+/** Whether the live bank still has a card in this category: a newly added selection must exist, a retained one need not. */
+function liveCategory(db, category) {
+  return Boolean(db.prepare('SELECT 1 FROM spelling_cards WHERE archived = 0 AND category = ? LIMIT 1').get(category));
+}
+
+/** Whether this focus id is live (an archived revision of the same word does not count): the same retained rule applies. */
+function liveFocusCard(db, cardId) {
+  return Boolean(db.prepare('SELECT 1 FROM spelling_cards WHERE archived = 0 AND card_id = ? LIMIT 1').get(cardId));
+}
+
+/**
+ * The optional spellingScope of an admin write: null clears both dimensions, and an object replaces each list it names
+ * (omitted dimensions keep their stored value; a create defaults them to null). Only added values have to be live; one
+ * that went stale stays selected, so an import can change eligibility but never a learner's saved choice. The two lists
+ * intersect when a round is selected: a focused word outside the chosen categories is still not offered. Every invalid
+ * dimension is reported, and nothing is written then. Returns { values } (user columns) or { errors } keyed as the API
+ * reports them.
+ */
+function spellingScopeValues(db, input, existing) {
+  if (input === null) return { values: { spelling_categories: null, spelling_focus_card_ids: null } };
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return { errors: { spellingScope: 'invalid' } };
+  const keys = Object.keys(input);
+  if (!keys.length || keys.some((key) => key !== 'categories' && key !== 'focusCardIds')) return { errors: { spellingScope: 'invalid' } };
+  const stored = existing ? spellingScopeOf(existing) : { categories: null, focusCardIds: null };
+  const values = {};
+  const errors = {};
+
+  if (Object.hasOwn(input, 'categories')) {
+    const categories = categoryList(input.categories);
+    if (categories.error) errors['spellingScope.categories'] = 'invalid';
+    else {
+      const retained = new Set(stored.categories ?? []);
+      if (categories.value !== null && categories.value.some((category) => !retained.has(category) && !liveCategory(db, category))) {
+        errors['spellingScope.categories'] = 'unavailable';
+      } else {
+        values.spelling_categories = categories.value === null ? null : JSON.stringify(categories.value);
+      }
+    }
+  }
+
+  if (Object.hasOwn(input, 'focusCardIds')) {
+    const focus = focusList(input.focusCardIds);
+    if (focus.error) errors['spellingScope.focusCardIds'] = 'invalid';
+    else {
+      const retained = new Set(stored.focusCardIds ?? []);
+      if (focus.value !== null && focus.value.some((cardId) => !retained.has(cardId) && !liveFocusCard(db, cardId))) {
+        errors['spellingScope.focusCardIds'] = 'unavailable';
+      } else {
+        values.spelling_focus_card_ids = focus.value === null ? null : JSON.stringify(focus.value);
+      }
+    }
+  }
+
+  return Object.keys(errors).length ? { errors } : { values };
+}
+
 /**
  * Validate an admin create/edit payload (camelCase, as the API receives it).
  * `existing` is the stored row when editing (username and unspecified fields come from it). Courses are not part of the
@@ -226,6 +341,13 @@ export function validateUserInput(db, input, existing = null) {
   flag('canSelfEnroll', 'can_self_enroll', true);
   flag('boardHidden', 'board_hidden', false);
 
+  // The spelling selection (migration 030): omitted keeps both dimensions as they are, null clears both.
+  if (has('spellingScope')) {
+    const scope = spellingScopeValues(db, src.spellingScope, existing);
+    if (scope.errors) Object.assign(errors, scope.errors);
+    else Object.assign(values, scope.values);
+  }
+
   let min;
   if (!existing || has('password')) {
     min = minPasswordLength(role);
@@ -239,9 +361,17 @@ export function validateUserInput(db, input, existing = null) {
 
 /** Create a user from validated values (validateUserInput). Returns the new row. */
 export function createUser(db, values) {
-  const { password, ...row } = values;
-  const id = insertUser(db, { ...row, password_hash: bcrypt.hashSync(password, BCRYPT_COST) });
-  return findUserById(db, id);
+  const { password, ...rest } = values;
+  const scope = Object.fromEntries(SCOPE_COLUMNS.filter((column) => rest[column] !== undefined).map((column) => [column, rest[column]]));
+  for (const column of SCOPE_COLUMNS) delete rest[column];
+  return db.transaction(() => {
+    const id = insertUser(db, { ...rest, password_hash: bcrypt.hashSync(password, BCRYPT_COST) });
+    const columns = Object.keys(scope);
+    if (columns.length) {
+      db.prepare(`UPDATE users SET ${columns.map((c) => `${c} = @${c}`).join(', ')} WHERE id = @id`).run({ ...scope, id });
+    }
+    return findUserById(db, id);
+  })();
 }
 
 /** Apply validated edit values. Promotion to admin forces a password change (child passwords may be short). */

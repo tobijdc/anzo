@@ -149,6 +149,38 @@ user* opens a form; tapping an account opens the same form to edit it.
   - **Add a course**: any course offered for the learner's native language.
 - **Progress** (an existing learner): with several courses, choose the course first; the lessons, the progress report and
   *Reset progress* are per course.
+- **Spelling practice** (a new learner, an existing learner or an admin): which words of the spelling word bank this
+  account may practise. *All levels* (the default) is no restriction. *Selected levels only* offers one checkbox per label
+  the live bank carries, with how many live words each holds; ticked labels are the only ones a new round may draw from.
+  Tick nothing and
+  the account can start no new round at all — it never falls back to the whole bank. A label that the bank no longer has
+  stays listed as *No words remain at level: …* and stays ticked until the admin removes it, so an import or a renamed label
+  never silently widens or empties a learner's practice. The labels are read again each time the form opens, so the warning
+  reflects the bank as it is now; the importer never edits an account's choice and never guesses a replacement.
+  - The fieldset is on the *Add user* form as well: a new account can start with its levels already ticked, so no follow-up
+    edit is needed and the learner's very first Home load respects them. Leave it on *All levels* and the account is
+    created unrestricted; the account, its first course (if one is chosen) and the levels are saved together or not at all.
+  - If the word-bank labels cannot be read, the form says so and offers *Retry*; the rest of the account can still be
+    entered and saved, but no spelling levels are stored in that case.
+  - After a rename, repair the affected accounts: open each one, tick the label the bank has now, untick the old one and
+    save. Saving while the old label is still ticked is accepted as well (only a newly ticked label has to exist in the
+    bank), but if no other words match the selection that account has nothing to practise until the old label is replaced.
+  - **Focus words** (below the levels, in the same section): *No focus list* (the default) practises every live word of
+    the selected levels; *Selected words only* keeps a short list of individual words for one week's practice or one
+    topic. Type part of a word into the search box and press *Search* — the search is case-sensitive and searches inside
+    the word, so `au` finds *Haus*. Tick the words you want; they stay in the list under the search box, across further
+    searches, until you untick them. A chosen word is marked *No longer in the word list* when the bank no longer has it
+    (it stays selected and removable, and comes back by itself if the same word is published again) and *Outside the
+    selected levels* when it is live but not in the levels ticked above. The two always intersect: a round offers only
+    focus words that are also in the selected levels, and never a wider set from either side. Clearing the focus list
+    (*No focus list*, then save) leaves the levels exactly as they are; ticking nothing at all saves an empty focus list,
+    which can start no new round. If a search cannot be read, the form says so and the saved list stays as it was. If a
+    chosen word disappears while you are editing, saving says so and the word list is read again; your selection is kept.
+  - Changes apply from the next new round: a round that is already open keeps its words and finishes unchanged, and an
+    account's schedule is never reset, so a word that comes back into the selection is due again (or still waits) as
+    before, never as a new word.
+  - The learner sees only counts (how many levels and how many focus words are selected, and how many words wait), never
+    the labels or the words — a label can itself be a word being practised.
 - **Deleting a user** asks the admin to type the username. It removes the account and everything that belongs to it (XP,
   streak, progress, answers, reports, messages, logins) and cannot be undone. The last admin account cannot be deleted or
   made a child, and nobody can delete their own account.
@@ -814,7 +846,11 @@ files. The details: `docs/developer/audio.md`.
   details—including the one-time import needed after an upgrade—are documented in
   [Audio and spelling banks](developer/audio.md); then play one round at both speeds. A round whose recording is missing
   can be ended by the learner (*Diese Runde beenden*); restore or re-render the pinned bank revision's audio, and note
-  that a course-progress reset does not touch spelling.
+  that a course-progress reset does not touch spelling. A rename of a `category` in the CSV only changes which account may
+  practise those words: accounts that selected the old label keep it, marked *No words remain at level: …* in
+  *Admin → Users*, until you tick the new label there (see *Spelling practice* above). A focus list behaves the same way:
+  a word the new bank no longer carries stays in the account's list, marked *No longer in the word list*, and if no other
+  words match the selection the learner has nothing to practise until the word is published again or you remove it.
 - **Voices:** one voice per language, the same for every word and sentence of that language (French for English speakers
   uses the French recordings), named in `content/voices.json` with its speaking speed and a sample sentence: English
   `en_GB-cori-medium`, French `fr_FR-siwis-medium`, Dutch `nl_BE-rdh-medium` (a Belgian voice), German

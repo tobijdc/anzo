@@ -382,7 +382,32 @@
     },
     "myCourse": "Mein Kurs: {language}",
     "learn": "Selbst eine Sprache lernen",
-    "statusOptional": "Nicht verpflichtend"
+    "statusOptional": "Nicht verpflichtend",
+    "spellingScope": {
+      "title": "Rechtschreibung üben",
+      "levels": "Rechtschreibstufen",
+      "allLevels": "Alle Stufen",
+      "selectedLevels": "Nur ausgewählte Stufen",
+      "nextRound": "Änderungen gelten ab der nächsten neuen Runde.",
+      "empty": "Ohne Auswahl kann dieses Konto keine neue Runde starten.",
+      "missingLevel": "Keine Wörter mehr auf Stufe: {label}",
+      "invalid": "Prüfe die Auswahl. Wähle höchstens 128 Stufen und 128 Fokuswörter.",
+      "unavailable": "Eine neue Auswahl ist nicht mehr verfügbar. Prüfe die Wörterliste.",
+      "focus": "Fokuswörter",
+      "noFocus": "Keine Fokusliste",
+      "selectedWords": "Nur ausgewählte Wörter",
+      "focusHelp": "In einer Runde kommen nur Fokuswörter aus den gewählten Stufen vor.",
+      "query": "Suche nach einem Teil des Wortes (Groß- und Kleinschreibung beachten).",
+      "search": "Suchen",
+      "invalidQuery": "Gib zum Suchen 1 bis 100 Zeichen ein.",
+      "noResults": "Keine Wörter gefunden.",
+      "moreResults": "Grenze die Suche ein, um weitere Wörter zu finden.",
+      "archivedWord": "Nicht mehr in der Wörterliste",
+      "outsideLevels": "Außerhalb der gewählten Stufen",
+            "removeWord": "Aus der Fokusliste entfernen: {label}",
+      "draftBlocked": "Die Rechtschreibauswahl ist noch nicht gespeichert und die Wörterliste konnte nicht gelesen werden. Lies die Liste erneut oder verwirf die nicht gespeicherte Änderung.",
+      "discard": "Nicht gespeicherte Rechtschreibänderung verwerfen"
+    }
   },
   "audio": {
     "play": "Hör zu",
@@ -492,7 +517,8 @@
       "run_not_found": "Wir finden diese Runde nicht. Vielleicht gehört sie zu einem anderen Konto.",
       "audio_missing": "Der Ton für dieses Wort fehlt. Versuch es später noch einmal.",
       "card_missing": "Dieses Wort steht nicht mehr in der Wörterliste.",
-      "card_not_found": "Dieses Wort ist gerade nicht verfügbar."
+      "card_not_found": "Dieses Wort ist gerade nicht verfügbar.",
+      "no_scope_words": "In deiner Auswahl gibt es keine Wörter zum Üben."
     },
     "doneTitle": "Runde geschafft!",
     "doneScore": "Richtig geschrieben: {correct} von {answered}.",
@@ -502,7 +528,9 @@
     "endRound": "Diese Runde beenden",
     "endFailed": "Die Runde konnte gerade nicht beendet werden. Versuch es noch einmal.",
     "endedTitle": "Du hast die Runde beendet",
-    "endedNote": "Diese Runde bringt keine Punkte."
+    "endedNote": "Diese Runde bringt keine Punkte.",
+    "scopeLevels": "Gewählte Stufen: {n}",
+    "scopeFocus": "Gewählte Fokuswörter: {n}"
   },
   "practice": {
     "title": "Üben",

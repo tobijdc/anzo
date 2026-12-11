@@ -91,6 +91,17 @@ async function login(app, username) {
   return agent;
 }
 
+/** An admin agent past the forced password change: Admin → Users is where an account's scope is set. */
+async function adminAgent(app) {
+  const agent = await login(app, 'admin');
+  expect((await agent.post('/api/auth/password').send({ current: 'admin', next: 'beheer-test-1' })).status).toBe(204);
+  return agent;
+}
+
+const userId = (db, username) => db.prepare('SELECT id FROM users WHERE username = ?').pluck().get(username);
+const storedCategories = (db, id) => db.prepare('SELECT spelling_categories FROM users WHERE id = ?').pluck().get(id);
+const runCountOf = (db, id) => db.prepare('SELECT COUNT(*) FROM spelling_runs WHERE user_id = ?').pluck().get(id);
+
 const runCardIds = (db, runId) => JSON.parse(db.prepare('SELECT card_ids FROM spelling_runs WHERE id = ?').pluck().get(runId));
 const attemptCount = (db, runId) => db.prepare('SELECT COUNT(*) FROM spelling_attempts WHERE run_id = ?').pluck().get(runId);
 const runCount = (db) => db.prepare('SELECT COUNT(*) FROM spelling_runs').pluck().get();
@@ -1005,5 +1016,224 @@ describe('spelling API', () => {
     expect(staleCardSubmission.status).toBe(409);
     expect(staleCardSubmission.body).toEqual({ error: 'card_not_found' });
     expect(attemptCount(db, runId)).toBe(0);
+  });
+
+  it('admin assigns two different scopes and each learner starts only in their own', async () => {
+    const cards = [
+      { ...card('Haus'), category: 'Klasse 1' }, { ...card('Tisch'), category: 'Klasse 1' },
+      { ...card('Berg'), category: 'Klasse 4' }, { ...card('Fluss'), category: 'Klasse 4' },
+    ];
+    const { db, app, words } = makeApp(cards);
+    const admin = await adminAgent(app);
+    const kid1 = await login(app, 'kid1');
+    const kid2 = await login(app, 'kid2');
+    const kid1Id = userId(db, 'kid1');
+    const kid2Id = userId(db, 'kid2');
+
+    const first = await admin.patch(`/api/admin/users/${kid1Id}`).send({ spellingScope: { categories: ['Klasse 1'] } });
+    expect(first.status).toBe(200);
+    expect(first.body.user.spellingScope).toEqual({ categories: ['Klasse 1'], focusCardIds: null });
+    expect((await admin.patch(`/api/admin/users/${kid2Id}`).send({ spellingScope: { categories: ['Klasse 4'] } })).status).toBe(200);
+
+    // The catalog the picker shows is admin-only: it names the bank's words' categories.
+    expect((await admin.get('/api/admin/spelling/categories')).body).toEqual({
+      categories: [{ category: 'Klasse 1', words: 2 }, { category: 'Klasse 4', words: 2 }],
+    });
+    expect((await kid1.get('/api/admin/spelling/categories')).status).toBe(403);
+
+    // A scope in the request body is not a request filter: each learner is offered only their own selection.
+    const started = await kid1.post('/api/spelling/runs').send({ spellingScope: { categories: ['Klasse 4'] } });
+    expect(started.status).toBe(201);
+    const kid1Words = runCardIds(db, started.body.state.run.id).map((id) => words.get(id)).sort();
+    expect(kid1Words).toEqual(['Haus', 'Tisch']);
+    expect(storedCategories(db, kid1Id)).toBe('["Klasse 1"]');
+
+    const second = await kid2.post('/api/spelling/runs');
+    expect(second.status).toBe(201);
+    expect(runCardIds(db, second.body.state.run.id).map((id) => words.get(id)).sort()).toEqual(['Berg', 'Fluss']);
+    expect(runCardIds(db, started.body.state.run.id)).not.toEqual(runCardIds(db, second.body.state.run.id));
+  });
+
+  it('scoped summaries distinguish empty from caught up and leak no answers', async () => {
+    const cards = [
+      { ...card('Haus'), category: 'Klasse 1' }, { ...card('Tisch'), category: 'Klasse 1' },
+      { ...card('Berg'), category: 'Klasse 4' },
+    ];
+    const { db, app } = makeApp(cards);
+    const admin = await adminAgent(app);
+    const kid = await login(app, 'kid1');
+    const kidId = userId(db, 'kid1');
+
+    await admin.patch(`/api/admin/users/${kidId}`).send({ spellingScope: { categories: ['Klasse 1'] } });
+    const scoped = await kid.get('/api/spelling/summary');
+    expect(scoped.body).toEqual({
+      bank: { published: true, words: 3 }, scope: { words: 2, categoryCount: 1, focusCount: null },
+      due: 0, fresh: 2, openRun: null, canStart: true, reason: null,
+    });
+    // Counts and states only: no bank word, no category label, no card id, no prompt.
+    const json = JSON.stringify(scoped.body);
+    for (const text of ['Haus', 'Tisch', 'Berg', 'Klasse 1', 'Klasse 4',
+      spellingCardId({ locale: 'de-AT', word: 'Haus' })]) expect(json).not.toContain(text);
+
+    // An explicit empty selection is a state of its own: nothing may start and nothing falls back to the bank.
+    expect((await admin.patch(`/api/admin/users/${kidId}`).send({ spellingScope: { categories: [] } })).body.user.spellingScope.categories)
+      .toEqual([]);
+    expect((await kid.get('/api/spelling/summary')).body).toEqual({
+      bank: { published: true, words: 3 }, scope: { words: 0, categoryCount: 0, focusCount: null },
+      due: 0, fresh: 0, openRun: null, canStart: false, reason: 'no_scope_words',
+    });
+    const refused = await kid.post('/api/spelling/runs');
+    expect(refused.status).toBe(409);
+    expect(refused.body).toEqual({ error: 'no_scope_words' });
+    expect(runCountOf(db, kidId)).toBe(0);
+
+    // A stored category that is no longer live stays stored, keeps the reason and never widens the pool.
+    db.prepare(`UPDATE users SET spelling_categories = '["Klasse 9"]' WHERE id = ?`).run(kidId);
+    expect((await kid.get('/api/spelling/summary')).body).toMatchObject({
+      scope: { words: 0, categoryCount: 1, focusCount: null }, due: 0, fresh: 0, canStart: false, reason: 'no_scope_words',
+    });
+    expect((await kid.post('/api/spelling/runs')).body).toEqual({ error: 'no_scope_words' });
+    expect(runCountOf(db, kidId)).toBe(0);
+    expect(storedCategories(db, kidId)).toBe('["Klasse 9"]');
+
+    // Caught up is a different state: a live selection with nothing due.
+    await admin.patch(`/api/admin/users/${kidId}`).send({ spellingScope: { categories: ['Klasse 4'] } });
+    db.prepare(`INSERT INTO spelling_progress (user_id, card_id, strength, due_day, created_at, updated_at)
+                VALUES (?, ?, 1, '2999-01-01', 'x', 'x')`).run(kidId, spellingCardId({ locale: 'de-AT', word: 'Berg' }));
+    expect((await kid.get('/api/spelling/summary')).body).toMatchObject({
+      scope: { words: 1, categoryCount: 1, focusCount: null }, due: 0, fresh: 0, canStart: false, reason: 'nothing_due',
+    });
+
+    // With no live bank at all, that reason wins over the selection.
+    db.prepare('UPDATE spelling_cards SET archived = 1, archived_at = ?').run(STAMP);
+    expect((await kid.get('/api/spelling/summary')).body).toMatchObject({ bank: { published: false, words: 0 }, reason: 'no_bank' });
+  });
+
+  it('a narrower scope resumes the same prompt and applies only to the next round', async () => {
+    const cards = [
+      { ...card('Haus'), category: 'Klasse 1' }, { ...card('Tisch'), category: 'Klasse 1' },
+      { ...card('Berg'), category: 'Klasse 4' }, { ...card('Fluss'), category: 'Klasse 4' },
+    ];
+    const { db, app, words } = makeApp(cards);
+    const admin = await adminAgent(app);
+    const kid = await login(app, 'kid1');
+    const kidId = userId(db, 'kid1');
+
+    await admin.patch(`/api/admin/users/${kidId}`).send({ spellingScope: { categories: ['Klasse 1', 'Klasse 4'] } });
+    const started = await kid.post('/api/spelling/runs');
+    expect(started.status).toBe(201);
+    const runId = started.body.state.run.id;
+    const promptId = started.body.state.current.promptId;
+    const order = runCardIds(db, runId);
+    expect(order).toHaveLength(4);
+    const revision = db.prepare('SELECT bank_revision FROM spelling_runs WHERE id = ?').pluck().get(runId);
+
+    // Narrowed to nothing while the round is open: the run is neither re-pinned, re-scoped nor ended.
+    await admin.patch(`/api/admin/users/${kidId}`).send({ spellingScope: { categories: [] } });
+    expect((await kid.get('/api/spelling/summary')).body).toMatchObject({
+      scope: { words: 0, categoryCount: 0 }, due: 0, fresh: 0, openRun: { id: runId }, canStart: true, reason: null,
+    });
+    expect((await kid.get(`/api/spelling/runs/${runId}`)).body.current.promptId).toBe(promptId);
+    const resumed = await kid.post('/api/spelling/runs');
+    expect(resumed.status).toBe(200);
+    expect(resumed.body.created).toBe(false);
+    expect(resumed.body.state.run.id).toBe(runId);
+    expect(resumed.body.state.current.promptId).toBe(promptId);
+    expect(runCardIds(db, runId)).toEqual(order);
+    expect(db.prepare('SELECT bank_revision FROM spelling_runs WHERE id = ?').pluck().get(runId)).toBe(revision);
+    expect(runCountOf(db, kidId)).toBe(1);
+
+    // Every prompt is still served from the pins, and answering moves the schedule as usual.
+    let state = resumed.body.state;
+    for (const cardId of order) {
+      expect(state.current).not.toBeNull();
+      const attempt = await kid.post(`/api/spelling/runs/${runId}/attempt`)
+        .send({ promptId: state.current.promptId, answer: words.get(cardId) });
+      expect(attempt.status).toBe(200);
+      expect(attempt.body.attempt.correct).toBe(true);
+      state = attempt.body.state;
+    }
+    expect(state.current).toBeNull();
+    expect((await kid.post(`/api/spelling/runs/${runId}/complete`)).body.replayed).toBe(false);
+
+    // The next new round obeys the narrowed selection: none at all means none, never the whole bank.
+    const blocked = await kid.post('/api/spelling/runs');
+    expect(blocked.status).toBe(409);
+    expect(blocked.body).toEqual({ error: 'no_scope_words' });
+    expect(runCountOf(db, kidId)).toBe(1);
+
+    // Widening reuses the schedules the round stored: seen words are never fresh, and only due ones are selected.
+    await admin.patch(`/api/admin/users/${kidId}`).send({ spellingScope: { categories: ['Klasse 4'] } });
+    expect((await kid.get('/api/spelling/summary')).body).toMatchObject({
+      scope: { words: 2, categoryCount: 1, focusCount: null }, due: 0, fresh: 0, canStart: false, reason: 'nothing_due',
+    });
+    const fourth = order.filter((cardId) => words.get(cardId) === 'Berg' || words.get(cardId) === 'Fluss');
+    db.prepare(`UPDATE spelling_progress SET due_day = '2020-01-01' WHERE user_id = ? AND card_id IN (?, ?)`)
+      .run(kidId, ...fourth);
+    const next = await kid.post('/api/spelling/runs');
+    expect(next.status).toBe(201);
+    expect(runCardIds(db, next.body.state.run.id).sort()).toEqual(fourth.sort());
+  });
+
+  it('an archived-only focus never falls back to the wider bank', async () => {
+    const cards = [
+      { ...card('Haus'), category: 'Klasse 1' }, { ...card('Tisch'), category: 'Klasse 1' },
+      { ...card('Berg'), category: 'Klasse 4' },
+    ];
+    const { db, app } = makeApp(cards);
+    const admin = await adminAgent(app);
+    const kid = await login(app, 'kid1');
+    const kidId = userId(db, 'kid1');
+    const haus = spellingCardId({ locale: 'de-AT', word: 'Haus' });
+    const summary = async () => (await kid.get('/api/spelling/summary')).body;
+
+    // One focused word and no level restriction: exactly that word is offered, one prompt for the round.
+    const set = await admin.patch(`/api/admin/users/${kidId}`).send({ spellingScope: { focusCardIds: [haus] } });
+    expect(set.status).toBe(200);
+    expect(set.body.user.spellingScope).toEqual({ categories: null, focusCardIds: [haus] });
+    expect(set.body.spellingFocusCards).toEqual([{ cardId: haus, locale: 'de-AT', word: 'Haus', category: 'Klasse 1', live: true }]);
+    expect(await summary()).toEqual({
+      bank: { published: true, words: 3 }, scope: { words: 1, categoryCount: null, focusCount: 1 },
+      due: 0, fresh: 1, openRun: null, canStart: true, reason: null,
+    });
+    expectNoAnswer(await summary(), cards);
+    const started = await kid.post('/api/spelling/runs');
+    expect(started.status).toBe(201);
+    const runId = started.body.state.run.id;
+    expect(runCardIds(db, runId)).toEqual([haus]);
+    const answered = await kid.post(`/api/spelling/runs/${runId}/attempt`)
+      .send({ promptId: started.body.state.current.promptId, answer: 'Haus' });
+    expect(answered.body.attempt.correct).toBe(true);
+    expect(answered.body.state.current).toBeNull();
+    expect((await kid.post(`/api/spelling/runs/${runId}/complete`)).status).toBe(200);
+
+    // Live focus, nothing due: caught up, not empty.
+    expect(await summary()).toMatchObject({ scope: { words: 1, focusCount: 1 }, due: 0, fresh: 0, canStart: false, reason: 'nothing_due' });
+
+    // The one focused word leaves the bank while two other live words remain: no round, and no fallback to them.
+    db.prepare('UPDATE spelling_cards SET archived = 1, archived_at = ? WHERE card_id = ?').run(STAMP, haus);
+    expect(await summary()).toEqual({
+      bank: { published: true, words: 2 }, scope: { words: 0, categoryCount: null, focusCount: 1 },
+      due: 0, fresh: 0, openRun: null, canStart: false, reason: 'no_scope_words',
+    });
+    const refused = await kid.post('/api/spelling/runs');
+    expect(refused.status).toBe(409);
+    expect(refused.body).toEqual({ error: 'no_scope_words' });
+    expect(runCountOf(db, kidId)).toBe(1);
+
+    // The stored id is kept and still saveable; the readback names the word and says it is no longer live.
+    const kept = await admin.patch(`/api/admin/users/${kidId}`).send({ spellingScope: { focusCardIds: [haus] } });
+    expect(kept.status).toBe(200);
+    expect(kept.body.spellingFocusCards).toEqual([{ cardId: haus, locale: 'de-AT', word: 'Haus', category: 'Klasse 1', live: false }]);
+
+    // Republishing the same locale and word returns the same id: membership returns with the old schedule, never as fresh.
+    db.prepare('UPDATE spelling_cards SET archived = 0, archived_at = NULL WHERE card_id = ?').run(haus);
+    expect(await summary()).toMatchObject({ scope: { words: 1, focusCount: 1 }, due: 0, fresh: 0, canStart: false, reason: 'nothing_due' });
+    expect(progressOf(db, kidId, haus).due_day > '2026-09-03').toBe(true);
+    db.prepare("UPDATE spelling_progress SET due_day = '2020-01-01' WHERE user_id = ? AND card_id = ?").run(kidId, haus);
+    const next = await kid.post('/api/spelling/runs');
+    expect(next.status).toBe(201);
+    expect(runCardIds(db, next.body.state.run.id)).toEqual([haus]);
+    expect(runCountOf(db, kidId)).toBe(2);
   });
 });

@@ -330,6 +330,61 @@ test.describe.serial('spelling', () => {
     await expect(page.getByTestId('spelling-feedback')).toHaveAttribute('data-result', 'correct');
   });
 
+  test('shows focus counts without revealing any word', async ({ page }) => {
+    await loginChild(page, 'kid1');
+    // A restricted account with both dimensions set: the counts are shown, the words behind them never are.
+    const scoped = {
+      bank: { published: true, words: 5 }, scope: { words: 2, categoryCount: 2, focusCount: 1 },
+      due: 1, fresh: 1, openRun: null, canStart: true, reason: null,
+    };
+    await fakeSpelling(page, { summary: scoped });
+    await page.reload();
+    await expect(page.getByTestId('spelling-tile-state')).toHaveText(t('spelling.tileWords', 'nl', { n: 2 }));
+    const scopeLine = page.getByTestId('spelling-tile-scope');
+    await expect(scopeLine).toContainText(t('spelling.scopeLevels', 'nl', { n: 2 }));
+    await expect(scopeLine).toContainText(t('spelling.scopeFocus', 'nl', { n: 1 }));
+
+    // Home echoes no word and no category label, whatever the summary's counts are.
+    const tile = page.getByTestId('spelling-tile');
+    for (const text of ['Haus', 'Schule', 'Berg', 'Klasse']) await expect(tile).not.toContainText(text);
+
+    // The start screen shows the same count-only scope line.
+    await page.getByTestId('spelling-tile').click();
+    await expect(page.getByTestId('spelling-start-scope')).toContainText(t('spelling.scopeFocus', 'nl', { n: 1 }));
+    for (const text of ['Haus', 'Klasse']) await expect(page.getByTestId('spelling-start')).not.toContainText(text);
+  });
+
+  test('an empty spelling selection shows no Start button', async ({ page }) => {
+    await loginChild(page, 'kid1');
+    // The account's selection matches no live word: its own reason, its own (count-only) scope line, and no fallback.
+    const scoped = { bank: { published: true, words: 3 }, scope: { words: 0, categoryCount: 0, focusCount: null },
+      due: 0, fresh: 0, openRun: null, canStart: false, reason: 'no_scope_words' };
+    await fakeSpelling(page, { summary: scoped });
+    await page.reload();
+    await expect(page.getByTestId('spelling-tile-state')).toHaveText(t('spelling.reason.no_scope_words'));
+    await expect(page.getByTestId('spelling-tile-scope')).toHaveText(t('spelling.scopeLevels', 'nl', { n: 0 }));
+    await page.getByTestId('spelling-tile').click();
+    await expect(page.getByTestId('spelling-start-state')).toHaveText(t('spelling.reason.no_scope_words'));
+    await expect(page.getByTestId('spelling-start-scope')).toHaveText(t('spelling.scopeLevels', 'nl', { n: 0 }));
+    await expect(page.getByTestId('spelling-start-button')).toHaveCount(0);
+    await expect(page.getByTestId('spelling-start-retry')).toBeVisible();
+    await expect(page.getByTestId('spelling-start-home')).toBeVisible();
+
+    // A selection changed elsewhere after this summary was read: the start is refused, the stale count goes, and the
+    // reason the server names is the one on screen, with Retry and Home still there.
+    await page.unrouteAll();
+    await fakeSpelling(page, { summary: { bank: { published: true, words: 3 }, due: 1, fresh: 2, openRun: null, canStart: true, reason: null } });
+    await page.route('**/api/spelling/runs', (route) => route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'no_scope_words' }) }));
+    await page.goto('/');
+    await expect(page.getByTestId('spelling-tile-state')).toHaveText(t('spelling.tileWords', 'nl', { n: 3 }));
+    await page.getByTestId('spelling-tile').click();
+    await page.getByTestId('spelling-start-button').click();
+    await expect(page.getByTestId('spelling-start-error')).toHaveText(t('spelling.reason.no_scope_words'));
+    await expect(page.getByTestId('spelling-start-state')).toHaveCount(0);
+    await expect(page.getByTestId('spelling-start-retry')).toBeVisible();
+    await expect(page.getByTestId('spelling-start-home')).toBeVisible();
+  });
+
   test('a prompt whose sound is missing says so and offers retry and Home', async ({ page }) => {
     await loginChild(page, 'kid1');
     const clips = await clipPair(page);

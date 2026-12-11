@@ -127,6 +127,30 @@ describe('client errors in the log', () => {
     await request(app).get('/api/live');
     expect(lines.find((l) => l.msg === 'request' && l.url === '/api/live').level).toBe(20);
   });
+
+  it('the admin focus search logs its path only, never the bank word it was asked for', async () => {
+    const { app, db, lines } = makeApp();
+    db.prepare(`INSERT INTO spelling_cards (card_id, locale, word, category, archived, created_at, archived_at)
+                VALUES ('0123456789abcdef', 'de-AT', 'Haus', 'Klasse 1', 0, 'x', NULL)`).run();
+    const admin = request.agent(app);
+    await admin.post('/api/auth/login').send({ username: 'admin', password: 'admin' });
+    expect((await admin.post('/api/auth/password').send({ current: 'admin', next: 'beheer-test-1' })).status).toBe(204);
+
+    // The complete word is a complete bank word: the admin answer carries it, the request log never does.
+    const found = await admin.get('/api/admin/spelling/cards?q=Haus');
+    expect(found.status).toBe(200);
+    expect(found.body.cards.map((entry) => entry.word)).toEqual(['Haus']);
+    // Express matches the route case-insensitively and accepts one trailing slash: those variants log the path too.
+    expect((await admin.get('/api/ADMIN/spelling/cards/?q=Haus')).status).toBe(200);
+    const searches = lines.filter((l) => l.msg === 'request' && /spelling\/cards\/?$/i.test(l.url.split('?')[0]));
+    expect(searches.map((l) => l.url)).toEqual(['/api/admin/spelling/cards', '/api/ADMIN/spelling/cards/']);
+    expect(searches.every((l) => !l.url.includes('?'))).toBe(true);
+    expect(JSON.stringify(lines)).not.toContain('Haus');
+
+    // Every other route keeps the full URL it always logged, query string included.
+    await admin.get('/api/admin/users?track=en');
+    expect(lines.find((l) => l.msg === 'request' && l.url === '/api/admin/users?track=en')).toBeTruthy();
+  });
 });
 
 describe('every /api/admin route is admin-only (found in the route files, so a new route is covered too)', () => {

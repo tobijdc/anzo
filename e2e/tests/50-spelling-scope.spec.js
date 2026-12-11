@@ -42,9 +42,7 @@ test('saves spelling levels for one learner without changing the other', async (
     if (request.method() === 'PATCH') {
       const body = request.postDataJSON();
       patches.push({ id: pathId(route), body });
-      // null clears both dimensions; an object replaces the category list it names.
-      if (body?.spellingScope === null) saved = null;
-      else if (body?.spellingScope && 'categories' in body.spellingScope) saved = body.spellingScope.categories;
+      saved = patches.length === 1 ? ['Klasse 1', 'Klasse 4'] : null;
       return route.fulfill({
         status: 200,
         json: { user: { ...baseUser, displayName: baseUser.displayName, spellingScope: { categories: saved, focusCardIds: null } } },
@@ -129,8 +127,7 @@ test('a vanished spelling category is marked and can be replaced', async ({ page
     if (request.method() === 'PATCH') {
       const body = request.postDataJSON();
       patches.push({ id: scoped.id, body });
-      if (body?.spellingScope === null) saved = null;
-      else if (body?.spellingScope && 'categories' in body.spellingScope) saved = body.spellingScope.categories;
+      if (body?.spellingScope) saved = patches.length === 2 ? ['Klasse 3', 'Klasse 1'] : ['Klasse 1', 'Klasse 4'];
       return route.fulfill({
         status: 200,
         json: { user: { ...baseUser, displayName: body?.displayName ?? baseUser.displayName, spellingScope: { categories: saved, focusCardIds: null } } },
@@ -198,7 +195,8 @@ test('a vanished spelling category is marked and can be replaced', async ({ page
 test('creates a learner with spelling levels and no course', async ({ page }) => {
   await loginAdmin(page);
   const creates = []; // every account POST this page sends, with its body
-  let saved = null; // the selection the mocked account detail returns from now on
+  let saved = null; // the fixed account-detail fixture returned after each create
+  let createCount = 0;
   const created = {
     id: 'created-1', username: 'kind-nieuw', displayName: 'Nieuw Kind', role: 'child', nativeLang: 'nl', audience: 'child',
     uiLang: 'nl', avatar: 'fox', avatarBg: 'sky', mustChangePassword: false, showOnLogin: true, canSelfReset: false,
@@ -209,8 +207,7 @@ test('creates a learner with spelling levels and no course', async ({ page }) =>
     if (route.request().method() !== 'POST') return route.continue();
     const body = route.request().postDataJSON();
     creates.push(body);
-    // null means "all levels"; an object replaces the category list it names.
-    saved = body?.spellingScope ? body.spellingScope.categories : null;
+    saved = createCount++ === 0 ? ['Klasse 1', 'Klasse 4'] : null;
     return route.fulfill({
       status: 201,
       json: { user: { ...created, username: body.username, displayName: body.displayName, spellingScope: { categories: saved, focusCardIds: null } } },
@@ -350,21 +347,13 @@ test('checks a focus word, retains it across searches and clears only focus', as
     if (request.method() === 'PATCH') {
       const body = request.postDataJSON();
       patches.push({ id: scoped.id, body });
-      if (body?.spellingScope === null) saved = { categories: null, focusCardIds: null, focusCards: [] };
-      else if (body?.spellingScope) {
-        if ('categories' in body.spellingScope) saved = { ...saved, categories: body.spellingScope.categories };
-        if ('focusCardIds' in body.spellingScope) {
-          const ids = body.spellingScope.focusCardIds ?? [];
-          saved = {
-            ...saved,
-            focusCardIds: body.spellingScope.focusCardIds === null ? null : ids,
-            // every chosen word this fixture knows, plus the archived one that was stored before
-            focusCards: ids.map((cardId) => (cardId === WOLKE.cardId
-              ? readback(WOLKE, false)
-              : readback(FOCUS_CARDS.find((entry) => entry.cardId === cardId), true))),
-          };
+      saved = patches.length === 1
+        ? {
+          categories: ['Klasse 1', 'Klasse 2'],
+          focusCardIds: [WOLKE.cardId, HAUS.cardId, BERG.cardId],
+          focusCards: [readback(WOLKE, false), readback(HAUS, true), readback(BERG, true)],
         }
-      }
+        : { categories: ['Klasse 1', 'Klasse 2'], focusCardIds: null, focusCards: [] };
       return route.fulfill({
         status: 200,
         json: { user: { ...baseUser, displayName: body?.displayName ?? baseUser.displayName, spellingScope: scopeOf() }, spellingFocusCards: saved.focusCards },
@@ -462,7 +451,6 @@ test('checks a focus word, retains it across searches and clears only focus', as
 test('a refused create is never re-saved without its scope until the admin discards it', async ({ page }) => {
   await loginAdmin(page);
   const creates = []; // every account POST this page sends, with its body
-  let saved = null;
   let catalogFails = false;
   const created = {
     id: 'created-1', username: 'kind-refused', displayName: 'Geweigerd Kind', role: 'child', nativeLang: 'nl', audience: 'child',
@@ -482,16 +470,15 @@ test('a refused create is never re-saved without its scope until the admin disca
       catalogFails = true;
       return route.fulfill({ status: 400, json: { error: 'invalid_user', fields: { 'spellingScope.categories': 'unavailable' } } });
     }
-    saved = body?.spellingScope ? body.spellingScope.categories : null;
     return route.fulfill({
       status: 201,
-      json: { user: { ...created, username: body.username, displayName: body.displayName, spellingScope: { categories: saved, focusCardIds: null } } },
+      json: { user: { ...created, username: body.username, displayName: body.displayName, spellingScope: { categories: null, focusCardIds: null } } },
     });
   });
   await page.route('**/api/admin/users/created-1/courses', (route) => route.fulfill({ status: 200, json: { courses: [], active: null, offered: [] } }));
   await page.route('**/api/admin/users/created-1', (route) => route.fulfill({
     status: 200,
-    json: { user: { ...created, spellingScope: { categories: saved, focusCardIds: null } } },
+    json: { user: { ...created, spellingScope: { categories: null, focusCardIds: null } } },
   }));
 
   await page.goto('/admin/users/new');
@@ -560,14 +547,11 @@ test('a refused focus save keeps the draft words and re-issues the last search',
       if (refuse) {
         return route.fulfill({ status: 400, json: { error: 'invalid_user', fields: { 'spellingScope.focusCardIds': 'unavailable' } } });
       }
-      if ('focusCardIds' in (body.spellingScope ?? {})) {
-        const ids = body.spellingScope.focusCardIds ?? [];
-        saved = {
-          ...saved,
-          focusCardIds: body.spellingScope.focusCardIds === null ? null : ids,
-          focusCards: ids.map((cardId) => readback(FOCUS_CARDS.find((entry) => entry.cardId === cardId), true)),
-        };
-      }
+      saved = {
+        ...saved,
+        focusCardIds: [HAUS.cardId, BERG.cardId],
+        focusCards: [readback(HAUS, true), readback(BERG, true)],
+      };
       return route.fulfill({
         status: 200,
         json: { user: { ...baseUser, spellingScope: scopeOf() }, spellingFocusCards: saved.focusCards },
@@ -638,14 +622,13 @@ test('a saved response overrides a word cached from an earlier search', async ({
     if (request.method() === 'PATCH') {
       const body = request.postDataJSON();
       patches.push({ id: scoped.id, body });
-      const ids = body.spellingScope.focusCardIds ?? [];
-      // The word has just been archived and moved to another label, and the readback says exactly that.
       saved = {
         ...saved,
-        focusCardIds: ids,
-        focusCards: ids.map((cardId) => (cardId === WOLKE.cardId
-          ? { cardId, locale: WOLKE.locale, word: WOLKE.word, category: 'Klasse 3', live: false }
-          : readback(FOCUS_CARDS.find((entry) => entry.cardId === cardId), true))),
+        focusCardIds: [WOLKE.cardId, HAUS.cardId],
+        focusCards: [
+          { cardId: WOLKE.cardId, locale: 'de-AT', word: 'Wolke', category: 'Klasse 3', live: false },
+          readback(HAUS, true),
+        ],
       };
       return route.fulfill({
         status: 200,

@@ -44,6 +44,7 @@ export default function SpellingScopeFields({
   const [searchError, setSearchError] = useState(null); // 'invalid_query' | 'failed'
   const [searching, setSearching] = useState(false);
   const lastQuery = useRef(null); // the last submitted query, so a catalog refresh can re-issue it
+  const searchVersion = useRef(0);
   const cards = (cardId) => found[cardId] ?? saved.get(cardId) ?? null;
   const toggleWord = (cardId, on) => onFocusChange(on ? [...chosen, cardId] : chosen.filter((id) => id !== cardId));
 
@@ -61,11 +62,13 @@ export default function SpellingScopeFields({
   }, [focusCards]);
 
   const search = async (text) => {
+    const version = ++searchVersion.current;
     // The server's rule: trim and NFC-normalise first, then 1..100 well-formed UTF-16 units. A blank, ill-formed or
     // oversized query never leaves the browser; the server refuses it identically when it does. No DOM maxLength: that
     // would cut a paste whose normalised length is exactly 100.
     const q = text.trim().normalize('NFC');
     if (!q || q.length > 100 || !q.isWellFormed()) {
+      setSearching(false);
       setSearchError('invalid_query');
       setResults(null);
       setHasMore(false);
@@ -76,17 +79,19 @@ export default function SpellingScopeFields({
     setSearchError(null);
     try {
       const data = await searchCards(q);
+      if (version !== searchVersion.current) return;
       setResults(data.cards ?? []);
       setHasMore(Boolean(data.hasMore));
       // Every search result is a live row, so a chosen word from this session is marked as live until it is saved.
       setFound((current) => ({ ...current, ...Object.fromEntries((data.cards ?? []).map((entry) => [entry.cardId, { ...entry, live: true }])) }));
     } catch (err) {
+      if (version !== searchVersion.current) return;
       // Independent of the saved selection: the search says so and the list of chosen words stays as it was.
       setSearchError(err?.body?.error === 'invalid_query' ? 'invalid_query' : 'failed');
       setResults(null);
       setHasMore(false);
     } finally {
-      setSearching(false);
+      if (version === searchVersion.current) setSearching(false);
     }
   };
 

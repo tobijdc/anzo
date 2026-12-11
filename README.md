@@ -41,8 +41,8 @@ and every word a learner sees can be tapped to hear it, at normal or slow speed.
   in a missing word, listening and choosing, dictation; from B1 on, text lessons — reading, dialogues, listening, putting
   paragraphs in order, texts with gaps — and at B2 gapped texts, summaries, word formation, open cloze and key word
   transformations. Learners can also start a course-independent spelling round from Home: hear a word, type it, see the
-  correction, and resume an unfinished round after a reload or end it early. Which categories of the word bank an account
-  practises is up to the admin.
+  correction, and resume an unfinished round after a reload or end it early. Which categories and individual words from the
+  bank an account practises is up to the admin.
 - Fair, explained grading: small slips, missing accents, written-out contractions and digits for numbers are accepted, and
   a dictation that is not quite right comes back with every word marked. The rules are listed in the app (*What counts as correct*).
 - Practice of the words a learner finds hardest, XP, a daily streak and goal, badges, a mascot per course, and a family board
@@ -52,7 +52,7 @@ and every word a learner sees can be tapped to hear it, at normal or slow speed.
 **For the admin (in the browser)**
 
 - **Users** — add, edit and remove accounts, set passwords, choose courses and start levels, see each learner's progress,
-  and limit which spelling categories an account may practise (its own level selection, applied to new rounds only).
+  and limit which spelling categories or individual focus words an account may practise (applied to new rounds only).
 - **Inbox** — the learners' reports (🚩) about an exercise or a recording, with one-click answers.
 - **Corrections** — fix a word, meaning or sentence; the change is checked, loaded and can be undone.
 - **Listen check** — hear recordings one at a time, mark the bad ones and have them recorded again.

@@ -9,7 +9,7 @@ import { requireAuth } from '../middleware/requireAuth.js';
 import { gradeSpelling } from '../spelling/grading.js';
 import { selectRound } from '../spelling/queue.js';
 import {
-  candidatesFor, completeRun, endRunEarly, openRun, roundState, SpellingError, startRun, submitAttempt,
+  candidatesFor, completeRun, endRunEarly, openRun, roundState, scopedBankCounts, SpellingError, startRun, submitAttempt,
 } from '../spelling/runs.js';
 
 const liveCards = (db) => db.prepare('SELECT COUNT(*) FROM spelling_cards WHERE archived = 0').pluck().get();
@@ -100,22 +100,30 @@ function verdictOf(result) {
 }
 
 /**
- * Whether this learner can practise now, and if not why not: no bank at all (`no_bank`), every word seen and none due
- * yet (`nothing_due`), or nothing the engine would select (`no_cards`). An unfinished run is always resumable.
+ * Whether this learner can practise now, and if not why not: no live bank at all (`no_bank`), a configured selection
+ * that matches no live word (`no_scope_words`), every word in the selection seen and none due yet (`nothing_due`), or
+ * nothing the engine would select (`no_cards`). An unfinished run is always resumable. Counts, pools and the open run
+ * come from one read transaction, so a summary never mixes two states of the bank.
  */
 function bankState(db, user, now = new Date()) {
-  const live = liveCards(db);
-  const { due, fresh } = live > 0 ? candidatesFor(db, user.id, now) : { due: [], fresh: [] };
-  const open = openRun(db, user);
-  const selectable = live > 0 && due.length + fresh.length > 0 && selectRound({ due, fresh }).cards.length > 0;
-  const reason = live === 0 ? 'no_bank' : due.length + fresh.length === 0 ? 'nothing_due' : selectable ? null : 'no_cards';
-  return { live, due: due.length, fresh: fresh.length, open, reason };
+  return db.transaction(() => {
+    const live = liveCards(db);
+    const scope = scopedBankCounts(db, user.id);
+    const { due, fresh } = live > 0 ? candidatesFor(db, user.id, now) : { due: [], fresh: [] };
+    const open = openRun(db, user);
+    const selectable = live > 0 && due.length + fresh.length > 0 && selectRound({ due, fresh }).cards.length > 0;
+    const reason = live === 0 ? 'no_bank'
+      : scope && scope.words === 0 ? 'no_scope_words'
+        : due.length + fresh.length === 0 ? 'nothing_due' : selectable ? null : 'no_cards';
+    return { live, scope, due: due.length, fresh: fresh.length, open, reason };
+  })();
 }
 
 function summaryOf(state) {
   const canStart = Boolean(state.open) || state.reason === null;
   return {
     bank: { published: state.live > 0, words: state.live },
+    ...(state.scope ? { scope: state.scope } : {}),
     due: state.due,
     fresh: state.fresh,
     openRun: state.open ? { id: state.open.id, startedAt: state.open.startedAt } : null,
@@ -144,13 +152,26 @@ export function spellingRoutes(ctx) {
     res.json(summaryOf(bankState(db, req.user)));
   }));
 
-  // Empty body: start a round, or resume this learner's unfinished run (201 created, 200 resumed).
+  // Empty body: start a round, or resume this learner's unfinished run (201 created, 200 resumed). The scope check and
+  // the engine's start share one immediate transaction, so an import or an edit cannot slip between them and two
+  // concurrent starts agree on 201 versus 200.
   r.post('/spelling/runs', handle((req, res) => {
-    const state = bankState(db, req.user);
-    const resumed = Boolean(state.open);
-    if (!resumed && state.reason) return res.status(409).json({ error: state.reason });
-    const run = startRun(db, req.user);
-    const created = !resumed || run.id !== state.open.id;
+    const now = new Date();
+    const outcome = db.transaction(() => {
+      const opened = openRun(db, req.user);
+      try {
+        const run = startRun(db, req.user, { now });
+        return { created: !opened || run.id !== opened.id, run };
+      } catch (err) {
+        // The engine's own refusal: name the real reason from the bank this transaction reads.
+        if (err instanceof SpellingError && err.code === 'no_cards') {
+          return { reason: bankState(db, req.user, now).reason ?? 'no_cards' };
+        }
+        throw err;
+      }
+    }).immediate();
+    if (outcome.reason) return res.status(409).json({ error: outcome.reason });
+    const { created, run } = outcome;
     return res.status(created ? 201 : 200).json({ created, state: stateOf(db, ctx.audio, req.user, run.id) });
   }));
 

@@ -258,6 +258,290 @@ describe('user management API', () => {
   });
 });
 
+describe('spelling scope per account (migration 030)', () => {
+  const liveCard = (db, word, category, { archived = false } = {}) => {
+    const cardId = spellingCardId({ locale: 'de-AT', word });
+    db.prepare("INSERT INTO spelling_cards (card_id, locale, word, category, archived, created_at, archived_at) VALUES (?, 'de-AT', ?, ?, ?, 'x', ?)")
+      .run(cardId, word, category, archived ? 1 : 0, archived ? 'x' : null);
+    return cardId;
+  };
+  const storedScope = (db, id) => db.prepare('SELECT spelling_categories, spelling_focus_card_ids FROM users WHERE id = ?').get(id);
+
+  it('only an admin can edit a spelling scope and an omitted field keeps it', async () => {
+    const { app, db } = makeApp();
+    const admin = await adminAgent(app);
+    const id = idOf(db, 'kid1');
+    const haus = liveCard(db, 'Haus', 'Klasse 1');
+    liveCard(db, 'Berg', 'Klasse 4');
+
+    // A learner can neither set it on an account nor on himself: it is an account setting, not a preference.
+    const kid1 = await login(app, 'kid1');
+    expect((await kid1.patch(`/api/admin/users/${id}`).send({ spellingScope: { categories: ['Klasse 1'] } })).status).toBe(403);
+    expect((await kid1.patch('/api/auth/me').send({ uiLang: 'nl', spellingScope: { categories: ['Klasse 1'] } })).status).toBe(200);
+    expect((await kid1.patch('/api/auth/me').send({ spellingScope: { categories: ['Klasse 1'] } })).body)
+      .toEqual({ error: 'invalid_preferences', fields: { body: 'empty' } });
+    expect(storedScope(db, id)).toEqual({ spelling_categories: null, spelling_focus_card_ids: null });
+
+    // The admin sets one dimension; the detail, create and patch envelopes carry it, the listing does not.
+    const set = await admin.patch(`/api/admin/users/${id}`).send({ spellingScope: { categories: ['Klasse 1', 'Klasse 4'] } });
+    expect(set.status).toBe(200);
+    expect(set.body.user.spellingScope).toEqual({ categories: ['Klasse 1', 'Klasse 4'], focusCardIds: null });
+    expect(storedScope(db, id)).toEqual({ spelling_categories: '["Klasse 1","Klasse 4"]', spelling_focus_card_ids: null });
+    expect((await admin.get(`/api/admin/users/${id}`)).body.user.spellingScope.categories).toEqual(['Klasse 1', 'Klasse 4']);
+    expect((await admin.get('/api/admin/users')).body.users.find((u) => u.id === id)).not.toHaveProperty('spellingScope');
+    expect((await kid1.get('/api/auth/me')).body.user).not.toHaveProperty('spellingScope');
+
+    // An edit that names no scope keeps both dimensions exactly as they were: the level list is already populated, and
+    // one live focus id is stored beside it, so an omitted body has to preserve two non-null lists.
+    const focused = await admin.patch(`/api/admin/users/${id}`).send({ spellingScope: { focusCardIds: [haus] } });
+    expect(focused.body.user.spellingScope).toEqual({ categories: ['Klasse 1', 'Klasse 4'], focusCardIds: [haus] });
+    expect(storedScope(db, id)).toEqual({ spelling_categories: '["Klasse 1","Klasse 4"]', spelling_focus_card_ids: JSON.stringify([haus]) });
+    const renamed = await admin.patch(`/api/admin/users/${id}`).send({ displayName: 'Sammy' });
+    expect(renamed.body.user).toMatchObject({ displayName: 'Sammy' });
+    expect(renamed.body.user.spellingScope).toEqual({ categories: ['Klasse 1', 'Klasse 4'], focusCardIds: [haus] });
+    expect(storedScope(db, id)).toEqual({ spelling_categories: '["Klasse 1","Klasse 4"]', spelling_focus_card_ids: JSON.stringify([haus]) });
+
+    // spellingScope null clears both dimensions: both columns are SQL NULL again, not an empty list.
+    expect((await admin.patch(`/api/admin/users/${id}`).send({ spellingScope: null })).body.user.spellingScope)
+      .toEqual({ categories: null, focusCardIds: null });
+    expect(storedScope(db, id)).toEqual({ spelling_categories: null, spelling_focus_card_ids: null });
+
+    // A missing account keeps its 404 on both paths (with and without a scope in the body).
+    expect((await admin.patch('/api/admin/users/999999').send({ displayName: 'Niemand' })).status).toBe(404);
+    expect((await admin.patch('/api/admin/users/999999').send({ spellingScope: { categories: [] } })).body)
+      .toEqual({ error: 'user_not_found' });
+  });
+
+  it('a hand-edited element that is not a string is dropped on readback and never breaks a write', async () => {
+    const { app, db } = makeApp();
+    const admin = await adminAgent(app);
+    const id = idOf(db, 'kid1');
+    const haus = liveCard(db, 'Haus', 'Klasse 1');
+
+    // Migration 030's CHECK constrains the outer array only, so `[{}]` is legal SQL for a hand-edited row. It must not
+    // reach better-sqlite3 as a parameter object (which would 500 the detail and a committed edit), and it must not turn
+    // the non-null list into an unrestricted null either.
+    db.prepare("UPDATE users SET spelling_categories = '[{}]', spelling_focus_card_ids = '[{\"a\":1}, \"not-an-id\"]' WHERE id = ?").run(id);
+    const detail = await admin.get(`/api/admin/users/${id}`);
+    expect(detail.status).toBe(200);
+    expect(detail.body.user.spellingScope).toEqual({ categories: [], focusCardIds: [] });
+    expect(detail.body.spellingFocusCards).toEqual([]);
+
+    // A scope-bearing edit reads those columns for its retained-value check and still commits and answers.
+    const kept = await admin.patch(`/api/admin/users/${id}`).send({ spellingScope: { categories: [], focusCardIds: [haus] } });
+    expect(kept.status).toBe(200);
+    expect(kept.body.user.spellingScope).toEqual({ categories: [], focusCardIds: [haus] });
+    expect(storedScope(db, id)).toEqual({ spelling_categories: '[]', spelling_focus_card_ids: JSON.stringify([haus]) });
+
+    // An unscoped edit leaves the hand-edited row exactly as stored: the filter is a read-path rule, not a rewrite.
+    db.prepare("UPDATE users SET spelling_categories = '[{}]' WHERE id = ?").run(id);
+    expect((await admin.patch(`/api/admin/users/${id}`).send({ displayName: 'Sammy' })).status).toBe(200);
+    expect(storedScope(db, id).spelling_categories).toBe('[{}]');
+    expect((await admin.get(`/api/admin/users/${id}`)).body.user.spellingScope.categories).toEqual([]);
+  });
+
+  it('rejects malformed, duplicate or unlisted category choices without writing', async () => {
+    const { app, db } = makeApp();
+    const admin = await adminAgent(app);
+    const id = idOf(db, 'kid1');
+    liveCard(db, 'Haus', 'Klasse 1');
+    liveCard(db, 'Berg', 'Klasse 4');
+
+    // Object shape and keys: the whole spellingScope is refused, not one dimension.
+    for (const scope of [{}, [], 'Klasse 1', 42, { focusCard: [] }, { categories: ['Klasse 1'], extra: true }]) {
+      const res = await admin.patch(`/api/admin/users/${id}`).send({ spellingScope: scope });
+      expect(res.status, JSON.stringify(scope)).toBe(400);
+      expect(res.body).toEqual({ error: 'invalid_user', fields: { spellingScope: 'invalid' } });
+    }
+    // A category list: strings only, already trimmed, distinct, non-empty, at most 128 entries and 16 KiB encoded.
+    for (const categories of ['Klasse 1', ['Klasse 1', 'Klasse 1'], [''], [' Klasse 1'], [42], ['Klasse 1', null],
+      Array.from({ length: 129 }, (_, i) => `Klasse ${i}`), Array.from({ length: 128 }, (_, i) => `${i}-${'x'.repeat(200)}`)]) {
+      const res = await admin.patch(`/api/admin/users/${id}`).send({ spellingScope: { categories } });
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({ error: 'invalid_user', fields: { 'spellingScope.categories': 'invalid' } });
+    }
+
+    // A newly added category must exist in the live bank; one that is not selected before and not live is refused.
+    const missing = await admin.patch(`/api/admin/users/${id}`).send({ spellingScope: { categories: ['Klasse 9'] } });
+    expect(missing.body).toEqual({ error: 'invalid_user', fields: { 'spellingScope.categories': 'unavailable' } });
+    expect(storedScope(db, id).spelling_categories).toBe(null);
+
+    // A failed scope write leaves every other field of the same request alone.
+    expect((await admin.patch(`/api/admin/users/${id}`).send({ displayName: 'Renamed', spellingScope: { categories: ['Klasse 9'] } })).status).toBe(400);
+    expect(db.prepare('SELECT display_name, spelling_categories FROM users WHERE id = ?').get(id))
+      .toEqual({ display_name: 'Sam', spelling_categories: null });
+
+    // A retained selection stays valid after its category goes stale; only an addition has to be live.
+    expect((await admin.patch(`/api/admin/users/${id}`).send({ spellingScope: { categories: ['Klasse 1'] } })).status).toBe(200);
+    db.prepare("UPDATE spelling_cards SET archived = 1, archived_at = 'x' WHERE category = 'Klasse 1'").run();
+    const kept = await admin.patch(`/api/admin/users/${id}`).send({ spellingScope: { categories: ['Klasse 1'] } });
+    expect(kept.status).toBe(200);
+    expect(kept.body.user.spellingScope.categories).toEqual(['Klasse 1']);
+  });
+
+  it('a new account can start scoped and an invalid scope creates neither user nor course', async () => {
+    const { app, db } = makeApp();
+    const admin = await adminAgent(app);
+    liveCard(db, 'Haus', 'Klasse 1');
+    liveCard(db, 'Berg', 'Klasse 4');
+    const rows = () => ({
+      users: db.prepare('SELECT COUNT(*) FROM users').pluck().get(),
+      courses: db.prepare('SELECT COUNT(*) FROM user_courses').pluck().get(),
+    });
+
+    // A body without spellingScope creates an unrestricted account, exactly as before migration 030.
+    const plain = await admin.post('/api/admin/users').send(NEW_KID);
+    expect(plain.status).toBe(201);
+    expect(plain.body.user.spellingScope).toEqual({ categories: null, focusCardIds: null });
+    expect(storedScope(db, plain.body.user.id)).toEqual({ spelling_categories: null, spelling_focus_card_ids: null });
+
+    // A selection rides along with the account fields: no follow-up edit is needed before the first Home load.
+    const scoped = { ...NEW_KID, username: 'scoped_kid', displayName: 'Scoped Kid', spellingScope: { categories: ['Klasse 1'] } };
+    const created = await admin.post('/api/admin/users').send(scoped);
+    expect(created.status).toBe(201);
+    expect(created.body.user.spellingScope).toEqual({ categories: ['Klasse 1'], focusCardIds: null });
+    const id = created.body.user.id;
+    expect(storedScope(db, id)).toEqual({ spelling_categories: '["Klasse 1"]', spelling_focus_card_ids: null });
+    expect(db.prepare('SELECT track FROM user_courses WHERE user_id = ?').pluck().get(id)).toBe('fr'); // the first course came with it
+    expect((await admin.get(`/api/admin/users/${id}`)).body.user.spellingScope.categories).toEqual(['Klasse 1']);
+
+    // The very first summary already honours the stored selection; nothing else has to happen first.
+    const kid = await login(app, 'scoped_kid', 'kid1');
+    expect((await kid.get('/api/spelling/summary')).body).toEqual({
+      bank: { published: true, words: 2 }, scope: { words: 1, categoryCount: 1, focusCount: null },
+      due: 0, fresh: 1, openRun: null, canStart: true, reason: null,
+    });
+
+    // A refused selection creates neither the account nor its course, and a refused course creates no scope row either.
+    const before = rows();
+    const badScope = await admin.post('/api/admin/users').send({ ...scoped, username: 'refused_kid', spellingScope: { categories: ['Klasse 9'] } });
+    expect(badScope.status).toBe(400);
+    expect(badScope.body).toEqual({ error: 'invalid_user', fields: { 'spellingScope.categories': 'unavailable' } });
+    const badShape = await admin.post('/api/admin/users').send({ ...scoped, username: 'refused_kid', spellingScope: { levels: [] } });
+    expect(badShape.body).toEqual({ error: 'invalid_user', fields: { spellingScope: 'invalid' } });
+    const badCourse = await admin.post('/api/admin/users').send({ ...scoped, username: 'refused_kid', course: { track: 'de' } });
+    expect(badCourse.body).toEqual({ error: 'invalid_user', fields: { course: 'course_not_offered' } });
+    expect(rows()).toEqual(before);
+    expect(db.prepare('SELECT COUNT(*) FROM users WHERE username = ?').pluck().get('refused_kid')).toBe(0);
+  });
+
+  it('focus search and IDs are admin-only and can be cleared independently', async () => {
+    const { app, db } = makeApp();
+    const admin = await adminAgent(app);
+    const id = idOf(db, 'kid1');
+    const haus = liveCard(db, 'Haus', 'Klasse 1');
+    const berg = liveCard(db, 'Berg', 'Klasse 4');
+    const tal = liveCard(db, 'Tal', 'Klasse 1');
+    const wolke = liveCard(db, 'Wolke', 'Klasse 1', { archived: true });
+    const search = (q) => admin.get(`/api/admin/spelling/cards?q=${encodeURIComponent(q)}`);
+    const detail = async () => (await admin.get(`/api/admin/users/${id}`)).body;
+
+    // The word search is operator data: admin-only, live only, and a literal case-sensitive substring.
+    const kid1 = await login(app, 'kid1');
+    expect((await kid1.get('/api/admin/spelling/cards?q=au')).status).toBe(403);
+    expect((await search('au')).body).toEqual({ cards: [{ cardId: haus, locale: 'de-AT', word: 'Haus', category: 'Klasse 1' }], hasMore: false });
+    expect((await search('AU')).body).toEqual({ cards: [], hasMore: false }); // case matters
+    expect((await search('olke')).body).toEqual({ cards: [], hasMore: false }); // an archived word is not searchable
+    expect((await search('  au  ')).body.cards.map((entry) => entry.word)).toEqual(['Haus']); // trimmed
+    expect((await search('a')).body.cards.map((entry) => entry.word)).toEqual(['Haus', 'Tal']); // one order: word, locale, card id
+
+    // 1..100 UTF-16 units after trimming: blank, absent and oversized queries are all the same refusal.
+    for (const bad of ['', '   ', 'x'.repeat(101)]) {
+      const res = await admin.get(`/api/admin/spelling/cards?q=${encodeURIComponent(bad)}`);
+      expect(res.status, JSON.stringify(bad)).toBe(400);
+      expect(res.body).toEqual({ error: 'invalid_query' });
+    }
+    expect((await admin.get('/api/admin/spelling/cards')).body).toEqual({ error: 'invalid_query' });
+    // The raw encoding is decoded strictly (+, as a space): a malformed escape or an invalid UTF-8 sequence (a lone encoded
+    // surrogate, `%FF`) is refused before it is bound to the query, rather than searched as its literal percent text.
+    for (const raw of ['%ED%A0%80', '%FF', 'a%ZZ']) {
+      const res = await admin.get(`/api/admin/spelling/cards?q=${raw}`);
+      expect(res.status, raw).toBe(400);
+      expect(res.body).toEqual({ error: 'invalid_query' });
+    }
+    // An encoded percent sign is ordinary text: the literal `%ED%A0%80` and a bare `%` are both valid, searchable queries.
+    expect((await admin.get('/api/admin/spelling/cards?q=%25ED%25A0%2580')).body).toEqual({ cards: [], hasMore: false });
+    expect((await admin.get('/api/admin/spelling/cards?q=%25')).body).toEqual({ cards: [], hasMore: false });
+    // 100 units after trim and NFC: a decomposed paste that is 101 units raw normalises to exactly 100 and is accepted.
+    const decomposed = `${'x'.repeat(99)}a\u0308`;
+    expect(decomposed.length).toBe(101);
+    expect(decomposed.normalize('NFC').length).toBe(100);
+    expect((await admin.get(`/api/admin/spelling/cards?q=${encodeURIComponent(decomposed)}`)).status).toBe(200);
+    const long = liveCard(db, 'x'.repeat(100), 'Klasse 1');
+    expect((await search('x'.repeat(100))).body).toEqual({
+      cards: [{ cardId: long, locale: 'de-AT', word: 'x'.repeat(100), category: 'Klasse 1' }], hasMore: false,
+    });
+
+    // At most 50 results; hasMore says whether refining the query would find more.
+    for (let i = 0; i < 51; i += 1) liveCard(db, `Wort${String(i).padStart(2, '0')}`, 'Klasse 2');
+    const many = await search('Wort');
+    expect(many.body.cards).toHaveLength(50);
+    expect(many.body.cards[0].word).toBe('Wort00');
+    expect(many.body.cards.map((entry) => entry.word)).not.toContain('Wort50');
+    expect(many.body.hasMore).toBe(true);
+
+    // Levels and focus are separate dimensions: naming one keeps the other exactly as stored.
+    expect((await admin.patch(`/api/admin/users/${id}`).send({ spellingScope: { categories: ['Klasse 1'] } })).status).toBe(200);
+    const focused = await admin.patch(`/api/admin/users/${id}`).send({ spellingScope: { focusCardIds: [berg, haus] } });
+    expect(focused.status).toBe(200);
+    expect(focused.body.user.spellingScope).toEqual({ categories: ['Klasse 1'], focusCardIds: [berg, haus] });
+    expect(storedScope(db, id)).toEqual({ spelling_categories: '["Klasse 1"]', spelling_focus_card_ids: JSON.stringify([berg, haus]) });
+    // A focus word may sit outside the chosen levels: the lists intersect when a round is selected, not on the write.
+    expect(focused.body.spellingFocusCards).toEqual([
+      { cardId: berg, locale: 'de-AT', word: 'Berg', category: 'Klasse 4', live: true },
+      { cardId: haus, locale: 'de-AT', word: 'Haus', category: 'Klasse 1', live: true },
+    ]);
+    expect((await detail()).spellingFocusCards).toEqual(focused.body.spellingFocusCards);
+    // The listing and the learner still get neither the scope nor any word.
+    expect((await admin.get('/api/admin/users')).body.users.find((u) => u.id === id)).not.toHaveProperty('spellingScope');
+    expect((await admin.get('/api/admin/users')).body).not.toHaveProperty('spellingFocusCards');
+    expect(JSON.stringify((await kid1.get('/api/spelling/summary')).body)).not.toContain('Berg');
+
+    // Shape and format: a bare string, non-hex or short/long ids, duplicates and too many entries are invalid.
+    for (const focusCardIds of ['haus', ['HAUS'], [haus.slice(1)], [haus, haus], [42], [null],
+      Array.from({ length: 129 }, (_, i) => i.toString(16).padStart(16, '0'))]) {
+      const res = await admin.patch(`/api/admin/users/${id}`).send({ spellingScope: { focusCardIds } });
+      expect(res.status, JSON.stringify(focusCardIds)).toBe(400);
+      expect(res.body).toEqual({ error: 'invalid_user', fields: { 'spellingScope.focusCardIds': 'invalid' } });
+    }
+    // Newly added ids must be live, even with the bank otherwise usable; nothing is written on a refusal.
+    const gone = await admin.patch(`/api/admin/users/${id}`).send({ spellingScope: { focusCardIds: [haus, wolke] } });
+    expect(gone.body).toEqual({ error: 'invalid_user', fields: { 'spellingScope.focusCardIds': 'unavailable' } });
+    expect(storedScope(db, id).spelling_focus_card_ids).toBe(JSON.stringify([berg, haus]));
+    // Each invalid dimension is reported on its own, and no other account field is written.
+    expect((await admin.patch(`/api/admin/users/${id}`).send({ displayName: 'Renamed', spellingScope: { categories: ['Klasse 9'], focusCardIds: [wolke] } })).body)
+      .toEqual({ error: 'invalid_user', fields: { 'spellingScope.categories': 'unavailable', 'spellingScope.focusCardIds': 'unavailable' } });
+    expect(db.prepare('SELECT display_name FROM users WHERE id = ?').pluck().get(id)).toBe('Sam');
+
+    // A retained id stays valid and saveable after its word left the bank; its readback names the word and says it is not live.
+    db.prepare("UPDATE spelling_cards SET archived = 1, archived_at = 'x' WHERE card_id = ?").run(haus);
+    const kept = await admin.patch(`/api/admin/users/${id}`).send({ spellingScope: { focusCardIds: [haus, tal] } });
+    expect(kept.status).toBe(200);
+    expect(kept.body.user.spellingScope.focusCardIds).toEqual([haus, tal]);
+    expect(kept.body.spellingFocusCards[0]).toEqual({ cardId: haus, locale: 'de-AT', word: 'Haus', category: 'Klasse 1', live: false });
+    // The most recent archived revision describes a word with no live row left.
+    db.prepare("INSERT INTO spelling_cards (card_id, locale, word, category, archived, created_at, archived_at) VALUES (?, 'de-AT', 'Haus', 'Klasse 9', 1, 'x', 'x')").run(haus);
+    expect((await detail()).spellingFocusCards[0].category).toBe('Klasse 9');
+    // An id with no row at all comes back as itself, not live and without invented text.
+    const missing = '0123456789abcdef';
+    db.prepare("UPDATE users SET spelling_focus_card_ids = ? WHERE id = ?").run(JSON.stringify([missing]), id);
+    expect((await detail()).spellingFocusCards).toEqual([{ cardId: missing, locale: null, word: null, category: null, live: false }]);
+
+    // Clearing focus stores null and keeps the levels; an explicit empty list stores []. The level is untouched both times.
+    expect((await admin.patch(`/api/admin/users/${id}`).send({ spellingScope: { focusCardIds: null } })).body.user.spellingScope)
+      .toEqual({ categories: ['Klasse 1'], focusCardIds: null });
+    expect((await detail()).spellingFocusCards).toEqual([]);
+    expect((await admin.patch(`/api/admin/users/${id}`).send({ spellingScope: { focusCardIds: [] } })).body.user.spellingScope)
+      .toEqual({ categories: ['Klasse 1'], focusCardIds: [] });
+    expect(storedScope(db, id)).toEqual({ spelling_categories: '["Klasse 1"]', spelling_focus_card_ids: '[]' });
+    // A focus list on a brand-new account rides along with the account, as the levels do.
+    const created = await admin.post('/api/admin/users').send({ ...NEW_KID, username: 'focus_kid', spellingScope: { focusCardIds: [tal] } });
+    expect(created.status).toBe(201);
+    expect(created.body.user.spellingScope).toEqual({ categories: null, focusCardIds: [tal] });
+    expect(created.body.spellingFocusCards).toEqual([{ cardId: tal, locale: 'de-AT', word: 'Tal', category: 'Klasse 1', live: true }]);
+  });
+});
+
 describe('start level per course (user_courses.start_pack)', () => {
   it('admin sets a learner\'s start level per course; it reaches the learner with that course', async () => {
     const { app } = makeApp();

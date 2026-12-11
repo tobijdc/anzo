@@ -382,7 +382,32 @@
     },
     "myCourse": "My course: {language}",
     "learn": "Learn a language yourself",
-    "statusOptional": "Optional"
+    "statusOptional": "Optional",
+    "spellingScope": {
+      "title": "Spelling practice",
+      "levels": "Spelling levels",
+      "allLevels": "All levels",
+      "selectedLevels": "Selected levels only",
+      "nextRound": "Changes apply when the next new round starts.",
+      "empty": "With nothing selected, this account cannot start a new round.",
+      "missingLevel": "No words remain at level: {label}",
+      "invalid": "Check the selection. Choose at most 128 levels and 128 focus words.",
+      "unavailable": "A new selection is no longer available. Check the word list.",
+      "focus": "Focus words",
+      "noFocus": "No focus list",
+      "selectedWords": "Selected words only",
+      "focusHelp": "Rounds use only focus words from the selected levels.",
+      "query": "Search for part of a word (case-sensitive).",
+      "search": "Search",
+      "invalidQuery": "Enter 1 to 100 characters to search.",
+      "noResults": "No words found.",
+      "moreResults": "Refine your search to find other words.",
+      "archivedWord": "No longer in the word list",
+      "outsideLevels": "Outside the selected levels",
+            "removeWord": "Remove from focus list: {label}",
+      "draftBlocked": "The spelling selection is not saved yet and the word list could not be read. Read the list again or discard the unsaved change.",
+      "discard": "Discard unsaved spelling changes"
+    }
   },
   "audio": {
     "play": "Listen",
@@ -492,7 +517,8 @@
       "run_not_found": "We cannot find this round. It may belong to another account.",
       "audio_missing": "The sound for this word is missing. Try again later.",
       "card_missing": "This word is no longer in the word list.",
-      "card_not_found": "This word isn't available right now."
+      "card_not_found": "This word isn't available right now.",
+      "no_scope_words": "There are no words to practise in your selection."
     },
     "doneTitle": "Round finished!",
     "doneScore": "Spelled correctly: {correct} of {answered}.",
@@ -502,7 +528,9 @@
     "endRound": "End this round",
     "endFailed": "The round couldn't end just now. Try again.",
     "endedTitle": "You ended the round",
-    "endedNote": "This round doesn't add any points."
+    "endedNote": "This round doesn't add any points.",
+    "scopeLevels": "Selected levels: {n}",
+    "scopeFocus": "Selected focus words: {n}"
   },
   "practice": {
     "title": "Practice",

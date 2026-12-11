@@ -15,6 +15,13 @@ export const getUserCourses = (id) => api(`/admin/users/${id}/courses`);
 /** body: { startPack?, hidden?, active? } — enrols when needed */
 export const putUserCourse = (id, track, body) => api(`/admin/users/${id}/courses/${encodeURIComponent(track)}`, { method: 'PUT', body });
 export const getVoices = () => api('/admin/voices');
+/** The live spelling bank's categories with their live word counts: { categories: [{ category, words }] }. */
+export const getSpellingCategories = () => api('/admin/spelling/categories');
+/**
+ * One bounded search over the live bank's words: a literal, case-sensitive substring, trimmed and NFC-normalised, 1..100
+ * UTF-16 units. { cards: [{cardId, locale, word, category}], hasMore } | 400 { error: 'invalid_query' }.
+ */
+export const searchSpellingCards = (q) => api(`/admin/spelling/cards?q=${encodeURIComponent(q)}`);
 /** scope: { scope: 'track', track } or { scope: 'pack', packId } */
 export const resetUserProgress = (id, scope) => api(`/admin/users/${id}/progress/reset`, { method: 'POST', body: scope });
 export const previewAttempt = (exerciseId, answer) => api('/admin/preview/attempt', { method: 'POST', body: { exerciseId, answer } });

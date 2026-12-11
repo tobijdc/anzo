@@ -5,7 +5,7 @@ import bcrypt from 'bcrypt';
 import { lessonMap, resetProgress } from '../lib/progress.js';
 import {
   BCRYPT_COST, countAdmins, createUser, deleteSessions, deleteUser, findUserById, getStats, listUsersWithStats, minPasswordLength, publicUser,
-  setPasswordHash, updateUser, validateUserInput,
+  setPasswordHash, spellingScopeOf, updateUser, validateUserInput,
 } from '../lib/users.js';
 import { nativeText } from '../content/localized.js';
 import { requireAuth } from '../middleware/requireAuth.js';
@@ -19,6 +19,21 @@ import { answerFits, grade, dictationFeedback } from '../content/grading.js';
 import { PLAYABLE_TYPES } from '../content/validate.js';
 import { answerAudio, answerNotes, knownWordsOf } from '../content/loader.js';
 
+/**
+ * One raw query value, strictly decoded: `+` is a space, and decodeURIComponent refuses a malformed escape or an invalid
+ * UTF-8 sequence (Express's own decoder leaves such text as it is). Returns null when the raw query names it no value.
+ */
+function rawQueryValue(req, name) {
+  const raw = req.originalUrl.split('?')[1];
+  if (raw === undefined) return null;
+  for (const part of raw.split('&')) {
+    const eq = part.indexOf('=');
+    if (decodeURIComponent((eq === -1 ? part : part.slice(0, eq)).replace(/\+/g, ' ')) !== name) continue;
+    return decodeURIComponent((eq === -1 ? '' : part.slice(eq + 1)).replace(/\+/g, ' '));
+  }
+  return null;
+}
+
 export function adminRoutes(ctx) {
   const { db, config, logger } = ctx;
   const r = Router();
@@ -30,6 +45,28 @@ export function adminRoutes(ctx) {
     return user;
   };
   const withStats = (u) => ({ ...publicUser(withActiveTrack(db, ctx.content, u)), stats: getStats(db, u.id) });
+  /**
+   * The stored focus ids described for the admin form: the live row first, else the most recent archived revision of the
+   * same word (`ORDER BY archived, id DESC LIMIT 1`), else the bare id with null fields and `live: false`. A readback only:
+   * it never re-pins, re-adds or drops an entry.
+   */
+  const focusCardsOf = (cardIds) => {
+    if (!cardIds?.length) return [];
+    const statement = db.prepare(`SELECT locale, word, category, archived FROM spelling_cards WHERE card_id = ?
+                                  ORDER BY archived, id DESC LIMIT 1`);
+    return cardIds.map((cardId) => {
+      const row = statement.get(cardId);
+      return row
+        ? { cardId, locale: row.locale, word: row.word, category: row.category, live: row.archived === 0 }
+        : { cardId, locale: null, word: null, category: null, live: false };
+    });
+  };
+  const withScope = (u) => ({ ...withStats(u), spellingScope: spellingScopeOf(u) });
+  // The detail/create/patch envelope: the account (with its selection) and the words that selection names beside it.
+  const scopedEnvelope = (u) => {
+    const user = withScope(u);
+    return { user, spellingFocusCards: focusCardsOf(user.spellingScope.focusCardIds) };
+  };
   // The course an admin view is about: ?track= when the user is enrolled in it (hidden too), else the active course.
   const trackParam = (req, user) => {
     const asked = typeof req.query.track === 'string' ? req.query.track : null;
@@ -43,47 +80,71 @@ export function adminRoutes(ctx) {
   });
 
   // course (optional, learners and admins alike): { track, startPack? } — the first course, enrolled in the same transaction.
+  // A body that carries spellingScope is validated and written in one immediate transaction: the live-bank check for a
+  // new selection and the write cannot interleave with an import publishing a new bank. A body without one is validated
+  // before the transaction, as before 030: the username read and the password hash then happen without a write lock, so
+  // the deferred create never has to upgrade a read snapshot (WAL can fail that with SQLITE_BUSY_SNAPSHOT).
   r.post('/admin/users', (req, res) => {
-    const { values, errors, min } = validateUserInput(db, req.body, null);
-    if (errors) return res.status(400).json({ error: 'invalid_user', fields: errors, ...(min ? { min } : {}) });
-    const course = req.body?.course;
-    let user;
+    const scoped = req.body?.spellingScope !== undefined;
+    const validated = scoped ? null : validateUserInput(db, req.body, null);
+    if (validated?.errors) {
+      return res.status(400).json({ error: 'invalid_user', fields: validated.errors, ...(validated.min ? { min: validated.min } : {}) });
+    }
+    const create = () => {
+      const { values, errors, min } = validated ?? validateUserInput(db, req.body, null);
+      if (errors) return { invalid: { fields: errors, ...(min ? { min } : {}) } };
+      const course = req.body?.course;
+      const created = createUser(db, values);
+      if (course) enrol(db, ctx.content, created, String(course.track ?? ''), { startPack: course.startPack || null });
+      return { user: findUserById(db, created.id) };
+    };
+    // The account and its first course are created together or not at all; a scope-bearing body takes the write lock
+    // before its live-bank check, so an import publishing a new bank cannot interleave.
+    let result;
     try {
-      user = db.transaction(() => {
-        const created = createUser(db, values);
-        if (course) enrol(db, ctx.content, created, String(course.track ?? ''), { startPack: course.startPack || null });
-        return findUserById(db, created.id);
-      })();
+      result = scoped ? db.transaction(create).immediate() : db.transaction(create)();
     } catch (err) {
       if (err instanceof CourseError) return res.status(400).json({ error: 'invalid_user', fields: { course: err.code } });
       throw err;
     }
-    logger.info({ admin: req.user.username, username: user.username, role: user.role, course: course?.track ?? null }, 'user created');
-    res.status(201).json({ user: withStats(user) });
+    if (result.invalid) return res.status(400).json({ error: 'invalid_user', ...result.invalid });
+    const user = result.user;
+    logger.info({ admin: req.user.username, username: user.username, role: user.role, course: req.body?.course?.track ?? null }, 'user created');
+    res.status(201).json(scopedEnvelope(user));
   });
 
   r.get('/admin/users/:id', (req, res) => {
     const user = target(req, res);
     if (!user) return;
-    res.json({ user: withStats(user) });
+    res.json(scopedEnvelope(user));
   });
 
   // Edit everything except the username (courses: below). A native-language change keeps every course's progress.
+  // A scope-bearing edit reads the account row inside its immediate transaction: the retained-vs-new check, the role
+  // checks and the write then compare against the same committed row. Without one, nothing needs the lock.
   r.patch('/admin/users/:id', (req, res) => {
-    const user = target(req, res);
-    if (!user) return;
-    const { values, errors, min } = validateUserInput(db, req.body, user);
-    if (errors) return res.status(400).json({ error: 'invalid_user', fields: errors, ...(min ? { min } : {}) });
-    if (user.role === 'admin' && values.role !== 'admin') {
-      if (countAdmins(db) <= 1) return res.status(409).json({ error: 'last_admin' });
-      if (user.id === req.user.id) return res.status(409).json({ error: 'cannot_demote_self' });
-    }
-    const updated = updateUser(db, user, values);
-    // A new password logs that account out everywhere (the admin's own current session stays).
-    const loggedOut = values.password !== undefined ? deleteSessions(db, user.id, req.sessionID) : 0;
-    logger.info({ admin: req.user.username, username: user.username, changed: Object.keys(values).filter((k) => k !== 'password'),
+    const edit = () => {
+      const user = findUserById(db, Number(req.params.id));
+      if (!user) return { missing: true };
+      const { values, errors, min } = validateUserInput(db, req.body, user);
+      if (errors) return { invalid: { fields: errors, ...(min ? { min } : {}) } };
+      if (user.role === 'admin' && values.role !== 'admin') {
+        if (countAdmins(db) <= 1) return { conflict: 'last_admin' };
+        if (user.id === req.user.id) return { conflict: 'cannot_demote_self' };
+      }
+      const updated = updateUser(db, user, values);
+      // A new password logs that account out everywhere (the admin's own current session stays).
+      const loggedOut = values.password !== undefined ? deleteSessions(db, user.id, req.sessionID) : 0;
+      return { user: updated, original: user, values, loggedOut };
+    };
+    const result = req.body?.spellingScope !== undefined ? db.transaction(edit).immediate() : edit();
+    if (result.missing) return res.status(404).json({ error: 'user_not_found' });
+    if (result.invalid) return res.status(400).json({ error: 'invalid_user', ...result.invalid });
+    if (result.conflict) return res.status(409).json({ error: result.conflict });
+    const { user: updated, original, values, loggedOut } = result;
+    logger.info({ admin: req.user.username, username: original.username, changed: Object.keys(values).filter((k) => k !== 'password'),
       ...(values.password !== undefined ? { passwordSet: true, loggedOut } : {}) }, 'user updated');
-    res.json({ user: withStats(updated) });
+    res.json(scopedEnvelope(updated));
   });
 
   // The admin types the username to confirm. Never the last admin, never yourself.
@@ -180,6 +241,36 @@ export function adminRoutes(ctx) {
     const user = target(req, res);
     if (!user) return;
     res.json({ user: withStats(user), ...progressReport(db, ctx.content, user, trackParam(req, user)) });
+  });
+
+  // Admin → Users → Spelling: the live bank's categories with how many live words each holds, for the picker. Empty
+  // bank → []. A learner-facing response never carries these labels (a label can itself be a target word).
+  r.get('/admin/spelling/categories', (req, res) => {
+    res.json({
+      categories: db.prepare(`SELECT category, COUNT(*) AS words FROM spelling_cards
+                              WHERE archived = 0 GROUP BY category ORDER BY category COLLATE BINARY`).all(),
+    });
+  });
+
+  // Admin → Users → Spelling, focus words: a bounded live-card search on a literal, case-sensitive substring. The query is
+  // strictly decoded (a malformed escape or invalid UTF-8 is invalid_query, while an encoded percent is ordinary text), then
+  // trimmed and NFC-normalised, and must then be 1..100 well-formed UTF-16 units; anything else is invalid_query. 51 rows are
+  // read so `hasMore` needs no second count, and at most 50 are returned.
+  r.get('/admin/spelling/cards', (req, res) => {
+    if (typeof req.query.q !== 'string') return res.status(400).json({ error: 'invalid_query' });
+    let raw;
+    try {
+      raw = rawQueryValue(req, 'q');
+    } catch {
+      return res.status(400).json({ error: 'invalid_query' }); // a malformed escape or an invalid UTF-8 sequence
+    }
+    if (raw === null) return res.status(400).json({ error: 'invalid_query' });
+    const q = raw.trim().normalize('NFC');
+    if (!q || q.length > 100 || !q.isWellFormed()) return res.status(400).json({ error: 'invalid_query' });
+    const rows = db.prepare(`SELECT card_id AS cardId, locale, word, category FROM spelling_cards
+                             WHERE archived = 0 AND instr(word, ?) > 0
+                             ORDER BY word COLLATE BINARY, locale, card_id LIMIT 51`).all(q);
+    res.json({ cards: rows.slice(0, 50), hasMore: rows.length > 50 });
   });
 
   // body: { scope: 'track', track? } (default: the user's current track) or { scope: 'pack', packId }.

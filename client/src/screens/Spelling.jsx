@@ -12,7 +12,7 @@ import { playSfx } from '../audio/sfx.js';
 import Button from '../components/Button.jsx';
 import ProgressBar from '../components/ProgressBar.jsx';
 import SpeakerButton from '../components/SpeakerButton.jsx';
-import { spellingStateLine } from '../components/SpellingTile.jsx';
+import { spellingScopeLines, spellingStateLine } from '../components/SpellingTile.jsx';
 import { missComesBack, singleWordRight } from '../lib/spellingFeedback.js';
 import ListenType from '../exercises/ListenType.jsx';
 
@@ -21,7 +21,7 @@ import ListenType from '../exercises/ListenType.jsx';
 // continues where the round stood (the server owns the state; the URL only names the run).
 
 const REASONS = [
-  'no_bank', 'nothing_due', 'no_cards', 'run_finished', 'run_not_found', 'audio_missing', 'card_missing', 'card_not_found',
+  'no_bank', 'no_scope_words', 'nothing_due', 'no_cards', 'run_finished', 'run_not_found', 'audio_missing', 'card_missing', 'card_not_found',
 ];
 
 /** A short line for a server refusal (the documented error codes) or for a failure that is not one. */
@@ -130,7 +130,11 @@ function Start() {
       const { state } = await startSpellingRun();
       navigate(`/spelling/${state.run.id}`, { replace: true });
     } catch (err) {
-      setError(failure(err));
+      const seen = failure(err);
+      // A refusal names a reason the summary on screen no longer matches (a scope changed, the bank moved): the count
+      // goes, so nothing stale stays beside the reason.
+      if (seen.reason) setSummary(null);
+      setError(seen);
       setBusy(false);
     }
   };
@@ -148,6 +152,11 @@ function Start() {
       <section className="card stack">
         <p>{t('spelling.intro')}</p>
         {summary && <p className="muted" data-testid="spelling-start-state">{spellingStateLine(summary)}</p>}
+        {summary && spellingScopeLines(summary).length > 0 && (
+          <p className="spelling-tile-scope" data-testid="spelling-start-scope">
+            {spellingScopeLines(summary).map((line) => <span key={line} className="muted small scope-line">{line}</span>)}
+          </p>
+        )}
         {error && <p className="form-error" role="alert" data-testid="spelling-start-error">{failureText(error)}</p>}
         {summary?.canStart && !error ? (
           <Button size="big" block disabled={busy} onClick={start} data-testid="spelling-start-button">

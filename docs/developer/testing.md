@@ -134,8 +134,28 @@ part covers, and what trips them.
   Preview; every admin screen — in light and dark under each course's accent (`data-track` set per pass), 0 violations.
   Home's path is audited on its first 30 items (all ~800 take axe minutes); animations off (`reducedMotion`).
 
+- **Specs 49–50 (spelling)**: 49 drives Home's tile and the round screen through `page.route` with the documented
+  shapes (a clone has no German bank or clips): start, correction letter by letter, the delayed retry, reload, the finished
+  round, nothing due, a lost connection, a stale prompt, a missing clip, autoplay, and an empty selection (its own tile line,
+  a count-only scope line, no Start, and a 409 after a stale summary that drops the stale count). The real no-bank states run
+  against the server. 50 signs in as the admin and mocks only the category catalog and one account's detail/PATCH/POST —
+  the live test bank is empty, so no spec may send a real scoped write: it ticks two categories, asserts the round-tripped
+  `spellingScope` payload, reloads against the fixture's saved state and checks that the other learner still offers every
+  level. A second case opens an account whose saved selection names a label the catalog no longer has: it stays ticked and
+  marked as gone, is saveable as it is, and is replaced by a live label (the catalog is re-read on reload). A third case
+  creates a learner from *Add user* with two levels and no course: it asserts the one POST body (the account fields plus
+  `spellingScope`, no `course`), the saved state on the resulting account and after a reload, that an untouched fieldset sends
+  no scope at all, and that an unreadable catalog never adds one while the form stays usable and offers *Retry*. Nothing in
+  these specs writes to the test database.
+
 ## Unit tests by area
 
+- **Spelling**: `spelling-queue.test.js` (round selection and retry order), `spelling-grading.test.js`,
+  `spelling-engine.test.js`, `spelling-scope.test.js` (the per-account category/focus SQL filter: NULL versus `[]`, two
+  learners' different pools, and a widened scope reusing the stored due and future schedules), `spelling-schema.test.js`
+  (migrations 023–030; the pending-file rosters come from the directory via `migrationFixture`), `spelling-api.test.js` (the
+  round over HTTP, an admin PATCH per learner, a narrower scope resuming the same round), `spelling-publish-audio.test.js`
+  (a publish with a renamed category keeping the saved selection and the stored schedules), `spelling-import.test.js`.
 - **Audio**: `audio-check-shape.test.js` (the check's rules, the 13 reported clips in `fixtures/reported-clips.json`, the lexicon,
   the carrier and pins in the hash, `synth.py`'s cut inside the pause); `audio-listen-fixes.test.js` (the lexicon entries, the targeted
   overrides, `pause`/`hiatus` only listed, no take for a pronunciation remark, the bulk guard, `cap_hiatus` on a synthetic

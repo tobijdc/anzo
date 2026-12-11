@@ -226,6 +226,41 @@ Spelling points count toward the daily goal and the daily-goal week, but not tow
 
 029 (`029_spelling_prompt_secret.sql`): `spelling_runs.prompt_secret` is a private per-run key for prompt-occurrence ids, backfilled for every existing run. A prompt id is an HMAC of the run id, card id and occurrence under this key, so it is stable for the run but not derivable from the word; the secret is never sent to the client and is backed up with the run.
 
+030 (`030_spelling_scope.sql`): two nullable allowlists on the account itself, so a selection belongs to the account and nowhere else:
+
+```
+users + spelling_categories       JSON array of CSV category labels | NULL (no restriction)
+      + spelling_focus_card_ids   JSON array of spelling card ids | NULL (no restriction)
+```
+
+NULL means unrestricted and an empty array an explicit selection of nothing; both columns read SQL NULL on every row that
+exists at migration (no backfill) and default to NULL for new and seeded accounts, and a CHECK allows only a JSON array or
+NULL. The elements are
+validated in the admin write path (`server/src/lib/users.js`): at most 128 entries, categories non-empty strings already
+trimmed and distinct (compared with `BINARY`, so case and spacing count), card ids 16 lowercase hex, and the category list
+at most 16 KiB encoded. A newly added value must exist in the live bank; a stored value stays valid after its category or
+card goes away, so an import can change eligibility but never a learner's saved choice.
+
+The selection filters the round's candidate pools in SQL, before the queue policy runs (`candidatesFor` in
+`server/src/spelling/runs.js`, using `json_each` on the bound lists): each pool (due reviews, and fresh cards) is filtered by
+the intersection of the two configured allowlists, so a card must pass every dimension that is set. `selectRound` is
+unchanged, and a bank whose selection matches no live card yields no round at all — never a fallback to the whole bank.
+`docs/developer/architecture.md` describes the resulting Home/Start states.
+
+Both lists are written through the admin account form and API, one dimension at a time: the levels come from the live
+catalog (`GET /api/admin/spelling/categories`) and the focus words from a bounded live search
+(`GET /api/admin/spelling/cards?q=`, a literal case-sensitive substring on `word`, 50 results plus `hasMore`). A focus id
+is `spellingCardId({ locale, word })`, not a revision row, so a corrected word is a new id while a new example sentence or
+category keeps it. `GET /api/admin/users/:id` reads the stored ids back as `spellingFocusCards`, taking the live row for a
+card and otherwise the most recent archived revision (`ORDER BY archived, id DESC LIMIT 1`) so an inactive word can still
+be named and removed; an id with no row at all comes back as itself with `live: false`. Reading back neither re-adds nor
+drops an entry, and the word search never appears in a learner response.
+
+A scope change touches no schedule and no open round: `spelling_progress` rows are never deleted, re-dated or reset, so a
+card that leaves the selection and returns is due or still in the future, never fresh. An open run keeps its `card_ids`,
+`pinned_cards` and bank revision pin and finishes from them; the narrower selection applies to the next new round. Both
+columns belong to the account row, so `USER_TABLES` is unchanged and deleting the account removes them with it.
+
 019 (`019_listen_compare.sql`) created `listen_compare`, the votes of a former voice compare round; 020
 (`020_drop_listen_compare.sql`) drops it.
 

@@ -29,6 +29,9 @@ import { REQUEST_BODY_LIMIT } from './limits.js';
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 const SqliteStore = SqliteStoreFactory(session);
+// The admin focus search carries a bank word in its query string. Its requests log the path only: Express matches routes
+// case-insensitively and accepts one trailing slash, so both variants are covered here too.
+const PRIVATE_QUERY = /^\/api\/admin\/spelling\/cards\/?$/i;
 
 /**
  * store: the live content (server/src/content/store.js); tests may pass plain `content` and `audio` instead.
@@ -77,9 +80,11 @@ export function createApp({ db, content, audio, store, config, logger }) {
       const urlPath = req.originalUrl.split('?')[0];
       const poll = res.statusCode < 400 && (urlPath === '/api/health' || urlPath === '/api/live');
       const level = req.originalUrl.startsWith('/api') && !poll ? 'info' : 'debug';
+      // The search term itself is bank data, so that one route logs its path only; every other route keeps its full URL.
+      const url = PRIVATE_QUERY.test(urlPath) ? urlPath : req.originalUrl;
       // ip: which device (behind the trusted proxy, the visitor's LAN address), so an incident shows who stopped reaching
       // the app; audio and static files are debug lines, as before.
-      logger[level]({ method: req.method, url: req.originalUrl, status: res.statusCode, ms: Math.round(ms), ip: req.ip }, 'request');
+      logger[level]({ method: req.method, url, status: res.statusCode, ms: Math.round(ms), ip: req.ip }, 'request');
     });
     next();
   });

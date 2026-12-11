@@ -667,6 +667,8 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 
 /* Settings switch */
 .check--switch { align-items: center; }
+/* A saved spelling level the live bank no longer has: still selected and removable, so it is marked, not hidden. */
+.check--missing { color: var(--amber-text); font-weight: 700; }
 .stack-tight { display: flex; flex-direction: column; gap: 2px; }
 
 /* ---------- Admin progress report ---------- */
@@ -985,3 +987,6 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 }
 .spelling-tile-icon svg { width: 28px; height: 28px; }
 .spelling-tile-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+/* A configured dimension per line (levels, focus words): counts only, never a label or a word. */
+.spelling-tile-scope { display: flex; flex-direction: column; }
+.scope-line { display: block; }

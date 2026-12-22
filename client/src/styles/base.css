@@ -347,9 +347,15 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 .badge--roadmap { background: var(--badge-roadmap-bg); color: var(--locked-text); }
 
 /* ---------- Progress bar ---------- */
-.progress { height: 18px; border-radius: var(--radius-pill); background: var(--border); overflow: hidden; flex: 1; }
+.progress {
+  height: 18px; min-height: 18px;
+  flex: 1 1 0%; min-width: 0;
+  border-radius: var(--radius-pill); background: var(--border); overflow: hidden;
+}
+/* A column flex parent (.page) must not grow the bar vertically into an oval: fixed height, full width instead. */
+.page > .progress { flex: none; width: 100%; }
 .progress-fill { height: 100%; border-radius: var(--radius-pill); background: var(--success); transition: width 300ms ease; }
-.progress--small { height: 10px; }
+.progress--small { height: 10px; min-height: 10px; }
 
 /* ---------- Lesson ---------- */
 .lesson { min-height: 100dvh; display: flex; flex-direction: column; max-width: var(--max-width); margin: 0 auto; }
@@ -375,6 +381,9 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 .mark { border-radius: 4px; }
 .mark--wrong { color: var(--error-text); background: var(--error-soft); box-shadow: inset 0 -3px 0 var(--error); padding: 0 3px; }
 .mark--missing { color: var(--error-text); border: 2px dashed var(--error); padding: 0 3px; }
+/* spelling: the expected side of a replacement or swap — a solid corrected box, apart from the dashed gap and from the
+   answer side's solid bar, so the three shapes read without colour */
+.mark--fix { color: var(--error-text); border: 2px solid var(--error); border-radius: 4px; padding: 0 3px; }
 .mark--accents, .mark--spelling { text-decoration: underline wavy var(--accent-text); text-underline-offset: 4px; }
 
 .ex-prompt { font-size: var(--fs-lg); font-weight: 800; }
@@ -978,8 +987,9 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
   .family-row .family-name { white-space: normal; overflow-wrap: anywhere; }
 }
 
-/* Spelling: Home's side door. The round itself only uses existing classes; the marks of a correction use the
-   lesson's .mark--wrong (solid bar) and .mark--missing (dashed box), which read without colour. */
+/* Spelling: Home's side door. The round itself only uses existing classes, plus the “Tipp anzeigen” toggle below; the
+   marks of a correction use the lesson's .mark--wrong (solid bar) and .mark--missing (dashed box), which read without
+   colour. */
 .spelling-tile { display: flex; align-items: center; gap: 12px; color: inherit; text-decoration: none; }
 .spelling-tile-icon {
   flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%;
@@ -990,3 +1000,11 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 /* A configured dimension per line (levels, focus words): counts only, never a label or a word. */
 .spelling-tile-scope { display: flex; flex-direction: column; }
 .scope-line { display: block; }
+
+/* The voluntary explanation of a card: one secondary toggle, left aligned, full tap height (a `small` button alone would
+   be 40 px), and — while it is shut — its paragraph with no height and no margin, so a card without a visible text is as
+   short as one without any. It stays mounted and in the accessibility tree: the live region must exist before it fills. */
+.spelling-clue { display: flex; flex-direction: column; align-items: flex-start; }
+.spelling-clue-toggle { min-height: var(--tap); padding: 8px 14px; font-size: var(--fs-sm); }
+.spelling-clue-text { margin: 0; overflow-wrap: anywhere; }
+.spelling-clue[data-open='true'] .spelling-clue-text { margin-top: 8px; }

@@ -4,15 +4,17 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import { openMemoryDb } from '../src/db/index.js';
+import { openMemoryDb, runMigrations } from '../src/db/index.js';
 import { seedUsers } from '../src/lib/users.js';
 import { spellingCardId } from '../src/spelling/cards.js';
 import { readBankRevision, readLiveCards, spellingStoreDir } from '../../scripts/spelling/publish.js';
 import { spellingClipFile } from '../src/audio/store.js';
 import { filesOnDisk } from '../../scripts/render-audio/render.js';
 import { launchInstalledImport, main, NAMING_KEY_REQUIRED, runImport, WORKER_STARTED } from '../../scripts/spelling/import.js';
+import { migrationFixture } from './migration-files.js';
 
 const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'anzo-render-spelling-import-'));
 afterAll(() => fs.rmSync(tmpRoot, { recursive: true, force: true }));
@@ -668,6 +670,84 @@ describe('the installed spelling import', () => {
       else process.env.ANZO_DATA_DIR = previous.data;
       if (previous.dotenv === undefined) delete process.env.ANZO_DOTENV;
       else process.env.ANZO_DOTENV = previous.dotenv;
+    }
+  });
+});
+
+// The two clue options are only ever accepted as one pair of paths: a usage error exits 2 before any file is opened, and
+// the scratch dry run refuses an old schema instead of migrating it.
+describe('the clue options of the operator command', () => {
+  const usageErrors = [
+    ['--clues without --review', ['bank.csv', '--clues', 'clues.jsonl']],
+    ['--review without --clues', ['bank.csv', '--review', 'review.json']],
+    ['--clues given twice', ['bank.csv', '--clues', 'a.jsonl', '--clues', 'b.jsonl', '--review', 'r.json']],
+    ['--review given twice', ['bank.csv', '--clues', 'a.jsonl', '--review', 'r.json', '--review', 's.json']],
+    ['a flag where a path belongs', ['bank.csv', '--clues', '--dry-run', '--review', 'r.json']],
+    ['--review without a path at all', ['bank.csv', '--clues', 'a.jsonl', '--review']],
+    ['an unknown option', ['bank.csv', '--clue', 'a.jsonl', '--review', 'r.json']],
+    ['two bank files', ['a.csv', 'b.csv', '--clues', 'c.jsonl', '--review', 'r.json']],
+  ];
+
+  it('refuses a half pair, a repeated option, a flag as a path and an unknown option with exit 2', async () => {
+    for (const [name, argv] of usageErrors) {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        expect(await main(argv), name).toBe(2);
+        expect(error.mock.calls.flat().join('\n'), name).toMatch(/Usage: npm run spelling:import/);
+      } finally {
+        error.mockRestore();
+      }
+    }
+  });
+
+  it('refuses a missing CSV with exit 1 instead of a usage error', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const missing = path.join(tmpRoot, 'does-not-exist.csv');
+      expect(await main([missing])).toBe(1);
+      expect(error.mock.calls.flat().join('\n')).toContain('unreadable');
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  it('a dry run refuses a database without the clue column instead of migrating it', async () => {
+    const dir = path.join(tmpRoot, 'old-schema');
+    const dataDir = path.join(dir, 'data');
+    const migrations = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../src/db/migrations');
+    const fixtureDir = path.join(dir, 'up-to-030');
+    const fixture = migrationFixture(migrations, fixtureDir, (f) => parseInt(f, 10) <= 30);
+    expect(fixture).toContain('031_spelling_clue.sql');
+    fs.mkdirSync(dataDir, { recursive: true });
+    const old = new Database(path.join(dataDir, 'anzo.sqlite'));
+    runMigrations(old, fixtureDir);
+    old.close();
+    const bankFile = path.join(dir, 'bank.csv');
+    fs.writeFileSync(bankFile, BANK);
+
+    const previous = { data: process.env.ANZO_DATA_DIR, dotenv: process.env.ANZO_DOTENV, secret: process.env.ANZO_SPELLING_AUDIO_SECRET };
+    process.env.ANZO_DATA_DIR = dataDir;
+    process.env.ANZO_DOTENV = '0';
+    process.env.ANZO_SPELLING_AUDIO_SECRET = NAMING_KEY;
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const output = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      expect(await main([bankFile, '--dry-run'])).toBe(1);
+      expect(error.mock.calls.flat().join('\n')).toContain('predates the clue column');
+      expect(output).not.toHaveBeenCalled();
+      // Nothing was migrated: the live database is still the 030 schema.
+      const check = new Database(path.join(dataDir, 'anzo.sqlite'), { readonly: true });
+      expect(check.prepare("SELECT name FROM pragma_table_info('spelling_cards')").pluck().all()).not.toContain('clue');
+      check.close();
+    } finally {
+      error.mockRestore();
+      output.mockRestore();
+      if (previous.data === undefined) delete process.env.ANZO_DATA_DIR;
+      else process.env.ANZO_DATA_DIR = previous.data;
+      if (previous.dotenv === undefined) delete process.env.ANZO_DOTENV;
+      else process.env.ANZO_DOTENV = previous.dotenv;
+      if (previous.secret === undefined) delete process.env.ANZO_SPELLING_AUDIO_SECRET;
+      else process.env.ANZO_SPELLING_AUDIO_SECRET = previous.secret;
     }
   });
 });

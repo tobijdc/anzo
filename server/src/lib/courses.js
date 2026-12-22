@@ -1,6 +1,7 @@
 import { AVATAR_BGS, AVATAR_IDS } from './avatars.js';
 import { AUDIENCES, NATIVE_LANGS, UI_LANGS } from './langs.js';
 import { ROLES, USERNAME_RE, minPasswordLength } from './users.js';
+import { seedSpellingProblem } from './seed.js';
 // Courses and enrolment. A course is a track of the manifest (its target language) taught through its native language
 // (the manifest's `native`). A learner — role child, or an admin who takes courses himself — is enrolled in
 // any number of courses (user_courses) and plays one at a time (users.active_track). The rules are the same for both roles. Hiding a course keeps its progress; enrolling again restores it. A course is offered to
@@ -173,6 +174,8 @@ export function checkSeedAccount(manifest, account) {
   for (const [key, list] of [['native_lang', NATIVE_LANGS], ['ui_lang', UI_LANGS], ['audience', AUDIENCES], ['avatar', AVATAR_IDS], ['avatar_bg', AVATAR_BGS]]) {
     if (account[key] !== undefined && !list.includes(account[key])) return `${key} must be one of ${list.join(', ')}`;
   }
+  const spellingProblem = seedSpellingProblem(account);
+  if (spellingProblem) return spellingProblem;
   for (const c of account.courses ?? []) {
     const { track, startPack = null } = typeof c === 'string' ? { track: c } : c;
     const tr = manifest.tracks.find((t) => t.id === track);

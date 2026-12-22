@@ -6,5 +6,5 @@ export const login = (username, password, uiLang) => api('/auth/login', { method
 export const logout = () => api('/auth/logout', { method: 'POST' });
 export const me = () => api('/auth/me');
 export const changePassword = (current, next) => api('/auth/password', { method: 'POST', body: { current, next } });
-/** Own settings: { uiLang?, avatar?, avatarBg? } → { user } */
+/** Own settings: { uiLang?, avatar?, avatarBg?, dailyGoal?, soundEffects?, autoplay?, showClue?, showOnBoard?, theme? } → { user } */
 export const updateMe = (body) => api('/auth/me', { method: 'PATCH', body });

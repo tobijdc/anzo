@@ -14,7 +14,7 @@ const CATALOG = {
 const MODES = { all: 'spelling-scope-all', selected: 'spelling-scope-selected' };
 const level = (page, category) => page.locator(`input[data-testid="spelling-scope-level"][data-category="${category}"]`);
 
-test('saves spelling levels for one learner without changing the other', async ({ page }) => {
+test('saves spelling grades for one learner without changing the other', async ({ page }) => {
   await loginAdmin(page);
   const users = await adminUsers(page);
   const scoped = users.find((u) => u.username === 'kid2');
@@ -148,7 +148,7 @@ test('a vanished spelling category is marked and can be replaced', async ({ page
   await expect(vanished).toBeChecked();
   await expect(vanished).toHaveAttribute('data-missing', 'true');
   await expect(vanished).toHaveAttribute('data-words', '0');
-  await expect(scope.getByText(t('admin.spellingScope.missingLevel', ADMIN_LANG, { label: 'Klasse 3' }))).toBeVisible();
+  await expect(scope.getByText(t('admin.spellingScope.missingClass', ADMIN_LANG, { label: 'Klasse 3' }))).toBeVisible();
   // The live labels still carry their live counts, and nothing is ticked by guessing a replacement for the vanished one.
   await expect(scope.getByText('Klasse 2 (1)')).toBeVisible();
   await expect(level(page, 'Klasse 1')).toBeChecked();
@@ -169,7 +169,7 @@ test('a vanished spelling category is marked and can be replaced', async ({ page
   await expect(page.getByTestId('user-message')).toHaveText(t('admin.userSaved', ADMIN_LANG));
   expect(patches[1].body.spellingScope).toEqual({ categories: ['Klasse 3', 'Klasse 1'] });
   await expect(vanished).toBeChecked();
-  await expect(scope.getByText(t('admin.spellingScope.missingLevel', ADMIN_LANG, { label: 'Klasse 3' }))).toBeVisible();
+  await expect(scope.getByText(t('admin.spellingScope.missingClass', ADMIN_LANG, { label: 'Klasse 3' }))).toBeVisible();
 
   // The repair: tick the label the bank publishes now and remove the vanished one, which only the admin may do.
   const repair = level(page, 'Klasse 4');
@@ -192,7 +192,7 @@ test('a vanished spelling category is marked and can be replaced', async ({ page
   expect(catalogReads).toBeGreaterThan(readsBefore);
 });
 
-test('creates a learner with spelling levels and no course', async ({ page }) => {
+test('creates a learner with spelling grades and no course', async ({ page }) => {
   await loginAdmin(page);
   const creates = []; // every account POST this page sends, with its body
   let saved = null; // the fixed account-detail fixture returned after each create
@@ -399,8 +399,8 @@ test('checks a focus word, retains it across searches and clears only focus', as
   await expect(focusResult(page, HAUS.cardId)).toHaveCount(0);
   await expect(chosenWord(page, HAUS.cardId)).toContainText('Haus');
   await focusResult(page, BERG.cardId).check();
-  // Berg is live but outside the selected levels: marked, so the intersection is visible before saving.
-  await expect(chosenWord(page, BERG.cardId).getByTestId('spelling-focus-outside')).toHaveText(t('admin.spellingScope.outsideLevels', ADMIN_LANG));
+  // Berg is live but outside the selected grades: marked, so the intersection is visible before saving.
+  await expect(chosenWord(page, BERG.cardId).getByTestId('spelling-focus-outside')).toHaveText(t('admin.spellingScope.outsideClasses', ADMIN_LANG));
   await expect(chosenWord(page, WOLKE.cardId).getByTestId('spelling-focus-archived')).toBeVisible();
   await expect(chosenWord(page, HAUS.cardId).getByTestId('spelling-focus-outside')).toHaveCount(0);
 
@@ -669,4 +669,156 @@ test('a saved response overrides a word cached from an earlier search', async ({
   // The word that came from the search keeps its own label from the readback too.
   await expect(chosenWord(page, HAUS.cardId)).toHaveAttribute('data-live', 'true');
   await expect(chosenWord(page, HAUS.cardId)).toContainText('Haus');
+});
+
+// A preview from data the admin already has: class totals come from the live catalog, focus counts only from the chosen
+// list (never the capped search results), and an empty intersection warns without repairing the stored selection.
+test('previews class sums, focus split and warns when focus and classes do not intersect', async ({ page }) => {
+  await loginAdmin(page);
+  const users = await adminUsers(page);
+  const scoped = users.find((u) => u.username === 'kid2');
+  expect(scoped).toBeTruthy();
+
+  const PREVIEW_CATALOG = {
+    categories: [
+      { category: 'Klasse 1', words: 109 },
+      { category: 'Klasse 2', words: 221 },
+      { category: 'Klasse 3', words: 299 },
+      { category: 'Klasse 4', words: 419 },
+    ],
+  };
+  let saved = { categories: null, focusCardIds: null, focusCards: [] };
+  await page.route('**/api/admin/spelling/categories', (route) => route.fulfill({ status: 200, json: PREVIEW_CATALOG }));
+  await page.route(`**/api/admin/users/${scoped.id}`, async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    return route.fulfill({
+      response,
+      json: {
+        ...body,
+        user: { ...body.user, spellingScope: { categories: saved.categories, focusCardIds: saved.focusCardIds } },
+        spellingFocusCards: saved.focusCards,
+      },
+    });
+  });
+
+  await page.goto(`/admin/users/${scoped.id}`);
+  const scope = page.getByTestId('user-spelling-scope');
+  await expect(scope).toBeVisible();
+  const summary = page.getByTestId('spelling-scope-summary');
+  // All classes: the whole live catalog (109 + 221 + 299 + 419 = 1048).
+  await expect(summary).toHaveText(t('admin.spellingScope.summaryAll', ADMIN_LANG, { words: 1048 }));
+
+  // Selected classes: an empty selection is previewed as zero, then three classes sum to 629 words.
+  await page.getByTestId(MODES.selected).click();
+  await expect(summary).toHaveText(
+    `${t('admin.spellingScope.summaryClasses', ADMIN_LANG, { n: 0 })} · ${t('admin.spellingScope.summaryWords', ADMIN_LANG, { n: 0 })}`,
+  );
+  await level(page, 'Klasse 1').check();
+  await level(page, 'Klasse 2').check();
+  await level(page, 'Klasse 3').check();
+  await expect(summary).toHaveText(
+    `${t('admin.spellingScope.summaryClasses', ADMIN_LANG, { n: 3 })} · ${t('admin.spellingScope.summaryWords', ADMIN_LANG, { n: 629 })}`,
+  );
+
+  // A stored focus list is split by what the saved detail says: one matching, one outside, one gone.
+  saved = {
+    categories: ['Klasse 1', 'Klasse 2', 'Klasse 3'],
+    focusCardIds: [WOLKE.cardId, HAUS.cardId, BERG.cardId],
+    focusCards: [readback(WOLKE, false), readback(HAUS, true), readback(BERG, true)],
+  };
+  await page.reload();
+  await expect(page.getByTestId('spelling-focus-summary')).toHaveText([
+    t('admin.spellingScope.focusSummaryMatchOne', ADMIN_LANG, { n: 1 }),
+    t('admin.spellingScope.focusSummaryOutside', ADMIN_LANG, { n: 1 }),
+    t('admin.spellingScope.focusSummaryGone', ADMIN_LANG, { n: 1 }),
+  ].join(' · '));
+  await expect(page.getByTestId('spelling-scope-empty-intersection')).toHaveCount(0);
+
+  // Both lists non-empty, but no focus word fits the selected classes: the warning names the consequence and nothing
+  // in the stored selection is changed or widened automatically.
+  saved = {
+    categories: ['Klasse 1', 'Klasse 2', 'Klasse 3'],
+    focusCardIds: [BERG.cardId],
+    focusCards: [readback(BERG, true)],
+  };
+  await page.reload();
+  await expect(page.getByTestId('spelling-scope-empty-intersection'))
+    .toHaveText(t('admin.spellingScope.emptyIntersection', ADMIN_LANG));
+  await expect(page.getByTestId('spelling-focus-summary')).toContainText(
+    t('admin.spellingScope.focusSummaryOutside', ADMIN_LANG, { n: 1 }),
+  );
+  await expect(level(page, 'Klasse 1')).toBeChecked();
+  await expect(level(page, 'Klasse 2')).toBeChecked();
+  await expect(level(page, 'Klasse 3')).toBeChecked();
+  await expect(chosenWord(page, BERG.cardId)).toBeVisible();
+
+  // Missing detail for a chosen word is admitted instead of shown as a confident zero.
+  saved = {
+    categories: ['Klasse 1', 'Klasse 2', 'Klasse 3'],
+    focusCardIds: [BERG.cardId],
+    focusCards: [],
+  };
+  await page.reload();
+  await expect(page.getByTestId('spelling-focus-summary'))
+    .toHaveText(t('admin.spellingScope.focusCountUnavailable', ADMIN_LANG));
+  await expect(page.getByTestId('spelling-scope-empty-intersection')).toHaveCount(0);
+});
+
+// The account detail now carries the learner's own package choice as numbers only; when it is a fixed choice the admin
+// sees a line and can reset just that choice. Resetting never touches the admin's grade/focus release and never sends an
+// unrelated account field.
+test('shows the stored package choice and resets it without touching the grades', async ({ page }) => {
+  await loginAdmin(page);
+  const users = await adminUsers(page);
+  const scoped = users.find((u) => u.username === 'kid2');
+  expect(scoped).toBeTruthy();
+  const baseUser = (await (await page.request.get(`/api/admin/users/${scoped.id}`)).json()).user;
+  const scope = { categories: ['Klasse 1', 'Klasse 2'], focusCardIds: null };
+  let practice = { mode: 'selected', packCount: 2, words: 408 };
+  const patches = []; // every account PATCH this page sends, with its body
+  const writes = []; // every unexpected write (registered guard: there must be none)
+  await page.route('**/api/admin/spelling/categories', (route) => route.fulfill({ status: 200, json: CATALOG }));
+  const guard = (route) => {
+    if (route.request().method() === 'GET') return route.fallback();
+    writes.push({ method: route.request().method(), url: route.request().url() });
+    return route.abort();
+  };
+  await page.route('**/api/admin/users', guard);
+  await page.route('**/api/admin/users/*', guard);
+  await page.route(`**/api/admin/users/${scoped.id}`, async (route) => {
+    const request = route.request();
+    if (request.method() === 'PATCH') {
+      const body = request.postDataJSON();
+      patches.push(body);
+      if (body?.resetSpellingChoice === true) practice = { mode: 'all', packCount: 0, words: 629 };
+      return route.fulfill({
+        status: 200,
+        json: { user: { ...baseUser, spellingScope: scope }, spellingFocusCards: [], spellingPractice: practice },
+      });
+    }
+    const response = await route.fetch();
+    const body = await response.json();
+    return route.fulfill({
+      response,
+      json: { ...body, user: { ...body.user, spellingScope: scope }, spellingFocusCards: [], spellingPractice: practice },
+    });
+  });
+
+  await page.goto(`/admin/users/${scoped.id}`);
+  const line = page.getByTestId('spelling-practice-line');
+  await expect(line).toContainText(t('admin.spellingScope.practiceSelected', ADMIN_LANG, { name: baseUser.displayName, n: 2 }));
+  await expect(line).toContainText(t('spelling.packs.words', ADMIN_LANG, { n: 408 }));
+  const reset = page.getByTestId('reset-spelling-choice');
+  await expect(reset).toHaveText(t('admin.spellingScope.resetChoice', ADMIN_LANG));
+
+  await reset.click();
+  await expect(page.getByTestId('user-message')).toHaveText(t('admin.spellingScope.resetChoiceDone', ADMIN_LANG));
+  expect(patches).toHaveLength(1);
+  expect(patches[0]).toEqual({ resetSpellingChoice: true });
+  await expect(page.getByTestId('spelling-practice')).toHaveCount(0);
+  // The face of the form (its grades) stays exactly what it was.
+  await expect(level(page, 'Klasse 1')).toBeChecked();
+  await expect(level(page, 'Klasse 2')).toBeChecked();
+  expect(writes).toEqual([]);
 });

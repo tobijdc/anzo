@@ -8,6 +8,8 @@ import { selectRound, roundQueue } from './queue.js';
 import { applyFirstAttempt } from './progress.js';
 import { completionResult, settleRunAwards } from './scoring.js';
 import { bankRevision, readBankRevision } from './revision.js';
+import { practiceCategoriesOf, readSpellingCatalog } from './packs.js';
+import { spellingPracticePackIdsOf } from '../lib/users.js';
 
 export class SpellingError extends Error {
   constructor(code, status = 400) {
@@ -34,56 +36,127 @@ export function currentBankRevision(db) {
 }
 
 /**
- * The account's spelling scope, as filter values: the selected categories and focus card ids, either of them null when
- * that dimension is unrestricted. Server-owned values read by user id, never request filters, so no client can widen a
- * selection; an empty array is a selection of nothing and allows no card. `type = 'text'` matters for a hand-edited row:
+ * The account's spelling scope, as filter values: the selected categories, the focus card ids and the expanded labels of
+ * the own package choice, each null when that dimension is unrestricted. Server-owned values read by user id, never
+ * request filters, so no client can widen a selection; an empty array is a selection of nothing and allows no card, and
+ * an unknown/empty package resolution binds `'[]'`, never null. `type = 'text'` matters for a hand-edited row:
  * `json_each` renders a stored object or array element as its JSON text, which must not match a card's own label.
  */
 const SCOPE_SQL = `
   AND (@categories IS NULL OR c.category COLLATE BINARY IN
     (SELECT value FROM json_each(@categories) WHERE type = 'text'))
   AND (@focusCardIds IS NULL OR c.card_id IN
-    (SELECT value FROM json_each(@focusCardIds) WHERE type = 'text'))`;
+    (SELECT value FROM json_each(@focusCardIds) WHERE type = 'text'))
+  AND (@practiceCategories IS NULL OR c.category COLLATE BINARY IN
+    (SELECT value FROM json_each(@practiceCategories) WHERE type = 'text'))`;
 
-function scopeBindings(db, userId) {
-  return db.prepare(`SELECT spelling_categories AS categories,
-                            spelling_focus_card_ids AS focusCardIds
+function storedScope(db, userId) {
+  return db.prepare(`SELECT spelling_categories, spelling_focus_card_ids, spelling_practice_pack_ids
                      FROM users WHERE id = ?`).get(userId);
 }
 
+/**
+ * Resolve the stored account filters into SQL bindings. `practiceCategories` is either null (no own selection) or a JSON
+ * text array of exact labels; an unknown key, an empty list or a hand-edited non-string yields '[]' (matches nothing)
+ * and never null (which would widen to the whole bank). A defective catalog only matters when an own selection exists.
+ */
+function resolveScope(row, { catalog, catalogError, ignorePractice = false } = {}) {
+  const practiceKeys = spellingPracticePackIdsOf(row);
+  const hasPractice = practiceKeys !== null;
+  let practiceCategories = null;
+  if (hasPractice && !ignorePractice) {
+    if (catalogError) throw catalogError;
+    const active = catalog ?? readSpellingCatalog();
+    practiceCategories = practiceCategoriesOf(active, practiceKeys);
+  }
+  return {
+    categories: row.spelling_categories,
+    focusCardIds: row.spelling_focus_card_ids,
+    practiceCategories,
+    practiceKeys,
+    hasPractice,
+  };
+}
+
+function bindingsOf(scope, includePractice = true) {
+  return {
+    categories: scope.categories,
+    focusCardIds: scope.focusCardIds,
+    practiceCategories: includePractice ? scope.practiceCategories : null,
+  };
+}
+
 /** The round's candidate pools: due reviews (oldest due day first) and never-seen cards, both live and in scope. */
-export function candidatesFor(db, userId, now) {
-  const scope = scopeBindings(db, userId);
+export function candidatesFor(db, userId, now, { catalog, catalogError } = {}) {
+  const row = storedScope(db, userId);
+  const scope = row ? resolveScope(row, { catalog, catalogError }) : null;
   if (!scope) return { due: [], fresh: [] };
+  const bindings = bindingsOf(scope);
   const today = amsterdamDate(now);
   const due = db.prepare(`SELECT c.card_id AS cardId, p.due_day AS dueDay
                           FROM spelling_progress p
                           JOIN spelling_cards c ON c.card_id = p.card_id AND c.archived = 0
                           WHERE p.user_id = @userId AND p.due_day <= @today
                           ${SCOPE_SQL}
-                          ORDER BY p.due_day, c.card_id`).all({ ...scope, userId, today });
+                          ORDER BY p.due_day, c.card_id`).all({ ...bindings, userId, today });
   const fresh = db.prepare(`SELECT c.card_id AS cardId
                             FROM spelling_cards c
                             LEFT JOIN spelling_progress p ON p.card_id = c.card_id AND p.user_id = @userId
                             WHERE c.archived = 0 AND p.card_id IS NULL
                             ${SCOPE_SQL}
-                            ORDER BY c.card_id`).all({ ...scope, userId });
+                            ORDER BY c.card_id`).all({ ...bindings, userId });
   return { due, fresh };
 }
 
 /**
  * What the account's selection matches in the live bank, for the summary: { words, categoryCount, focusCount }. null
  * means the learner has no configured restriction. The two counts are the stored list lengths, so a stale category or an
- * archived focus word still counts while it stays selected; `words` counts the live cards that pass both filters.
+ * archived focus word still counts while it stays selected; `words` counts the live cards that pass the filters. With
+ * includePractice true (the default) the own package choice is included (the effective count); with false the count is
+ * the admin-only one used for the summary's `scope` (before the own choice).
  */
-export function scopedBankCounts(db, userId) {
-  const scope = scopeBindings(db, userId);
-  if (!scope || (scope.categories === null && scope.focusCardIds === null)) return null;
+export function scopedBankCounts(db, userId, { catalog, catalogError, includePractice = true } = {}) {
+  const row = storedScope(db, userId);
+  if (!row) return null;
+  const scope = resolveScope(row, { catalog, catalogError, ignorePractice: !includePractice });
+  const restricted = scope.categories !== null || scope.focusCardIds !== null || (includePractice && scope.hasPractice);
+  if (!restricted) return null;
+  const bindings = bindingsOf(scope, includePractice);
   return db.prepare(`SELECT COUNT(*) AS words,
                             json_array_length(@categories) AS categoryCount,
                             json_array_length(@focusCardIds) AS focusCount
                      FROM spelling_cards c
-                     WHERE c.archived = 0 ${SCOPE_SQL}`).get(scope);
+                     WHERE c.archived = 0 ${SCOPE_SQL}`).get(bindings);
+}
+
+/**
+ * The live cards in the admin scope (categories and focus, before the own package selection), grouped by category, each
+ * with its live count and how many have a progress row for this account. One grouped query; the caller adds the
+ * disjoint package labels server-side. `practised` means at least one stored answer (a wrong first attempt counts too).
+ */
+export function spellingCategoryStats(db, userId) {
+  const row = storedScope(db, userId);
+  if (!row) return [];
+  const bindings = {
+    categories: row.spelling_categories,
+    focusCardIds: row.spelling_focus_card_ids,
+    practiceCategories: null,
+  };
+  return db.prepare(`SELECT c.category AS category,
+                            COUNT(*) AS words,
+                            COUNT(p.card_id) AS practised
+                     FROM spelling_cards c
+                     LEFT JOIN spelling_progress p ON p.card_id = c.card_id AND p.user_id = @userId
+                     WHERE c.archived = 0
+                     ${SCOPE_SQL}
+                     GROUP BY c.category`).all({ ...bindings, userId });
+}
+
+/** The effective live word count of one account, or the whole live bank when no filter is configured. */
+export function effectiveWordCount(db, userId, { catalog, catalogError } = {}) {
+  const counts = scopedBankCounts(db, userId, { catalog, catalogError });
+  if (counts) return counts.words;
+  return db.prepare('SELECT COUNT(*) FROM spelling_cards WHERE archived = 0').pluck().get();
 }
 
 function runFromRow(row) {
@@ -100,8 +173,14 @@ function runFromRow(row) {
   };
 }
 
-function cardsFor(db, cardIds, pinnedCards = null) {
-  const statement = db.prepare(`SELECT id, card_id, locale, word, example_sentence, category, archived
+/**
+ * The cards of a run, in presentation order. A pinned run answers from its pin: `clue` is the text the round was started
+ * with, `null` when it pinned none — and just as deliberately not the live row's text, so a card imported afterwards does
+ * not change a running round. Only `startRun`'s own read of the live bank asks for the live text (`forPin`); a legacy run
+ * without pins keeps answering `null`, because no pin ever recorded a text for it.
+ */
+function cardsFor(db, cardIds, pinnedCards = null, { forPin = false } = {}) {
+  const statement = db.prepare(`SELECT id, card_id, locale, word, example_sentence, category, clue, archived
                                 FROM spelling_cards WHERE card_id = ?
                                 ORDER BY archived, id DESC LIMIT 1`);
   return cardIds.map((cardId) => {
@@ -109,7 +188,7 @@ function cardsFor(db, cardIds, pinnedCards = null) {
     if (!row) return undefined;
     if (pinnedCards !== null) {
       if (!Object.hasOwn(pinnedCards, cardId)) return undefined;
-      return { rowId: row.id, ...pinnedCards[cardId], archived: row.archived === 1 };
+      return { rowId: row.id, ...pinnedCards[cardId], clue: pinnedCards[cardId].clue ?? null, archived: row.archived === 1 };
     }
     return {
       rowId: row.id,
@@ -118,6 +197,7 @@ function cardsFor(db, cardIds, pinnedCards = null) {
       word: row.word,
       exampleSentence: row.example_sentence,
       category: row.category,
+      clue: forPin ? row.clue ?? null : null,
       archived: row.archived === 1,
     };
   });
@@ -147,20 +227,21 @@ export function getRun(db, user, runId) {
  * Start a spelling round. The learner's open run is resumed; otherwise a new run is pinned to the
  * current bank revision and its selected cards. With no available cards, SpellingError no_cards is raised.
  */
-export function startRun(db, user, { now = new Date() } = {}) {
+export function startRun(db, user, { now = new Date(), catalog, catalogError } = {}) {
   const userId = userIdOf(user);
   return db.transaction(() => {
     const open = openRun(db, userOf(user));
     if (open) return { ...open, cards: cardsFor(db, open.cardIds, open.pinnedCards) };
 
     const revision = currentBankRevision(db);
-    const selected = selectRound(candidatesFor(db, userId, now)).cards;
+    const selected = selectRound(candidatesFor(db, userId, now, { catalog, catalogError })).cards;
     if (selected.length === 0) throw new SpellingError('no_cards', 409);
     const cardIds = selected.map((card) => card.cardId);
-    const cards = cardsFor(db, cardIds);
+    // the live bank is read with the clue: a new round pins the text the bank carries now, together with its card text
+    const cards = cardsFor(db, cardIds, null, { forPin: true });
     if (cards.some((card) => !card)) throw new SpellingError('card_not_found', 409);
-    const pinnedCards = Object.fromEntries(cards.map(({ cardId, locale, word, exampleSentence, category }) =>
-      [cardId, { cardId, locale, word, exampleSentence, category }]));
+    const pinnedCards = Object.fromEntries(cards.map(({ cardId, locale, word, exampleSentence, category, clue }) =>
+      [cardId, { cardId, locale, word, exampleSentence, category, clue }]));
     const startedAt = now.toISOString();
     const info = db.prepare(`INSERT INTO spelling_runs (user_id, bank_revision, card_ids, pinned_cards, started_at,
                                                       prompt_secret)

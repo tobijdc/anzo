@@ -134,28 +134,60 @@ part covers, and what trips them.
   Preview; every admin screen — in light and dark under each course's accent (`data-track` set per pass), 0 violations.
   Home's path is audited on its first 30 items (all ~800 take axe minutes); animations off (`reducedMotion`).
 
-- **Specs 49–50 (spelling)**: 49 drives Home's tile and the round screen through `page.route` with the documented
-  shapes (a clone has no German bank or clips): start, correction letter by letter, the delayed retry, reload, the finished
-  round, nothing due, a lost connection, a stale prompt, a missing clip, autoplay, and an empty selection (its own tile line,
-  a count-only scope line, no Start, and a 409 after a stale summary that drops the stale count). The real no-bank states run
+- **Specs 49–51 (spelling)**: 49 drives Home's tile and the round screen through `page.route` with the documented
+  shapes (a clone has no German bank or clips): start, correction letter by letter (the two-axis strip from fixed `segments`
+  fixtures — both sides, a single missing-letter hint, the `segments: null` fallback and an older server's
+  position-by-position `differences`), the delayed retry, reload, the finished round, nothing due, a lost connection, a
+  stale prompt, a missing clip, autoplay, and an empty selection (its own tile line, a count-only scope line, no Start, and
+  a 409 after a stale summary that drops the stale count). Its catch-all mock also answers the package routes
+  (`GET /api/spelling/packs`, `PUT /api/spelling/packs/selection`). It also covers the F2 / Shift+F2 word replay (selection
+  and focus untouched, only F2 claimed, and a lesson's listening exercise keeping F2 to the browser), the focus rules (a
+  mouse on the clips, Check or Continue leaves the focus in the box; Enter continues from the field; a Tab-started Check
+  hands the focus to Continue and keeps it there; a delayed check does not pull the focus back after Tab; a failed delayed
+  check keeps the field editable and focused and a Tab-started one takes its Check button back; the start screen's typing
+  wish focuses the field once, never on a direct link or reload), the hint toggle (mouse and keyboard, open through the
+  correction and on the next card with a text, stored per account and starting from Settings' `showClue` default on, and
+  a failed PATCH rolling the local toggle back without leaving the field or the button stuck). The real no-bank states run
   against the server. 50 signs in as the admin and mocks only the category catalog and one account's detail/PATCH/POST —
   the live test bank is empty, so no spec may send a real scoped write: it ticks two categories, asserts the round-tripped
   `spellingScope` payload, reloads against the fixture's saved state and checks that the other learner still offers every
-  level. A second case opens an account whose saved selection names a label the catalog no longer has: it stays ticked and
+  grade. A second case opens an account whose saved selection names a label the catalog no longer has: it stays ticked and
   marked as gone, is saveable as it is, and is replaced by a live label (the catalog is re-read on reload). A third case
-  creates a learner from *Add user* with two levels and no course: it asserts the one POST body (the account fields plus
+  creates a learner from *Add user* with two grades and no course: it asserts the one POST body (the account fields plus
   `spellingScope`, no `course`), the saved state on the resulting account and after a reload, that an untouched fieldset sends
-  no scope at all, and that an unreadable catalog never adds one while the form stays usable and offers *Retry*. Nothing in
-  these specs writes to the test database.
+  no scope at all, and that an unreadable catalog never adds one while the form stays usable and offers *Retry*. A fourth
+  case checks the read-only preview: the live-catalog sum for all grades and for three selected grades (3 grades · 629
+  words released), the focus split into matching, outside and gone from saved detail, the missing-detail line (*Count not
+  available yet*), and the empty-intersection warning without any automatic change to the stored selection. A fifth case
+  mocks `spellingPractice` with a fixed choice, checks the numbers line and the reset button, and asserts that the reset
+  PATCH carries only `{ resetSpellingChoice: true }` while the stored grades stay untouched. Spec 51 (`51-spelling-packs`)
+  mocks the learner's package API and covers the grade sheet on `/spelling`: opening from the start screen, the mode
+  radios and the six-package view with one 0-word package, prefilled selection, the live preview (3 classes · 629 words),
+  the exact `PUT {mode:'selected', keys, version}` body and the reloaded summary; the last active tick staying set with
+  its hint and *+ Add grade*; a 409 `selection_stale` showing its message, loading the fresh view, dropping the draft and
+  sending no second PUT; a 503 `packs_unavailable` on opening with *Retry*; Cancel sending no PUT; focus moving into the
+  sheet, wrapping with Shift+Tab and returning to the trigger on Escape; an open round keeping *Continue* while the sheet
+  chooses for the next round; and the admin readback line with a reset that sends `{ resetSpellingChoice: true }` and
+  disappears after the `mode:'all'` answer. No test in these specs writes to the test database.
 
 ## Unit tests by area
 
 - **Spelling**: `spelling-queue.test.js` (round selection and retry order), `spelling-grading.test.js`,
   `spelling-engine.test.js`, `spelling-scope.test.js` (the per-account category/focus SQL filter: NULL versus `[]`, two
   learners' different pools, and a widened scope reusing the stored due and future schedules), `spelling-schema.test.js`
-  (migrations 023–030; the pending-file rosters come from the directory via `migrationFixture`), `spelling-api.test.js` (the
-  round over HTTP, an admin PATCH per learner, a narrower scope resuming the same round), `spelling-publish-audio.test.js`
-  (a publish with a renamed category keeping the saved selection and the stored schedules), `spelling-import.test.js`.
+  (migrations 023–034; the pending-file rosters come from the directory via `migrationFixture`), `spelling-api.test.js` (the
+  round over HTTP, an admin PATCH per learner, a narrower scope resuming the same round, the two-axis `segments` of a wrong
+  verdict), `spelling-packs.test.js` (the fixed package catalog and its local override, the third own-choice filter in
+  candidates/counts, `summary.practice` with and without an own choice, the packs view and `PUT /selection` including 400
+  and 409, open-round pins, the admin `spellingPractice` readback/reset and the defective-catalog 503 path),
+  `spelling-publish-audio.test.js` (a publish with a renamed category keeping the saved selection and the stored
+  schedules), `spelling-import.test.js`, `spelling-segments.test.js` (the two-axis alignment: OSA distance, the design's
+  segment table, tie-breaking, resource fallback and properties on small words), `spelling-clues.test.js` (the clue
+  sidecar validator: strict JSONL, join to the bank, display form, leak blocks, warnings and the offline check command),
+  `spelling-review-clues.test.js` (the review snapshot's row hashes and digest, export schema, release verification and the
+  self-contained review page), `spelling-clues-import.test.js` (import with clues and review: clue-only changes render
+  nothing, invalid inputs stop before audio or writes, the stdin envelope, and a CSV-only run refused once cards carry
+  clues).
 - **Audio**: `audio-check-shape.test.js` (the check's rules, the 13 reported clips in `fixtures/reported-clips.json`, the lexicon,
   the carrier and pins in the hash, `synth.py`'s cut inside the pause); `audio-listen-fixes.test.js` (the lexicon entries, the targeted
   overrides, `pause`/`hiatus` only listed, no take for a pronunciation remark, the bulk guard, `cap_hiatus` on a synthetic

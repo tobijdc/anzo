@@ -79,11 +79,13 @@
   "de": {
     "voice": "de_DE-thorsten-medium",
     "speaker": null,
-    "lengthScale": 1.1,
+    "lengthScale": 1.35,
     "slowLengthScale": 1.6,
+    "noiseScale": 0.15,
+    "noiseW": 0.2,
     "sample": "Hallo! Ich heiße Thorsten. Wollen wir zusammen Deutsch lernen?",
     "carrier": {
-      "text": "Das Wort,",
+      "text": "Das Wort;",
       "kinds": [
         "word",
         "short"

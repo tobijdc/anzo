@@ -1,5 +1,6 @@
-// Migrations 023, 025, 026, 027, 029 and 030: the spelling mode's own tables, card revisions, per-user progress, runs,
-// idempotent first attempts, scoring, the answer-day goal snapshot, prompt secrets and the per-account scope columns.
+// Migrations 023, 025, 026, 027, 029, 030, 031, 033 and 034: the spelling mode's own tables, card revisions, per-user
+// progress, runs, idempotent first attempts, scoring, the answer-day goal snapshot, prompt secrets, the per-account scope
+// and practice columns, the nullable clue a card may show and the hint default.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -55,7 +56,7 @@ describe('migration 023: spelling tables', () => {
       .toEqual(TABLES);
 
     expect(columnNames(db, 'spelling_cards')).toEqual([
-      'id', 'card_id', 'locale', 'word', 'example_sentence', 'category', 'archived', 'created_at', 'archived_at',
+      'id', 'card_id', 'locale', 'word', 'example_sentence', 'category', 'archived', 'created_at', 'archived_at', 'clue',
     ]);
     expect(columnNames(db, 'spelling_progress')).toEqual([
       'user_id', 'card_id', 'strength', 'due_day', 'created_at', 'updated_at',
@@ -269,6 +270,125 @@ describe('migration 023: spelling tables', () => {
         .toEqual({ strength: 2, due_day: '2026-09-05' });
       expect(db.prepare('SELECT card_ids, pinned_cards, bank_revision, prompt_secret FROM spelling_runs').get())
         .toEqual({ card_ids: JSON.stringify([cardId]), pinned_cards: JSON.stringify(pinned), bank_revision: 'bank-2026-09-01', prompt_secret: secret });
+    } finally {
+      fs.rmSync(path.dirname(dir), { recursive: true, force: true });
+    }
+  });
+
+  it('031 adds a nullable clue and leaves live rows, archived rows, pins and progress exactly as they were', () => {
+    const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'anzo-mig-031-')), 'up-to-030');
+    try {
+      const pending = migrationFixture(MIGRATIONS, dir, (f) => parseInt(f, 10) <= 30);
+      const db = new Database(':memory:');
+      db.pragma('foreign_keys = ON');
+      runMigrations(db, dir);
+      seedUsers(db);
+      const kid1 = idOf(db, 'kid1');
+      expect(db.prepare("SELECT name FROM pragma_table_info('spelling_cards')").pluck().all()).not.toContain('clue');
+
+      // An old bank with a live and an archived revision of one word, progress and an open round with pins.
+      const live = insertCard(db, { word: 'Haus', exampleSentence: 'Das Haus ist alt.', category: 'Nomen' });
+      const archivedId = spellingCardId({ locale: 'en', word: 'Hausx' });
+      db.prepare(`INSERT INTO spelling_cards (card_id, locale, word, example_sentence, category, archived, created_at, archived_at)
+        VALUES (?, 'en', 'Hausx', '', 'Nomen', 1, '2026-09-01T08:00:00.000Z', '2026-09-02T08:00:00.000Z')`).run(archivedId);
+      insertProgress(db, kid1, live.cardId, { strength: 4, dueDay: '2026-09-09' });
+      const pinned = { [live.cardId]: { cardId: live.cardId, locale: 'en', word: 'Haus', exampleSentence: 'Das Haus ist alt.', category: 'Nomen' } };
+      db.prepare(`INSERT INTO spelling_runs (user_id, bank_revision, card_ids, pinned_cards, started_at, prompt_secret)
+                  VALUES (?, 'bank-2026-09-01', ?, ?, '2026-09-01T08:00:00.000Z', ?)`)
+        .run(kid1, JSON.stringify([live.cardId]), JSON.stringify(pinned), 'a'.repeat(64));
+      const before = db.prepare('SELECT * FROM spelling_cards ORDER BY id').all();
+
+      expect(runMigrations(db)).toEqual(pending);
+      expect(runMigrations(db)).toEqual([]); // a second run changes nothing
+
+      // Every existing row is unchanged and carries no clue: an import is what gives a card a text, never a migration.
+      expect(db.prepare('SELECT * FROM spelling_cards ORDER BY id').all()).toEqual(before.map((row) => ({ ...row, clue: null })));
+      expect(db.prepare('SELECT strength, due_day FROM spelling_progress WHERE user_id = ? AND card_id = ?').get(kid1, live.cardId))
+        .toEqual({ strength: 4, due_day: '2026-09-09' });
+      expect(db.prepare('SELECT pinned_cards FROM spelling_runs').pluck().get()).toBe(JSON.stringify(pinned));
+
+      // The column holds the displayed form or nothing: 8 to 160 characters of text, never a NUL, never a number.
+      const setClue = db.prepare('UPDATE spelling_cards SET clue = ? WHERE card_id = ? AND archived = 0');
+      expect(setClue.run('So schmeckt eine Chili.', live.cardId).changes).toBe(1);
+      expect(setClue.run('1234 5678', live.cardId).changes).toBe(1); // text of the right length: the validator decides more
+      expect(() => setClue.run('zu kurz', live.cardId)).toThrow(/CHECK/);
+      expect(() => setClue.run('x'.repeat(161), live.cardId)).toThrow(/CHECK/);
+      expect(() => setClue.run('a\u0000b'.padEnd(8, 'c'), live.cardId)).toThrow(/CHECK/);
+      expect(setClue.run(null, live.cardId).changes).toBe(1);
+      expect(db.prepare('SELECT clue FROM spelling_cards WHERE archived = 1').pluck().get()).toBeNull();
+    } finally {
+      fs.rmSync(path.dirname(dir), { recursive: true, force: true });
+    }
+  });
+  it('034 adds the own practice selection, keeping show_clue, admin lists, progress and pins', () => {
+    const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'anzo-mig-034-')), 'up-to-033');
+    try {
+      const pending = migrationFixture(MIGRATIONS, dir, (f) => parseInt(f, 10) <= 33);
+      const db = new Database(':memory:');
+      db.pragma('foreign_keys = ON');
+      runMigrations(db, dir);
+      seedUsers(db);
+      const kid1 = idOf(db, 'kid1');
+      const { cardId } = insertCard(db, { word: 'Haus', category: 'Klasse 1' });
+      insertProgress(db, kid1, cardId, { strength: 3, dueDay: '2026-09-09' });
+      const pinned = { [cardId]: { cardId, locale: 'en', word: 'Haus', exampleSentence: 'The cat sleeps.', category: 'Klasse 1', clue: null } };
+      db.prepare(`INSERT INTO spelling_runs (user_id, bank_revision, card_ids, pinned_cards, started_at, prompt_secret)
+                  VALUES (?, 'bank-2026-09-01', ?, ?, '2026-09-01T08:00:00.000Z', ?)`)
+        .run(kid1, JSON.stringify([cardId]), JSON.stringify(pinned), 'a'.repeat(64));
+      db.prepare('UPDATE users SET spelling_categories = ?, spelling_focus_card_ids = ?, show_clue = ? WHERE id = ?')
+        .run(JSON.stringify(['Klasse 1']), JSON.stringify([cardId]), 0, kid1);
+
+      expect(runMigrations(db)).toEqual(pending);
+      expect(runMigrations(db)).toEqual([]);
+      expect(db.prepare('SELECT COUNT(*) FROM users WHERE spelling_practice_pack_ids IS NOT NULL').pluck().get()).toBe(0);
+      expect(db.prepare('SELECT spelling_categories, spelling_focus_card_ids, show_clue, spelling_practice_pack_ids FROM users WHERE id = ?').get(kid1))
+        .toEqual({ spelling_categories: '["Klasse 1"]', spelling_focus_card_ids: JSON.stringify([cardId]), show_clue: 0, spelling_practice_pack_ids: null });
+      expect(db.prepare('SELECT strength, due_day FROM spelling_progress WHERE user_id = ? AND card_id = ?').get(kid1, cardId))
+        .toEqual({ strength: 3, due_day: '2026-09-09' });
+      expect(db.prepare('SELECT card_ids, pinned_cards FROM spelling_runs').get())
+        .toEqual({ card_ids: JSON.stringify([cardId]), pinned_cards: JSON.stringify(pinned) });
+
+      // NULL, [] and even a hand-edited array with non-strings are legal SQL; anything not a JSON array is refused.
+      const set = db.prepare('UPDATE users SET spelling_practice_pack_ids = ? WHERE id = ?');
+      expect(set.run('[]', kid1).changes).toBe(1);
+      expect(set.run('[{}]', kid1).changes).toBe(1);
+      expect(set.run('["p7m"]', kid1).changes).toBe(1);
+      expect(() => set.run('{}', kid1)).toThrow(/CHECK/);
+      expect(() => set.run('p7m', kid1)).toThrow(/CHECK/);
+      expect(set.run(null, kid1).changes).toBe(1);
+      db.prepare("INSERT INTO users (username, password_hash, role, display_name) VALUES ('later034', 'h', 'child', 'Later')").run();
+      expect(db.prepare("SELECT spelling_practice_pack_ids FROM users WHERE username = 'later034'").pluck().get()).toBeNull();
+    } finally {
+      fs.rmSync(path.dirname(dir), { recursive: true, force: true });
+    }
+  });
+
+  it('033 turns show_clue on for every existing account and keeps the 0|1 CHECK', () => {
+    const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'anzo-mig-033-')), 'up-to-032');
+    try {
+      const pending = migrationFixture(MIGRATIONS, dir, (f) => parseInt(f, 10) <= 32);
+      const db = new Database(':memory:');
+      db.pragma('foreign_keys = ON');
+      runMigrations(db, dir);
+      seedUsers(db);
+      // A 032-era database: a row inserted without the column defaults to 0, and an explicit opt-out is stored as 0.
+      db.prepare("INSERT INTO users (username, password_hash, role, display_name) VALUES ('legacy', 'h', 'child', 'Legacy')").run();
+      db.prepare('UPDATE users SET show_clue = 0').run();
+      expect(db.prepare('SELECT show_clue FROM users ORDER BY id').pluck().all()).toEqual([0, 0, 0, 0]);
+
+      expect(runMigrations(db)).toEqual(pending);
+      expect(runMigrations(db)).toEqual([]); // a second run changes nothing
+
+      expect(db.prepare('SELECT show_clue FROM users ORDER BY id').pluck().all()).toEqual([1, 1, 1, 1]);
+      // Still per account switchable, and the CHECK from 032 remains: only 0 or 1 can be stored.
+      const set = db.prepare("UPDATE users SET show_clue = ? WHERE username = 'kid1'");
+      expect(set.run(0).changes).toBe(1);
+      expect(set.run(1).changes).toBe(1);
+      expect(() => set.run(2)).toThrow(/CHECK/);
+      // A new account after the migration gets 1 from the code default, not the old column default.
+      expect(seedUsers(db, [{ username: 'fresh', password: 'x', display_name: 'Fresh', role: 'child' }]))
+        .toEqual(['fresh']);
+      expect(db.prepare("SELECT show_clue FROM users WHERE username = 'fresh'").pluck().get()).toBe(1);
     } finally {
       fs.rmSync(path.dirname(dir), { recursive: true, force: true });
     }

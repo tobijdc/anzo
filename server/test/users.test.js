@@ -121,6 +121,9 @@ describe('validateUserInput', () => {
       .toMatchObject({ must_change_password: 0, show_on_login: 1, can_self_reset: 0, can_self_enroll: 1, native_lang: 'nl', audience: 'child' });
     expect(validateUserInput(db, { ...NEW_KID, role: 'admin', password: 'lang-genoeg' }).values)
       .toMatchObject({ must_change_password: 1, show_on_login: 0, can_self_reset: 0, audience: 'adult' });
+    // publicUser treats a missing show_clue (pre-032 shape) as on, the migration 033 default.
+    expect(serverRules.publicUser({}).showClue).toBe(true);
+    expect(serverRules.publicUser({ show_clue: 0 }).showClue).toBe(false);
   });
 
   it('editing never changes the username', () => {
@@ -146,9 +149,10 @@ describe('user management API', () => {
     expect(created.status).toBe(201);
     expect(created.body.user).toMatchObject({
       username: 'test_kid', displayName: 'Test Kid', role: 'child', activeTrack: 'fr', uiLang: 'en', nativeLang: 'nl', audience: 'child', canSelfEnroll: true,
-      avatar: 'owl', avatarBg: 'mint', showOnLogin: true, canSelfReset: false, mustChangePassword: false,
+      avatar: 'owl', avatarBg: 'mint', showOnLogin: true, canSelfReset: false, mustChangePassword: false, showClue: true,
     });
     const id = created.body.user.id;
+    expect(db.prepare('SELECT show_clue FROM users WHERE id = ?').pluck().get(id)).toBe(1); // migration 033 default
     expect((await admin.post('/api/admin/users').send(NEW_KID)).body.fields).toEqual({ username: 'taken' });
     expect((await request(app).get('/api/users/profiles')).body.profiles.map((p) => p.username)).toEqual(['kid2', 'kid1', 'test_kid']); // by display name: Alex, Sam, Test
 
@@ -540,6 +544,54 @@ describe('spelling scope per account (migration 030)', () => {
     expect(created.body.user.spellingScope).toEqual({ categories: null, focusCardIds: [tal] });
     expect(created.body.spellingFocusCards).toEqual([{ cardId: tal, locale: 'de-AT', word: 'Tal', category: 'Klasse 1', live: true }]);
   });
+
+  it('keeps the own practice choice on spellingScope null and resets it only with resetSpellingChoice: true', async () => {
+    const { app, db } = makeApp();
+    const admin = await adminAgent(app);
+    const id = idOf(db, 'kid1');
+    const haus = liveCard(db, 'Haus', 'Klasse 1');
+    liveCard(db, 'Berg', 'Klasse 4');
+    const stored = () => db.prepare('SELECT spelling_categories, spelling_focus_card_ids, spelling_practice_pack_ids FROM users WHERE id = ?').get(id);
+    const detail = async () => (await admin.get(`/api/admin/users/${id}`)).body;
+
+    expect((await admin.patch(`/api/admin/users/${id}`)).status).toBe(200);
+    expect((await detail()).spellingPractice).toEqual({ mode: 'all', packCount: 0, words: 2 });
+
+    // Store an admin scope and an own choice as the learner route does.
+    expect((await admin.patch(`/api/admin/users/${id}`).send({ spellingScope: { categories: ['Klasse 1', 'Klasse 4'], focusCardIds: [haus] } })).status).toBe(200);
+    db.prepare('UPDATE users SET spelling_practice_pack_ids = ? WHERE id = ?').run(JSON.stringify(['p7m']), id);
+    expect((await detail()).spellingPractice).toEqual({ mode: 'selected', packCount: 1, words: 1 });
+    expect((await detail()).user).not.toHaveProperty('spellingPractice');
+    expect((await admin.get('/api/admin/users')).body.users.find((u) => u.id === id)).not.toHaveProperty('spellingPractice');
+    expect((await login(app, 'kid1')).get('/api/auth/me')).not.toHaveProperty('spellingPractice');
+
+    // spellingScope: null clears only the two admin dimensions, not the learner's own package choice.
+    expect((await admin.patch(`/api/admin/users/${id}`).send({ spellingScope: null })).status).toBe(200);
+    expect(stored()).toEqual({ spelling_categories: null, spelling_focus_card_ids: null, spelling_practice_pack_ids: '["p7m"]' });
+    expect((await detail()).spellingPractice.mode).toBe('selected');
+
+    // Only the literal boolean true resets the own choice; on create there is no reset at all.
+    for (const resetSpellingChoice of [false, 1, 'true', null, {}]) {
+      const res = await admin.patch(`/api/admin/users/${id}`).send({ resetSpellingChoice });
+      expect(res.status, JSON.stringify(resetSpellingChoice)).toBe(400);
+      expect(res.body).toEqual({ error: 'invalid_user', fields: { resetSpellingChoice: 'invalid' } });
+    }
+    expect(stored().spelling_practice_pack_ids).toBe('["p7m"]');
+    const create = await admin.post('/api/admin/users').send({ ...NEW_KID, username: 'reset_kid', resetSpellingChoice: true });
+    expect(create.status).toBe(400);
+    expect(create.body.fields).toEqual({ resetSpellingChoice: 'invalid' });
+    expect(idOf(db, 'reset_kid')).toBeUndefined();
+
+    // Reset alone clears only that column and works together with an admin-scope change.
+    expect((await admin.patch(`/api/admin/users/${id}`).send({ resetSpellingChoice: true })).status).toBe(200);
+    expect(stored()).toEqual({ spelling_categories: null, spelling_focus_card_ids: null, spelling_practice_pack_ids: null });
+    expect((await detail()).spellingPractice).toEqual({ mode: 'all', packCount: 0, words: 2 });
+    db.prepare('UPDATE users SET spelling_categories = ?, spelling_focus_card_ids = ?, spelling_practice_pack_ids = ? WHERE id = ?')
+      .run(JSON.stringify(['Klasse 4']), JSON.stringify([liveCard(db, 'Tal', 'Klasse 4')]), JSON.stringify(['p7m']), id);
+    const both = await admin.patch(`/api/admin/users/${id}`).send({ spellingScope: { categories: ['Klasse 1'] }, resetSpellingChoice: true });
+    expect(both.status).toBe(200);
+    expect(stored()).toEqual({ spelling_categories: '["Klasse 1"]', spelling_focus_card_ids: JSON.stringify([spellingCardId({ locale: 'de-AT', word: 'Tal' })]), spelling_practice_pack_ids: null });
+  });
 });
 
 describe('start level per course (user_courses.start_pack)', () => {
@@ -578,6 +630,51 @@ describe('preferences (PATCH /api/auth/me)', () => {
     expect((await kid1.patch('/api/auth/me').send({ role: 'admin' })).body).toEqual({ error: 'invalid_preferences', fields: { body: 'empty' } });
     expect((await kid1.get('/api/auth/me')).body.user.role).toBe('child');
     expect((await request(app).get('/api/users/profiles')).body.profiles.find((p) => p.username === 'kid1')).toMatchObject({ avatar: 'panda', avatarBg: 'rose' });
+  });
+
+  it('the spelling hint preference: default true, boolean only, and other preferences, scope, pins and answers stay untouched', async () => {
+    const { app, db } = makeApp();
+    const kid1 = await login(app, 'kid1');
+    const me = await kid1.get('/api/auth/me');
+    expect(me.body.user.showClue).toBe(true);
+    expect(db.prepare('SELECT show_clue FROM users WHERE id = ?').pluck().get(idOf(db, 'kid1'))).toBe(1); // seeded account
+    expect(me.body.user).toMatchObject({ uiLang: 'nl', avatar: 'cat', avatarBg: 'sky', autoplay: true, dailyGoal: null, theme: 'system' });
+
+    const id = idOf(db, 'kid1');
+    const haus = spellingCardId({ locale: 'de-AT', word: 'Haus' });
+    db.prepare('UPDATE users SET spelling_categories = ?, spelling_focus_card_ids = ? WHERE id = ?')
+      .run(JSON.stringify(['Klasse 1']), JSON.stringify([haus]), id);
+    const runId = db.prepare(`INSERT INTO spelling_runs (user_id, bank_revision, card_ids, pinned_cards, started_at, prompt_secret)
+      VALUES (?, 'rev-1', ?, ?, '2026-09-01T08:00:00.000Z', 'secret')`)
+      .run(id, JSON.stringify([haus]), JSON.stringify({ [haus]: { cardId: haus, locale: 'de-AT', word: 'Haus', category: 'Klasse 1', clue: 'Ein Gebäude.' } })).lastInsertRowid;
+    db.prepare(`INSERT INTO spelling_attempts (run_id, user_id, card_id, first_attempt, submitted_text, correct, submitted_at)
+      VALUES (?, ?, ?, 1, 'Haus', 1, '2026-09-01T08:01:00.000Z')`).run(runId, id, haus);
+    const scopeBefore = db.prepare('SELECT spelling_categories, spelling_focus_card_ids FROM users WHERE id = ?').get(id);
+    const runBefore = db.prepare('SELECT * FROM spelling_runs WHERE id = ?').get(runId);
+    const attemptsBefore = db.prepare('SELECT * FROM spelling_attempts WHERE run_id = ?').all(runId);
+
+    expect((await kid1.patch('/api/auth/me').send({ showClue: 'yes' })).body)
+      .toEqual({ error: 'invalid_preferences', fields: { showClue: 'invalid' } });
+    expect((await kid1.patch('/api/auth/me').send({ showClue: 1 })).status).toBe(400);
+    expect((await kid1.get('/api/auth/me')).body.user.showClue).toBe(true);
+
+    // Explicit false still turns the hint off and persists; true turns it back on.
+    const off = await kid1.patch('/api/auth/me').send({ showClue: false });
+    expect(off.status).toBe(200);
+    expect(off.body.user.showClue).toBe(false);
+    expect((await kid1.get('/api/auth/me')).body.user.showClue).toBe(false);
+    expect(db.prepare('SELECT show_clue FROM users WHERE id = ?').pluck().get(id)).toBe(0);
+    const on = await kid1.patch('/api/auth/me').send({ showClue: true });
+    expect(on.status).toBe(200);
+    expect(on.body.user.showClue).toBe(true);
+    expect(db.prepare('SELECT show_clue FROM users WHERE id = ?').pluck().get(id)).toBe(1);
+
+    await kid1.patch('/api/auth/me').send({ autoplay: false, dailyGoal: 50, showClue: true });
+    expect((await kid1.get('/api/auth/me')).body.user)
+      .toMatchObject({ uiLang: 'nl', avatar: 'cat', avatarBg: 'sky', autoplay: false, dailyGoal: 50, showClue: true });
+    expect(db.prepare('SELECT spelling_categories, spelling_focus_card_ids FROM users WHERE id = ?').get(id)).toEqual(scopeBefore);
+    expect(db.prepare('SELECT * FROM spelling_runs WHERE id = ?').get(runId)).toEqual(runBefore);
+    expect(db.prepare('SELECT * FROM spelling_attempts WHERE run_id = ?').all(runId)).toEqual(attemptsBefore);
   });
 });
 

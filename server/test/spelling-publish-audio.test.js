@@ -173,7 +173,10 @@ const MIGRATIONS = path.resolve(here, '../src/db/migrations');
 /** A database of the pre-025 shape: spelling_runs has no pinned_cards column yet. */
 function pre025Db() {
   const dir = fs.mkdtempSync(path.join(tmpRoot, 'migrations-'));
-  for (const name of fs.readdirSync(MIGRATIONS).filter((f) => parseInt(f, 10) < 25 || parseInt(f, 10) === 29).sort()) {
+  // An old database: no pinned_cards column yet, but the prompt secret (029) and the card's clue column (031) it gains
+  // later are additions the publisher's card projection reads; they say nothing about the legacy run this fixtures.
+  const kept = (f) => parseInt(f, 10) < 25 || parseInt(f, 10) === 29 || parseInt(f, 10) === 31;
+  for (const name of fs.readdirSync(MIGRATIONS).filter(kept).sort()) {
     fs.copyFileSync(path.join(MIGRATIONS, name), path.join(dir, name));
   }
   const db = new Database(':memory:');
@@ -601,7 +604,7 @@ describe('spelling publication and serving', () => {
       expect(next.code).toBe(0);
       expect(fs.existsSync(path.join(storeDir(audioDir, next.result.revision), 'manifest.json'))).toBe(true);
 
-      const cards = validateBank(nextBank, LOCALES).map(cardForRow);
+      const cards = validateBank(nextBank, LOCALES).map((row) => cardForRow(row));
       // the same sealed names the import computes: the public course names are not what a store holds
       const cardClips = clipsForCards(cards, VOICES).map((clip) => ({ ...clip, file: spellingClipFile(NAMING_KEY, clip.file) }));
       const plan = planBank(cards, readLiveCards(writer));
@@ -1244,7 +1247,7 @@ describe('spelling publication and serving', () => {
     const revision = imported.result.revision;
     const manifest = JSON.parse(storeManifestBytes(audioDir, revision));
     // what a learner could compute from the public voice, speaker, speed and a guessed word
-    const publicNames = new Set(clipsForCards(validateBank(BANK_A, LOCALES).map(cardForRow), VOICES).map((c) => c.file));
+    const publicNames = new Set(clipsForCards(validateBank(BANK_A, LOCALES).map((row) => cardForRow(row)), VOICES).map((c) => c.file));
     expect(publicNames.size).toBeGreaterThan(0);
     for (const [file, entry] of Object.entries(manifest.files)) {
       expect(publicNames.has(file)).toBe(false);

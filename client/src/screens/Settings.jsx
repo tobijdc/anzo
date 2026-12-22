@@ -23,7 +23,7 @@ export default function Settings() {
 
   const set = (field) => (e) => setForm((f) => ({ ...f, [field]: e.target.value }));
 
-  // Language, theme, avatar, daily goal, sound effects, autoplay and the family board save at once; the screen follows immediately.
+  // Language, theme, avatar, daily goal, sound effects, autoplay, the spelling hint and the family board save at once; the screen follows immediately.
   const savePrefs = async (changes) => {
     setPrefsError(null);
     const previous = user;
@@ -106,6 +106,16 @@ export default function Settings() {
               <span className="stack-tight">
                 <strong>{t('settings.autoplay')}</strong>
                 <span className="muted small">{t('settings.autoplayHelp')}</span>
+              </span>
+            </label>
+          </section>
+          <section className="card stack" data-testid="settings-show-clue">
+            <label className="check check--switch">
+              <input type="checkbox" checked={user.showClue === true} data-testid="show-clue-setting"
+                onChange={(e) => savePrefs({ showClue: e.target.checked })} />
+              <span className="stack-tight">
+                <strong>{t('settings.showClue')}</strong>
+                <span className="muted small">{t('settings.showClueHelp')}</span>
               </span>
             </label>
           </section>

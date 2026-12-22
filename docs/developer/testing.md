@@ -148,7 +148,8 @@ part covers, and what trips them.
   wish focuses the field once, never on a direct link or reload), the hint toggle (mouse and keyboard, open through the
   correction and on the next card with a text, stored per account and starting from Settings' `showClue` default on, and
   a failed PATCH rolling the local toggle back without leaving the field or the button stuck). The real no-bank states run
-  against the server. 50 signs in as the admin and mocks only the category catalog and one account's detail/PATCH/POST —
+  against the server. Spec 49 creates/deletes a learner and writes that account's preferences (including `showClue`)
+  against the test server. 50 signs in as the admin and mocks only the category catalog and one account's detail/PATCH/POST —
   the live test bank is empty, so no spec may send a real scoped write: it ticks two categories, asserts the round-tripped
   `spellingScope` payload, reloads against the fixture's saved state and checks that the other learner still offers every
   grade. A second case opens an account whose saved selection names a label the catalog no longer has: it stays ticked and
@@ -168,7 +169,8 @@ part covers, and what trips them.
   sending no second PUT; a 503 `packs_unavailable` on opening with *Retry*; Cancel sending no PUT; focus moving into the
   sheet, wrapping with Shift+Tab and returning to the trigger on Escape; an open round keeping *Continue* while the sheet
   chooses for the next round; and the admin readback line with a reset that sends `{ resetSpellingChoice: true }` and
-  disappears after the `mode:'all'` answer. No test in these specs writes to the test database.
+  disappears after the `mode:'all'` answer. The package and scope scenarios are mocked; unlike spec 49, specs 50 and 51
+  make no account or preference writes to the test database.
 
 ## Unit tests by area
 

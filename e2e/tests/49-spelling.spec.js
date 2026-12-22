@@ -974,7 +974,6 @@ test.describe.serial('spelling', () => {
   test('Settings → Always show the hint is on by default and starts the next round open; showClue false starts it folded', async ({ page }) => {
     await loginChild(page, 'kid1');
     // migration 033: the default is on, so the setting is checked and the round starts with the hint open
-    await page.request.patch('/api/auth/me', { data: { showClue: true } });
     await page.goto('/settings');
     const setting = page.getByTestId('show-clue-setting');
     await expect(page.getByTestId('settings-show-clue')).toContainText(t('settings.showClue'));

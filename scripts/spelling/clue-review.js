@@ -91,6 +91,56 @@ const quote = (value) => JSON.stringify(value);
 const isPlainObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 const violation = (field, code, reason) => ({ source: 'review', line: null, field, code, reason });
 
+function hasDuplicateObjectMembers(text) {
+  let index = 0;
+  const whitespace = () => { while (/\s/u.test(text[index] ?? '')) index += 1; };
+  const stringEnd = () => {
+    index += 1;
+    while (index < text.length) {
+      if (text[index] === '\\') index += 2;
+      else if (text[index++] === '"') return;
+    }
+  };
+  const value = () => {
+    whitespace();
+    if (text[index] === '"') { stringEnd(); return false; }
+    if (text[index] === '[') {
+      index += 1;
+      whitespace();
+      while (text[index] !== ']') {
+        if (value()) return true;
+        whitespace();
+        if (text[index] === ',') { index += 1; whitespace(); }
+      }
+      index += 1;
+      return false;
+    }
+    if (text[index] === '{') {
+      index += 1;
+      whitespace();
+      const keys = new Set();
+      while (text[index] !== '}') {
+        const start = index;
+        stringEnd();
+        const key = JSON.parse(text.slice(start, index));
+        if (keys.has(key)) return true;
+        keys.add(key);
+        whitespace();
+        index += 1;
+        if (value()) return true;
+        whitespace();
+        if (text[index] === ',') { index += 1; whitespace(); }
+      }
+      index += 1;
+      return false;
+    }
+    while (index < text.length && text[index] !== ',' && text[index] !== '}' && text[index] !== ']'
+      && !/\s/u.test(text[index])) index += 1;
+    return false;
+  };
+  return value();
+}
+
 /**
  * Read one exported review state and check its exact schema. Returns { ok, violations, value }; a violation is
  * { source: 'review', line: null, field, code: 'invalid_schema', reason }. This never compares against a snapshot.
@@ -109,6 +159,10 @@ export function parseReviewExport(text) {
   }
   if (!isPlainObject(value)) {
     fail('file', 'the export must be one JSON object');
+    return { ok: false, violations, value: null };
+  }
+  if (hasDuplicateObjectMembers(text)) {
+    fail('file', 'duplicate object member(s) are not allowed');
     return { ok: false, violations, value: null };
   }
 

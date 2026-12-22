@@ -391,6 +391,30 @@ describe('the command with --verify', () => {
     }
   });
 
+  it('rejects duplicate members throughout the JSON export', () => {
+    const { snapshot } = valid();
+    const base = approvedExport(snapshot);
+    const flagged = {
+      rowHash: snapshot.rows[0].rowHash,
+      language: 'de-AT',
+      word: 'Schule',
+      category: 'Klasse 1',
+      clue: CLUES.Schule,
+      note: 'prüfen',
+    };
+    const cases = [
+      `{"version":1,"digest":"${snapshot.digest}","approved":[],"approved":[],"flagged":[]}`,
+      `{"version":1,"digest":"${sha('wrong')}","digest":"${snapshot.digest}","approved":[],"flagged":[]}`,
+      `{"version":1,"digest":"${snapshot.digest}","approved":[],"flagged":[{"rowHash":"${flagged.rowHash}","language":"de-AT","word":"alt","word":"Schule","category":"Klasse 1","clue":"${CLUES.Schule}","note":"prüfen"}]}`,
+      JSON.stringify(base),
+    ];
+    for (const [index, text] of cases.entries()) {
+      const parsed = parseReviewExport(text);
+      if (index === cases.length - 1) expect(parsed.ok).toBe(true);
+      else expect(parsed).toMatchObject({ ok: false, value: null });
+    }
+  });
+
   it('reports the schema constants the export must carry', () => {
     const { snapshot } = valid();
     const parsed = parseReviewExport(JSON.stringify(approvedExport(snapshot)));

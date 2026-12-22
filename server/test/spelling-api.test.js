@@ -48,7 +48,8 @@ function audioFixture(cards) {
   return dir;
 }
 
-const card = (word, exampleSentence = `Ein Satz mit ${word}.`) => ({ word, exampleSentence });
+/** A bank row as the tests describe it: the word, its sentence and optionally the explanation the round may show. */
+const card = (word, exampleSentence = `Ein Satz mit ${word}.`, clue = null) => ({ word, exampleSentence, clue });
 
 /** The app over an in-memory database with these cards in the live bank (and their clips 'rendered'). */
 function makeApp(cards, { rendered = cards } = {}) {
@@ -67,12 +68,12 @@ function makeApp(cards, { rendered = cards } = {}) {
   return { db, app, words };
 }
 
-function addCard(db, { word, locale = 'de-AT', exampleSentence = null, category = 'Nomen' }) {
+function addCard(db, { word, locale = 'de-AT', exampleSentence = null, category = 'Nomen', clue = null }) {
   const cardId = spellingCardId({ locale, word });
   db.prepare(`INSERT INTO spelling_cards
-              (card_id, locale, word, example_sentence, category, archived, created_at, archived_at)
-              VALUES (?, ?, ?, ?, ?, 0, ?, NULL)`)
-    .run(cardId, locale, word, exampleSentence, category, STAMP);
+              (card_id, locale, word, example_sentence, category, clue, archived, created_at, archived_at)
+              VALUES (?, ?, ?, ?, ?, ?, 0, ?, NULL)`)
+    .run(cardId, locale, word, exampleSentence, category, clue, STAMP);
   return cardId;
 }
 
@@ -103,10 +104,22 @@ const storedCategories = (db, id) => db.prepare('SELECT spelling_categories FROM
 const runCountOf = (db, id) => db.prepare('SELECT COUNT(*) FROM spelling_runs WHERE user_id = ?').pluck().get(id);
 
 const runCardIds = (db, runId) => JSON.parse(db.prepare('SELECT card_ids FROM spelling_runs WHERE id = ?').pluck().get(runId));
+const runPins = (db, runId) => JSON.parse(db.prepare('SELECT pinned_cards FROM spelling_runs WHERE id = ?').pluck().get(runId));
+const runRevision = (db, runId) => db.prepare('SELECT bank_revision FROM spelling_runs WHERE id = ?').pluck().get(runId);
 const attemptCount = (db, runId) => db.prepare('SELECT COUNT(*) FROM spelling_attempts WHERE run_id = ?').pluck().get(runId);
 const runCount = (db) => db.prepare('SELECT COUNT(*) FROM spelling_runs').pluck().get();
 const progressOf = (db, userId, cardId) => db.prepare('SELECT strength, due_day FROM spelling_progress WHERE user_id = ? AND card_id = ?')
   .get(userId, cardId);
+
+/**
+ * A state whose current prompt has the clue taken out: the clue is the one text a prompt may carry, so the strict
+ * no-answer checks apply to everything else around it, and the removal is explicit instead of weakening them.
+ */
+const withoutClue = (state) => {
+  if (!state?.current) return state;
+  const { clue, ...current } = state.current;
+  return { ...state, current };
+};
 
 /** Assert that none of the bank's words or example sentences occurs anywhere in a serialized response body. */
 function expectNoAnswer(body, cards) {
@@ -151,7 +164,8 @@ describe('spelling API', () => {
     expect(result).toBeNull();
     expect(typeof current.promptId).toBe('string');
     expect(current.lang).toBe('de');
-    expect(Object.keys(current).sort()).toEqual(['lang', 'promptId', 'sentence', 'word']);
+    expect(Object.keys(current).sort()).toEqual(['clue', 'lang', 'promptId', 'sentence', 'word']);
+    expect(current.clue).toBeNull(); // a bank without explanations answers the field, never omits it
     for (const pair of [current.word, current.sentence]) {
       expect(pair.audio).toMatch(/^\/audio\/de\/[0-9a-f]{16}\.mp3$/);
       expect(pair.audioSlow).toMatch(/^\/audio\/de\/[0-9a-f]{16}\.mp3$/);
@@ -179,9 +193,11 @@ describe('spelling API', () => {
       const attempt = await kid.post(`/api/spelling/runs/${runId}/attempt`).send({ promptId: prompt.promptId, answer: word });
       expect(attempt.status).toBe(200);
       expect(attempt.body.attempt).toMatchObject({
-        promptId: prompt.promptId, correct: true, expected: null, differences: [], replayed: false, firstAttempt: true,
+        promptId: prompt.promptId, correct: true, expected: null, differences: [], segments: [], replayed: false,
+        firstAttempt: true,
       });
       expect(attempt.body.state.answered).toBe(index + 1);
+      expect(attempt.body.state.total).toBe(3);
       prompt = attempt.body.state.current;
     }
 
@@ -630,6 +646,57 @@ describe('spelling API', () => {
     expect(attempt.status).toBe(200);
     expect(attempt.body.attempt).toMatchObject({ correct: false, answer: 'Ba\u0308r', expected: 'Bär' });
     expect(attempt.body.attempt.differences).toEqual([1, 2, 3]);
+    // the alignment keeps the combining mark and the composed letter apart too: a → [1,3), ä → [1,2)
+    expect(attempt.body.attempt.segments).toEqual([{ kind: 'replace', a: [1, 3], b: [1, 2] }]);
+  });
+
+  it('reports the two-axis alignment of a wrong answer only after it was answered, and a replay repeats it', async () => {
+    const cards = [card('Haus')];
+    const { db, app } = makeApp(cards);
+    const kid = await login(app, 'kid1');
+    const started = await kid.post('/api/spelling/runs');
+    const runId = started.body.state.run.id;
+    const prompt = started.body.state.current;
+
+    // nothing about the word itself, and no alignment, before the answer is earned
+    expectNoAnswer(started.body, cards);
+    expect(JSON.stringify(started.body)).not.toContain('segments');
+
+    const attempt = await kid.post(`/api/spelling/runs/${runId}/attempt`).send({ promptId: prompt.promptId, answer: 'aus' });
+    expect(attempt.status).toBe(200);
+    expect(attempt.body.attempt).toMatchObject({
+      correct: false,
+      answer: 'aus',
+      expected: 'Haus',
+      // the position-by-position fields keep their old meaning: every position differs
+      firstDifference: 0,
+      differences: [0, 1, 2, 3],
+      // the alignment marks the one missing letter on the expected side, at its start
+      segments: [{ kind: 'missing', a: [0, 0], b: [0, 1] }],
+      replayed: false,
+    });
+
+    const replay = await kid.post(`/api/spelling/runs/${runId}/attempt`).send({ promptId: prompt.promptId, answer: 'aus' });
+    expect(replay.status).toBe(200);
+    expect(replay.body.attempt).toEqual({ ...attempt.body.attempt, replayed: true });
+    expect(replay.body.attempt.segments).toEqual([{ kind: 'missing', a: [0, 0], b: [0, 1] }]);
+    expect(attemptCount(db, runId)).toBe(1);
+  });
+
+  it('grades an over-long pair correctly and leaves its alignment out', async () => {
+    const word = 'a'.repeat(130);
+    const { app } = makeApp([{ word, exampleSentence: null }]);
+    const kid = await login(app, 'kid1');
+    const started = await kid.post('/api/spelling/runs');
+    const prompt = started.body.state.current;
+
+    // 131 × 131 cells exceed the alignment budget, so the verdict carries no spans but is graded as before
+    const attempt = await kid.post(`/api/spelling/runs/${started.body.state.run.id}/attempt`)
+      .send({ promptId: prompt.promptId, answer: `b${'a'.repeat(129)}` });
+    expect(attempt.status).toBe(200);
+    expect(attempt.body.attempt).toMatchObject({
+      correct: false, answer: `b${'a'.repeat(129)}`, expected: word, firstDifference: 0, differences: [0], segments: null,
+    });
   });
 
   it('accepts a correct answer padded with spaces past the old course limit', async () => {
@@ -989,6 +1056,109 @@ describe('spelling API', () => {
       .not.toBe(originalRevision);
     expectNoAnswer(fresh.body, [oldCard, { ...oldCard, exampleSentence: newSentence }]);
     expect((await kid2.get(fresh.body.state.current.sentence.audio)).status).toBe(200);
+  });
+
+  it('pins a card’s explanation into the round, keeps it after a re-import and never names it once the round ended', async () => {
+    const CLUE = {
+      Haus: 'Ein Gebäude, in dem Menschen wohnen.',
+      Berg: 'Eine hohe Erhebung im Gelände.',
+    };
+    const NEXT = 'Etwas ganz anderes, das der neue Bankimport trägt.';
+    const cards = [card('Haus', undefined, CLUE.Haus), card('Berg', undefined, CLUE.Berg)];
+    const { db, app, words } = makeApp(cards);
+    const kid1 = await login(app, 'kid1');
+    const kid2 = await login(app, 'kid2');
+
+    const started = await kid1.post('/api/spelling/runs');
+    expect(started.status).toBe(201);
+    const runId = started.body.state.run.id;
+    const [firstId, secondId] = runCardIds(db, runId);
+    const wordOf = (cardId) => words.get(cardId);
+
+    // the current prompt carries exactly its own pinned text: the key list is still closed, the other card's is absent
+    const current = started.body.state.current;
+    expect(Object.keys(current).sort()).toEqual(['clue', 'lang', 'promptId', 'sentence', 'word']);
+    expect(current.clue).toBe(CLUE[wordOf(firstId)]);
+    expect(JSON.stringify(started.body)).not.toContain(CLUE[wordOf(secondId)]);
+    // with that one field taken out, the strict no-answer check still holds for everything else
+    expectNoAnswer(withoutClue(started.body.state), cards);
+
+    // the pin holds the text, beside the card text it already pinned
+    const pins = runPins(db, runId);
+    expect(pins[firstId].clue).toBe(CLUE[wordOf(firstId)]);
+    expect(pins[secondId].clue).toBe(CLUE[wordOf(secondId)]);
+    expect(pins[firstId].word).toBe(wordOf(firstId));
+
+    // a re-import during the open round changes the live row only: the round keeps the text it was started with
+    db.prepare('UPDATE spelling_cards SET clue = ? WHERE archived = 0').run(NEXT);
+    const resumed = await kid1.post('/api/spelling/runs');
+    expect(resumed.status).toBe(200);
+    expect(resumed.body.state.run.id).toBe(runId);
+    expect(resumed.body.state.current.clue).toBe(CLUE[wordOf(firstId)]);
+    const reread = await kid1.get(`/api/spelling/runs/${runId}`);
+    expect(reread.body).toEqual(resumed.body.state);
+    expect(JSON.stringify(reread.body)).not.toContain(NEXT);
+
+    // answering moves on to the next card's own pinned text, and a replay repeats the same state — clue included
+    const first = await kid1.post(`/api/spelling/runs/${runId}/attempt`)
+      .send({ promptId: current.promptId, answer: wordOf(firstId) });
+    expect(first.status).toBe(200);
+    expect(first.body.state.current.clue).toBe(CLUE[wordOf(secondId)]);
+    const replay = await kid1.post(`/api/spelling/runs/${runId}/attempt`)
+      .send({ promptId: current.promptId, answer: wordOf(firstId) });
+    expect(replay.body.attempt).toEqual({ ...first.body.attempt, replayed: true });
+    expect(replay.body.state).toEqual(first.body.state);
+
+    const last = await kid1.post(`/api/spelling/runs/${runId}/attempt`)
+      .send({ promptId: first.body.state.current.promptId, answer: wordOf(secondId) });
+    expect(last.body.state.current).toBeNull();
+    const completed = await kid1.post(`/api/spelling/runs/${runId}/complete`);
+    expect(completed.status).toBe(200);
+    // a finished round, its result and its state carry no explanation at all
+    expect(JSON.stringify(completed.body)).not.toContain('"clue"');
+    const finished = await kid1.get(`/api/spelling/runs/${runId}`);
+    expect(finished.body).toMatchObject({ finished: true, current: null, result: completed.body.result });
+    expect(JSON.stringify(finished.body)).not.toContain('"clue"');
+    for (const text of [CLUE.Haus, CLUE.Berg, NEXT]) expect(JSON.stringify(finished.body)).not.toContain(text);
+
+    // a new round pins what the bank carries now — same card ids, same revision, the new text
+    const fresh = await kid2.post('/api/spelling/runs');
+    expect(fresh.status).toBe(201);
+    expect(fresh.body.state.current.clue).toBe(NEXT);
+    expect(runRevision(db, fresh.body.state.run.id)).toBe(runRevision(db, runId));
+    expect(runPins(db, fresh.body.state.run.id)[runCardIds(db, fresh.body.state.run.id)[0]].clue).toBe(NEXT);
+  });
+
+  it('answers clue: null for a card without one and grades exactly like the same card with one', async () => {
+    // The same word twice, once with an explanation and once without: everything that decides the answer must agree.
+    const play = async (clue) => {
+      const { app } = makeApp([card('Haus', 'Ein Satz mit Haus.', clue)], { rendered: [card('Haus')] });
+      const kid = await login(app, 'kid1');
+      const started = await kid.post('/api/spelling/runs');
+      const runId = started.body.state.run.id;
+      const attempt = await kid.post(`/api/spelling/runs/${runId}/attempt`)
+        .send({ promptId: started.body.state.current.promptId, answer: 'Hausx' });
+      return { started: started.body.state, verdict: attempt.body.attempt, state: attempt.body.state };
+    };
+    const hinted = await play('Ein Gebäude, in dem Menschen wohnen.');
+    const bare = await play(null);
+
+    expect(hinted.started.current.clue).toBe('Ein Gebäude, in dem Menschen wohnen.');
+    expect(bare.started.current.clue).toBeNull();
+    expect(JSON.stringify(bare.started)).toContain('"clue":null');
+
+    // the verdict is the same in both rounds: the explanation is no input of grading, segments or the schedule. Only the
+    // prompt id differs, because every run keys its own occurrences.
+    const { promptId: hintedPromptId, ...hintedVerdict } = hinted.verdict;
+    const { promptId: barePromptId, ...bareVerdict } = bare.verdict;
+    expect(hintedPromptId).toEqual(expect.any(String));
+    expect(barePromptId).toEqual(expect.any(String));
+    expect(hintedVerdict).toEqual(bareVerdict);
+    expect(hinted.verdict).toMatchObject({ correct: false, expected: 'Haus', firstDifference: 4, differences: [4], strength: 1 });
+    expect(hinted.verdict.segments).toEqual([{ kind: 'extra', a: [4, 5], b: [4, 4] }]);
+    // and the state the attempt leads to differs only in that one text (the start timestamps are the test's own clocks)
+    const withoutStart = (state) => ({ ...state, run: { ...state.run, startedAt: null } });
+    expect(withoutStart(withoutClue(hinted.state))).toEqual(withoutStart(bare.state));
   });
 
   it('keeps a run resumable and reports a missing pinned card without skipping it', async () => {

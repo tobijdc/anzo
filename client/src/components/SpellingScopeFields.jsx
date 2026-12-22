@@ -4,18 +4,22 @@ import Button from './Button.jsx';
 import FieldError from './FieldError.jsx';
 
 /**
- * The spelling choice of one account (Admin → Users → Spelling): which levels and which focus words it may practise.
+ * The spelling choice of one account (Admin → Users → Spelling): which classes and which focus words it may practise.
  *
- * Levels: "All levels" stores null, which is no restriction; "Selected levels only" with nothing ticked stores an explicit
- * empty selection, which can start no new round. A saved label the live catalog no longer holds stays listed and selected,
- * marked as having no words left, so a rename never clears a learner's choice by itself: saving the selection again keeps
- * it, and only the admin removes it. The hints are operator text: they name the bank's own labels, not UI strings.
+ * Classes: "All classes" stores null, which is no restriction; "Selected classes only" with nothing ticked stores an
+ * explicit empty selection, which can start no new round. A saved label the live catalog no longer holds stays listed and
+ * selected, marked as having no words left, so a rename never clears a learner's choice by itself: saving the selection
+ * again keeps it, and only the admin removes it. The hints are operator text: they name the bank's own labels, not UI
+ * strings. A preview under the classes sums the live word counts of the selected live labels (or the whole live catalog
+ * for "All classes"), leaving stale labels to their own warning.
  *
- * Focus words: a second, independent list of stable card ids. It intersects the levels and never widens them, so a focused
- * word outside the chosen levels is marked and still not offered. Clearing focus stores null and keeps the levels; ticking
- * nothing stores an explicit []. The search is a literal case-sensitive substring over live words, with its own failure
- * state: a search that fails leaves the saved selection and its list untouched. A word that left the bank stays in the list,
- * marked, and removable; it returns to practice by itself if the same word is published again (same id).
+ * Focus words: a second, independent list of stable card ids. It intersects the classes and never widens them, so a focused
+ * word outside the chosen classes is marked and still not offered. Clearing focus stores null and keeps the classes;
+ * ticking nothing stores an explicit []. The search is a literal case-sensitive substring over live words, with its own
+ * failure state: a search that fails leaves the saved selection and its list untouched. A word that left the bank stays in
+ * the list, marked, and removable; it returns to practice by itself if the same word is published again (same id). A
+ * preview splits the chosen focus words into matching, outside and gone (never from the capped search results), and warns
+ * when two non-empty lists have an empty intersection; stored selections are never repaired automatically.
  *
  * Refreshing the catalog (a refused save, or Retry) keeps this component mounted: the search, its results and the words
  * cached from earlier searches stay, and the last search is re-issued so its results describe the bank as it is now.
@@ -101,12 +105,59 @@ export default function SpellingScopeFields({
     if (refreshKey > 0 && lastQuery.current !== null) search(lastQuery.current);
   }, [refreshKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  /** Why a chosen word may be inactive, or null when it is live and inside the selected levels. */
+  /** Why a chosen word may be inactive, or null when it is live and inside the selected classes. */
   const marker = (entry) => {
     if (!entry || !entry.live) return 'spelling-focus-archived';
     if (categories !== null && !categories.includes(entry.category)) return 'spelling-focus-outside';
     return null;
   };
+
+  // Preview under the class choice, from the live catalog only: an unknown/stale label is not counted here (it has its
+  // own warning), and "all classes" sums the whole live catalog.
+  const scopeSummary = (() => {
+    if (catalogLoading || catalogFailed) return null;
+    if (!selected) {
+      const words = live.reduce((sum, entry) => sum + entry.words, 0);
+      return t(words === 1 ? 'admin.spellingScope.summaryAllOne' : 'admin.spellingScope.summaryAll', { words });
+    }
+    const picked = (categories ?? []).filter((category) => known.has(category));
+    const pickedSet = new Set(picked);
+    const words = live.filter((entry) => pickedSet.has(entry.category)).reduce((sum, entry) => sum + entry.words, 0);
+    const classPart = t(picked.length === 1 ? 'admin.spellingScope.summaryClassesOne' : 'admin.spellingScope.summaryClasses', { n: picked.length });
+    const wordPart = t(words === 1 ? 'admin.spellingScope.summaryWordsOne' : 'admin.spellingScope.summaryWords', { n: words });
+    return `${classPart} · ${wordPart}`;
+  })();
+
+  // Preview split of the chosen focus list only (never the current search results, which are capped at 50): each chosen id
+  // is resolved through the saved detail readback or a word cached from an earlier search; missing detail is named as
+  // unavailable instead of being counted as zero.
+  const focusSummary = (() => {
+    if (!focused || chosen.length === 0) return null;
+    const entries = chosen.map((cardId) => cards(cardId));
+    if (entries.some((entry) => !entry || typeof entry.live !== 'boolean')) return { available: false };
+    let matching = 0;
+    let outside = 0;
+    let gone = 0;
+    for (const entry of entries) {
+      if (!entry.live) gone += 1;
+      else if (categories === null || categories.includes(entry.category)) matching += 1;
+      else outside += 1;
+    }
+    return { available: true, matching, outside, gone };
+  })();
+  const focusSummaryText = focusSummary
+    ? (focusSummary.available
+      ? [
+        t(focusSummary.matching === 1 ? 'admin.spellingScope.focusSummaryMatchOne' : 'admin.spellingScope.focusSummaryMatch', { n: focusSummary.matching }),
+        t('admin.spellingScope.focusSummaryOutside', { n: focusSummary.outside }),
+        t('admin.spellingScope.focusSummaryGone', { n: focusSummary.gone }),
+      ].join(' · ')
+      : t('admin.spellingScope.focusCountUnavailable'))
+    : null;
+  // Both lists non-empty but their intersection empty: the account cannot start a new round. A warning only — an
+  // already stored empty or disjoint selection is never changed, widened or repaired automatically.
+  const emptyIntersection = Boolean(!catalogLoading && !catalogFailed && focusSummary?.available && chosen.length > 0
+    && (categories === null ? live.length > 0 : categories.length > 0) && focusSummary.matching === 0);
 
   // Only the ids of help texts that are really rendered: the failure branch carries its own text.
   const describedBy = (...ids) => ids.filter(Boolean).join(' ') || undefined;
@@ -125,23 +176,23 @@ export default function SpellingScopeFields({
         </div>
       ) : (
         <>
-          <div className="stack-tight" role="group" aria-label={t('admin.spellingScope.levels')}
+          <div className="stack-tight" role="group" aria-label={t('admin.spellingScope.classes')}
             data-testid="spelling-scope-levels-group"
             aria-describedby={describedBy(categoryError && 'err-spellingScope-categories')}
             aria-invalid={categoryError ? true : undefined}>
             <label className="choice">
               <input type="radio" name="spelling-scope-mode" checked={!selected} data-testid="spelling-scope-all"
                 disabled={catalogLoading} onChange={() => onChange(null)} />
-              <span>{t('admin.spellingScope.allLevels')}</span>
+              <span>{t('admin.spellingScope.allClasses')}</span>
             </label>
             <label className="choice">
               <input type="radio" name="spelling-scope-mode" checked={selected} data-testid="spelling-scope-selected"
                 disabled={catalogLoading} onChange={() => onChange([])} />
-              <span>{t('admin.spellingScope.selectedLevels')}</span>
+              <span>{t('admin.spellingScope.selectedClasses')}</span>
             </label>
             {selected && catalogLoading && <p className="muted">{t('app.loading')}</p>}
             {selected && !catalogLoading && (
-              <div className="checks" data-testid="spelling-scope-levels" role="group" aria-label={t('admin.spellingScope.levels')}>
+              <div className="checks" data-testid="spelling-scope-levels" role="group" aria-label={t('admin.spellingScope.classes')}>
                 {live.map((entry) => (
                   <label key={entry.category} className="check">
                     <input type="checkbox" checked={categories.includes(entry.category)} data-testid="spelling-scope-level"
@@ -154,10 +205,13 @@ export default function SpellingScopeFields({
                   <label key={category} className="check check--missing">
                     <input type="checkbox" checked data-testid="spelling-scope-level" data-category={category} data-words={0}
                       data-missing="true" onChange={(event) => toggle(category, event.target.checked)} />
-                    <span>{t('admin.spellingScope.missingLevel', { label: category })}</span>
+                    <span>{t('admin.spellingScope.missingClass', { label: category })}</span>
                   </label>
                 ))}
               </div>
+            )}
+            {scopeSummary && (
+              <p className="field-help" role="status" aria-live="polite" data-testid="spelling-scope-summary">{scopeSummary}</p>
             )}
             {selected && !catalogLoading && categories.length === 0 && (
               <p className="field-help" role="status" data-testid="spelling-scope-empty">{t('admin.spellingScope.empty')}</p>
@@ -248,13 +302,19 @@ export default function SpellingScopeFields({
                               <span className="muted small" data-testid="spelling-focus-archived">{t('admin.spellingScope.archivedWord')}</span>
                             )}
                             {why === 'spelling-focus-outside' && (
-                              <span className="muted small" data-testid="spelling-focus-outside">{t('admin.spellingScope.outsideLevels')}</span>
+                              <span className="muted small" data-testid="spelling-focus-outside">{t('admin.spellingScope.outsideClasses')}</span>
                             )}
                           </li>
                         );
                       })}
                     </ul>
                   )}
+                {focusSummaryText && (
+                  <p className="field-help" role="status" aria-live="polite" data-testid="spelling-focus-summary">{focusSummaryText}</p>
+                )}
+                {emptyIntersection && (
+                  <p className="field-help" role="status" data-testid="spelling-scope-empty-intersection">{t('admin.spellingScope.emptyIntersection')}</p>
+                )}
               </>
             )}
           </div>

@@ -24056,6 +24056,950 @@
      "why": "Per-clip override: after the carrier \"Het volgende woord is:\", take 4."
     }
    }
+  },
+  "de": {
+   "Abfahrt": {
+    "say": "[[ ˈapfˌɑːʁt. ]]",
+    "why": "Per-clip override: said as \"[[ ˈapfˌɑːʁt. ]]\"."
+   },
+   "Antwort": {
+    "say": "[[ ˈantvɔʁt. ]]",
+    "why": "Per-clip override: said as \"[[ ˈantvɔʁt. ]]\"."
+   },
+   "antworten": {
+    "say": "[[ ˈantvɔʁtən. ]]",
+    "why": "Per-clip override: said as \"[[ ˈantvɔʁtən. ]]\"."
+   },
+   "Antworten": {
+    "say": "[[ ˈantvɔʁtən. ]]",
+    "why": "Per-clip override: said as \"[[ ˈantvɔʁtən. ]]\"."
+   },
+   "arbeiten": {
+    "say": "[[ ˈaʁbaɪtən. ]]",
+    "why": "Per-clip override: said as \"[[ ˈaʁbaɪtən. ]]\"."
+   },
+   "ärgern": {
+    "say": "[[ ˈɛʁɡɜn. ]]",
+    "why": "Per-clip override: said as \"[[ ˈɛʁɡɜn. ]]\"."
+   },
+   "arm": {
+    "say": "[[ ˈaʁm. ]]",
+    "why": "Per-clip override: said as \"[[ ˈaʁm. ]]\"."
+   },
+   "Arm": {
+    "say": "[[ ˈaʁm. ]]",
+    "why": "Per-clip override: said as \"[[ ˈaʁm. ]]\"."
+   },
+   "Arme": {
+    "say": "[[ ˈaʁmə. ]]",
+    "why": "Per-clip override: said as \"[[ ˈaʁmə. ]]\"."
+   },
+   "Armen": {
+    "say": "[[ ˈaʁmən. ]]",
+    "why": "Per-clip override: said as \"[[ ˈaʁmən. ]]\"."
+   },
+   "Arzt": {
+    "say": "[[ ˈaʁtst. ]]",
+    "why": "Per-clip override: said as \"[[ ˈaʁtst. ]]\"."
+   },
+   "Ärzte": {
+    "say": "[[ ˈɛʁtstə. ]]",
+    "why": "Per-clip override: said as \"[[ ˈɛʁtstə. ]]\"."
+   },
+   "ausführlich": {
+    "say": "[[ ˈaʊsfˌyːʁlɪç. ]]",
+    "why": "Per-clip override: said as \"[[ ˈaʊsfˌyːʁlɪç. ]]\"."
+   },
+   "Außenseiter": {
+    "say": "[[ ˈaʊsənzˌaɪt_ɜ. ]]",
+    "why": "Per-clip override: said as \"[[ ˈaʊsənzˌaɪt_ɜ. ]]\"."
+   },
+   "außer": {
+    "say": "[[ ˈaʊs_ɜ. ]]",
+    "why": "Per-clip override: said as \"[[ ˈaʊs_ɜ. ]]\"."
+   },
+   "Bär": {
+    "say": "[[ bˈɛːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ bˈɛːʁ. ]]\"."
+   },
+   "begonnen": {
+    "carrier": "Das Wort,",
+    "why": "Per-clip override: after the carrier \"Das Wort,\"."
+   },
+   "Begrüßung": {
+    "say": "[[ bəɡrˈyːs_ʊŋ. ]]",
+    "why": "Per-clip override: said as \"[[ bəɡrˈyːs_ʊŋ. ]]\"."
+   },
+   "beißen": {
+    "say": "[[ bˈaɪs_ən. ]]",
+    "why": "Per-clip override: said as \"[[ bˈaɪs_ən. ]]\"."
+   },
+   "bemerken": {
+    "say": "[[ bəmˈɛʁkən. ]]",
+    "why": "Per-clip override: said as \"[[ bəmˈɛʁkən. ]]\"."
+   },
+   "Berg": {
+    "say": "[[ bˈɛʁk. ]]",
+    "why": "Per-clip override: said as \"[[ bˈɛʁk. ]]\"."
+   },
+   "Bewerbung": {
+    "say": "[[ bəvˈɛʁbʊŋ. ]]",
+    "why": "Per-clip override: said as \"[[ bəvˈɛʁbʊŋ. ]]\"."
+   },
+   "Birne": {
+    "say": "[[ bˈɪʁnə. ]]",
+    "why": "Per-clip override: said as \"[[ bˈɪʁnə. ]]\"."
+   },
+   "borgen": {
+    "say": "[[ bˈɔʁɡən. ]]",
+    "why": "Per-clip override: said as \"[[ bˈɔʁɡən. ]]\"."
+   },
+   "dafür": {
+    "say": "[[ dɑːfˈyːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ dɑːfˈyːʁ. ]]\"."
+   },
+   "darf": {
+    "say": "[[ dˈaʁf. ]]",
+    "why": "Per-clip override: said as \"[[ dˈaʁf. ]]\"."
+   },
+   "davor": {
+    "say": "[[ dɑːfˈoːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ dɑːfˈoːʁ. ]]\"."
+   },
+   "der": {
+    "say": "[[ dɛʁ. ]]",
+    "why": "Per-clip override: said as \"[[ dɛʁ. ]]\"."
+   },
+   "dir": {
+    "say": "[[ dˈiːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ dˈiːʁ. ]]\"."
+   },
+   "Direktor": {
+    "say": "[[ diːrˈɛktoːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ diːrˈɛktoːʁ. ]]\"."
+   },
+   "Dorf": {
+    "say": "[[ dˈɔʁf. ]]",
+    "why": "Per-clip override: said as \"[[ dˈɔʁf. ]]\"."
+   },
+   "Dörfer": {
+    "say": "[[ dˈœʁfɜ. ]]",
+    "why": "Per-clip override: said as \"[[ dˈœʁfɜ. ]]\"."
+   },
+   "dort": {
+    "say": "[[ dˈɔʁt. ]]",
+    "why": "Per-clip override: said as \"[[ dˈɔʁt. ]]\"."
+   },
+   "draußen": {
+    "say": "[[ drˈaʊs_ən. ]]",
+    "why": "Per-clip override: said as \"[[ drˈaʊs_ən. ]]\"."
+   },
+   "dürfen": {
+    "say": "[[ dˈʏʁfən. ]]",
+    "why": "Per-clip override: said as \"[[ dˈʏʁfən. ]]\"."
+   },
+   "Durst": {
+    "say": "[[ dˈuːʁst. ]]",
+    "why": "Per-clip override: said as \"[[ dˈuːʁst. ]]\"."
+   },
+   "Ehrlichkeit": {
+    "say": "[[ ˈeːʁlɪçkˌaɪt. ]]",
+    "why": "Per-clip override: said as \"[[ ˈeːʁlɪçkˌaɪt. ]]\"."
+   },
+   "Energie": {
+    "say": "[[ ˌeːnɛʁɡˈiː. ]]",
+    "why": "Per-clip override: said as \"[[ ˌeːnɛʁɡˈiː. ]]\"."
+   },
+   "er": {
+    "say": "[[ ɛʁ. ]]",
+    "why": "Per-clip override: said as \"[[ ɛʁ. ]]\"."
+   },
+   "Erdkunde": {
+    "say": "[[ ɛʁtkˈʊndə. ]]",
+    "why": "Per-clip override: said as \"[[ ɛʁtkˈʊndə. ]]\"."
+   },
+   "Erfolg": {
+    "say": "[[ ɛʁfˈɔlk. ]]",
+    "why": "Per-clip override: said as \"[[ ɛʁfˈɔlk. ]]\"."
+   },
+   "Ergänzung": {
+    "say": "[[ ɛʁɡˈɛntsʊŋ. ]]",
+    "why": "Per-clip override: said as \"[[ ɛʁɡˈɛntsʊŋ. ]]\"."
+   },
+   "erkälten": {
+    "say": "[[ ɛʁkˈɛltən. ]]",
+    "why": "Per-clip override: said as \"[[ ɛʁkˈɛltən. ]]\"."
+   },
+   "erkennen": {
+    "say": "[[ ɛʁkˈɛnən. ]]",
+    "why": "Per-clip override: said as \"[[ ɛʁkˈɛnən. ]]\"."
+   },
+   "Erklärung": {
+    "say": "[[ ɛʁklˈɛːrʊŋ. ]]",
+    "why": "Per-clip override: said as \"[[ ɛʁklˈɛːrʊŋ. ]]\"."
+   },
+   "Erlaubnis": {
+    "say": "[[ ɛʁlˈaʊbnɪs. ]]",
+    "why": "Per-clip override: said as \"[[ ɛʁlˈaʊbnɪs. ]]\"."
+   },
+   "erlaubt": {
+    "say": "[[ ɛʁlˈaʊpt. ]]",
+    "why": "Per-clip override: said as \"[[ ɛʁlˈaʊpt. ]]\"."
+   },
+   "Erlebnis": {
+    "say": "[[ ɛʁlˈeːpnɪs. ]]",
+    "why": "Per-clip override: said as \"[[ ɛʁlˈeːpnɪs. ]]\"."
+   },
+   "Erlebnisse": {
+    "say": "[[ ɛʁlˈeːpnɪsə. ]]",
+    "why": "Per-clip override: said as \"[[ ɛʁlˈeːpnɪsə. ]]\"."
+   },
+   "Ernährung": {
+    "say": "[[ ɛʁnˈɛːrʊŋ. ]]",
+    "why": "Per-clip override: said as \"[[ ɛʁnˈɛːrʊŋ. ]]\"."
+   },
+   "Ersatz": {
+    "say": "[[ ɛʁzˈats. ]]",
+    "why": "Per-clip override: said as \"[[ ɛʁzˈats. ]]\"."
+   },
+   "erschrak": {
+    "say": "[[ ɛʁʃrˈɑːk. ]]",
+    "why": "Per-clip override: said as \"[[ ɛʁʃrˈɑːk. ]]\"."
+   },
+   "erschrecken": {
+    "say": "[[ ɛʁʃrˈɛkən. ]]",
+    "why": "Per-clip override: said as \"[[ ɛʁʃrˈɛkən. ]]\"."
+   },
+   "ersetzen": {
+    "say": "[[ ɛʁzˈɛtsən. ]]",
+    "why": "Per-clip override: said as \"[[ ɛʁzˈɛtsən. ]]\"."
+   },
+   "erste": {
+    "say": "[[ ˈeːʁstə. ]]",
+    "why": "Per-clip override: said as \"[[ ˈeːʁstə. ]]\"."
+   },
+   "erzählen": {
+    "say": "[[ ɛʁtsˈɛːlən. ]]",
+    "why": "Per-clip override: said as \"[[ ɛʁtsˈɛːlən. ]]\"."
+   },
+   "fad": {
+    "say": "[[ fˈaːt. ]]",
+    "lengthFactor": 1.1,
+    "why": "Per-clip override: said as \"[[ fˈaːt. ]]\", length × 1.1."
+   },
+   "Fahrplan": {
+    "say": "[[ fɑːʁplˈɑːn. ]]",
+    "why": "Per-clip override: said as \"[[ fɑːʁplˈɑːn. ]]\"."
+   },
+   "Fahrt": {
+    "say": "[[ fˈɑːʁt. ]]",
+    "why": "Per-clip override: said as \"[[ fˈɑːʁt. ]]\"."
+   },
+   "fährt": {
+    "say": "[[ fˈɛːʁt. ]]",
+    "why": "Per-clip override: said as \"[[ fˈɛːʁt. ]]\"."
+   },
+   "fair": {
+    "say": "[[ fˈɛːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ fˈɛːʁ. ]]\"."
+   },
+   "Farbe": {
+    "say": "[[ fˈaʁbə. ]]",
+    "why": "Per-clip override: said as \"[[ fˈaʁbə. ]]\"."
+   },
+   "Februar": {
+    "say": "[[ fˈɛbruːˌɑːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ fˈɛbruːˌɑːʁ. ]]\"."
+   },
+   "fernsehen": {
+    "say": "[[ fˈɛʁnzeːən. ]]",
+    "why": "Per-clip override: said as \"[[ fˈɛʁnzeːən. ]]\"."
+   },
+   "Fernseher": {
+    "say": "[[ fˈɛʁnzeːɜ. ]]",
+    "why": "Per-clip override: said as \"[[ fˈɛʁnzeːɜ. ]]\"."
+   },
+   "fertig": {
+    "say": "[[ fˈɛʁtɪç. ]]",
+    "why": "Per-clip override: said as \"[[ fˈɛʁtɪç. ]]\"."
+   },
+   "fleißig": {
+    "say": "[[ flˈaɪs_ɪç. ]]",
+    "why": "Per-clip override: said as \"[[ flˈaɪs_ɪç. ]]\"."
+   },
+   "fort": {
+    "say": "[[ fˈɔʁt. ]]",
+    "why": "Per-clip override: said as \"[[ fˈɔʁt. ]]\"."
+   },
+   "fuhr": {
+    "say": "[[ fˈuːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ fˈuːʁ. ]]\"."
+   },
+   "für": {
+    "say": "[[ fˈyːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ fˈyːʁ. ]]\"."
+   },
+   "fürchten": {
+    "say": "[[ fˈʏʁçtən. ]]",
+    "why": "Per-clip override: said as \"[[ fˈʏʁçtən. ]]\"."
+   },
+   "Füße": {
+    "say": "[[ fˈyːs_ə. ]]",
+    "why": "Per-clip override: said as \"[[ fˈyːs_ə. ]]\"."
+   },
+   "Fußgänger": {
+    "say": "[[ fˈʊsɡɛŋ_ɜ. ]]",
+    "why": "Per-clip override: said as \"[[ fˈʊsɡɛŋ_ɜ. ]]\"."
+   },
+   "gar": {
+    "say": "[[ ɡˈɑːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ ɡˈɑːʁ. ]]\"."
+   },
+   "Garten": {
+    "say": "[[ ɡˈaʁtən. ]]",
+    "why": "Per-clip override: said as \"[[ ɡˈaʁtən. ]]\"."
+   },
+   "Gärten": {
+    "say": "[[ ɡˈɛʁtən. ]]",
+    "why": "Per-clip override: said as \"[[ ɡˈɛʁtən. ]]\"."
+   },
+   "gefährlich": {
+    "say": "[[ ɡəfˈɛːʁlɪç. ]]",
+    "why": "Per-clip override: said as \"[[ ɡəfˈɛːʁlɪç. ]]\"."
+   },
+   "gern": {
+    "say": "[[ ɡˈɛʁn. ]]",
+    "why": "Per-clip override: said as \"[[ ɡˈɛʁn. ]]\"."
+   },
+   "geworfen": {
+    "say": "[[ ɡəvˈɔʁfən. ]]",
+    "why": "Per-clip override: said as \"[[ ɡəvˈɔʁfən. ]]\"."
+   },
+   "gießen": {
+    "say": "[[ ɡˈiːs_ən. ]]",
+    "why": "Per-clip override: said as \"[[ ɡˈiːs_ən. ]]\"."
+   },
+   "Größe": {
+    "say": "[[ ɡrˈøːs_ə. ]]",
+    "why": "Per-clip override: said as \"[[ ɡrˈøːs_ə. ]]\"."
+   },
+   "Großeltern": {
+    "say": "[[ ɡrˈoːsɛlt_ɜn. ]]",
+    "why": "Per-clip override: said as \"[[ ɡrˈoːsɛlt_ɜn. ]]\"."
+   },
+   "Grüße": {
+    "say": "[[ ɡrˈyːs_ə. ]]",
+    "why": "Per-clip override: said as \"[[ ɡrˈyːs_ə. ]]\"."
+   },
+   "grüßen": {
+    "say": "[[ ɡrˈyːs_ən. ]]",
+    "why": "Per-clip override: said as \"[[ ɡrˈyːs_ən. ]]\"."
+   },
+   "Haar": {
+    "say": "[[ hˈɑːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ hˈɑːʁ. ]]\"."
+   },
+   "hart": {
+    "say": "[[ hˈaʁt. ]]",
+    "why": "Per-clip override: said as \"[[ hˈaʁt. ]]\"."
+   },
+   "heißen": {
+    "say": "[[ hˈaɪs_ən. ]]",
+    "why": "Per-clip override: said as \"[[ hˈaɪs_ən. ]]\"."
+   },
+   "her": {
+    "say": "[[ hˈeːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ hˈeːʁ. ]]\"."
+   },
+   "Herbst": {
+    "say": "[[ hˈɛʁpst. ]]",
+    "why": "Per-clip override: said as \"[[ hˈɛʁpst. ]]\"."
+   },
+   "Herr": {
+    "say": "[[ hˈɛʁ. ]]",
+    "why": "Per-clip override: said as \"[[ hˈɛʁ. ]]\"."
+   },
+   "hier": {
+    "say": "[[ hˈiːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ hˈiːʁ. ]]\"."
+   },
+   "ihr": {
+    "say": "[[ iːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ iːʁ. ]]\"."
+   },
+   "Information": {
+    "say": "[[ ˌɪnfɔʁmatsjˈoːn. ]]",
+    "why": "Per-clip override: said as \"[[ ˌɪnfɔʁmatsjˈoːn. ]]\"."
+   },
+   "informieren": {
+    "say": "[[ ˌɪnfɔʁmˈiːrən. ]]",
+    "why": "Per-clip override: said as \"[[ ˌɪnfɔʁmˈiːrən. ]]\"."
+   },
+   "Jahrgang": {
+    "say": "[[ jˈɑːʁɡaŋ. ]]",
+    "why": "Per-clip override: said as \"[[ jˈɑːʁɡaŋ. ]]\"."
+   },
+   "Jahrhundert": {
+    "say": "[[ jɑːʁhˈʊndɜt. ]]",
+    "why": "Per-clip override: said as \"[[ jɑːʁhˈʊndɜt. ]]\"."
+   },
+   "Kirche": {
+    "say": "[[ kˈɪʁçə. ]]",
+    "why": "Per-clip override: said as \"[[ kˈɪʁçə. ]]\"."
+   },
+   "Kommentar": {
+    "say": "[[ kɔmɛntˈɑːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ kɔmɛntˈɑːʁ. ]]\"."
+   },
+   "Labor": {
+    "say": "[[ lˈɑboːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ lˈɑboːʁ. ]]\"."
+   },
+   "leer": {
+    "say": "[[ lˈeːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ lˈeːʁ. ]]\"."
+   },
+   "Lehrling": {
+    "say": "[[ lˈeːʁlˌɪŋ. ]]",
+    "why": "Per-clip override: said as \"[[ lˈeːʁlˌɪŋ. ]]\"."
+   },
+   "lernen": {
+    "say": "[[ lˈɛʁnən. ]]",
+    "why": "Per-clip override: said as \"[[ lˈɛʁnən. ]]\"."
+   },
+   "manche": {
+    "carrier": "Ich sage;",
+    "why": "Per-clip override: after the carrier \"Ich sage;\"."
+   },
+   "Marke": {
+    "say": "[[ mˈaʁkə. ]]",
+    "why": "Per-clip override: said as \"[[ mˈaʁkə. ]]\"."
+   },
+   "März": {
+    "say": "[[ mˈɛʁts. ]]",
+    "why": "Per-clip override: said as \"[[ mˈɛʁts. ]]\"."
+   },
+   "Maßstab": {
+    "say": "[[ mˈasst_ɑːp. ]]",
+    "why": "Per-clip override: said as \"[[ mˈasst_ɑːp. ]]\"."
+   },
+   "Meer": {
+    "say": "[[ mˈeːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ mˈeːʁ. ]]\"."
+   },
+   "mehr": {
+    "say": "[[ mˈeːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ mˈeːʁ. ]]\"."
+   },
+   "Mehrheit": {
+    "say": "[[ mˈeːʁhaɪt. ]]",
+    "why": "Per-clip override: said as \"[[ mˈeːʁhaɪt. ]]\"."
+   },
+   "Meißel": {
+    "say": "[[ mˈaɪs_əl. ]]",
+    "why": "Per-clip override: said as \"[[ mˈaɪs_əl. ]]\"."
+   },
+   "merken": {
+    "say": "[[ mˈɛʁkən. ]]",
+    "why": "Per-clip override: said as \"[[ mˈɛʁkən. ]]\"."
+   },
+   "mir": {
+    "say": "[[ mˈiːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ mˈiːʁ. ]]\"."
+   },
+   "morgen": {
+    "say": "[[ mˈɔʁɡən. ]]",
+    "why": "Per-clip override: said as \"[[ mˈɔʁɡən. ]]\"."
+   },
+   "Morgen": {
+    "say": "[[ mˈɔʁɡən. ]]",
+    "why": "Per-clip override: said as \"[[ mˈɔʁɡən. ]]\"."
+   },
+   "Nachbarschaft": {
+    "say": "[[ nˈaxbɑːʁʃˌaft. ]]",
+    "why": "Per-clip override: said as \"[[ nˈaxbɑːʁʃˌaft. ]]\"."
+   },
+   "natürlich": {
+    "say": "[[ nɑːtˈyːʁlɪç. ]]",
+    "why": "Per-clip override: said as \"[[ nɑːtˈyːʁlɪç. ]]\"."
+   },
+   "nirgends": {
+    "say": "[[ nˈɪʁɡɛnts. ]]",
+    "why": "Per-clip override: said as \"[[ nˈɪʁɡɛnts. ]]\"."
+   },
+   "nur": {
+    "say": "[[ nˈuːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ nˈuːʁ. ]]\"."
+   },
+   "Ohr": {
+    "say": "[[ ˈoːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ ˈoːʁ. ]]\"."
+   },
+   "organisieren": {
+    "say": "[[ ˌɔʁɡaniːzˈiːrən. ]]",
+    "why": "Per-clip override: said as \"[[ ˌɔʁɡaniːzˈiːrən. ]]\"."
+   },
+   "Ort": {
+    "say": "[[ ˈɔʁt. ]]",
+    "why": "Per-clip override: said as \"[[ ˈɔʁt. ]]\"."
+   },
+   "paar": {
+    "say": "[[ pˈɑːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ pˈɑːʁ. ]]\"."
+   },
+   "Papier": {
+    "say": "[[ papˈiːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ papˈiːʁ. ]]\"."
+   },
+   "Park": {
+    "say": "[[ pˈaʁk. ]]",
+    "why": "Per-clip override: said as \"[[ pˈaʁk. ]]\"."
+   },
+   "parken": {
+    "say": "[[ pˈaʁkən. ]]",
+    "why": "Per-clip override: said as \"[[ pˈaʁkən. ]]\"."
+   },
+   "Partys": {
+    "say": "[[ pˈaʁtyːs. ]]",
+    "why": "Per-clip override: said as \"[[ pˈaʁtyːs. ]]\"."
+   },
+   "persönlich": {
+    "say": "[[ pɛʁzˈøːnlɪç. ]]",
+    "why": "Per-clip override: said as \"[[ pɛʁzˈøːnlɪç. ]]\"."
+   },
+   "Pferd": {
+    "say": "[[ pfˈeːʁt. ]]",
+    "why": "Per-clip override: said as \"[[ pfˈeːʁt. ]]\"."
+   },
+   "Professor": {
+    "say": "[[ proːfˈɛsoːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ proːfˈɛsoːʁ. ]]\"."
+   },
+   "regelmäßig": {
+    "say": "[[ rˈeːɡəlmˌɛːs_ɪç. ]]",
+    "why": "Per-clip override: said as \"[[ rˈeːɡəlmˌɛːs_ɪç. ]]\"."
+   },
+   "scharf": {
+    "say": "[[ ʃˈarf. ]]",
+    "why": "Per-clip override: said as \"[[ ʃˈarf. ]]\"."
+   },
+   "Schifffahrt": {
+    "say": "[[ ʃˈɪfɑːʁt. ]]",
+    "why": "Per-clip override: said as \"[[ ʃˈɪfɑːʁt. ]]\"."
+   },
+   "schließen": {
+    "say": "[[ ʃlˈiːs_ən. ]]",
+    "why": "Per-clip override: said as \"[[ ʃlˈiːs_ən. ]]\"."
+   },
+   "schließlich": {
+    "say": "[[ ʃlˈiːsl_ɪç. ]]",
+    "why": "Per-clip override: said as \"[[ ʃlˈiːsl_ɪç. ]]\"."
+   },
+   "schwarz": {
+    "say": "[[ ʃvˈaʁts. ]]",
+    "why": "Per-clip override: said as \"[[ ʃvˈaʁts. ]]\"."
+   },
+   "schwer": {
+    "say": "[[ ʃvˈeːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ ʃvˈeːʁ. ]]\"."
+   },
+   "sehr": {
+    "say": "[[ zˈeːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ zˈeːʁ. ]]\"."
+   },
+   "sofort": {
+    "say": "[[ zoːfˈɔʁt. ]]",
+    "why": "Per-clip override: said as \"[[ zoːfˈɔʁt. ]]\"."
+   },
+   "sogar": {
+    "say": "[[ zoːɡˈɑːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ zoːɡˈɑːʁ. ]]\"."
+   },
+   "Späße": {
+    "say": "[[ ʃpˈɛːs_ə. ]]",
+    "why": "Per-clip override: said as \"[[ ʃpˈɛːs_ə. ]]\"."
+   },
+   "sportlich": {
+    "say": "[[ ʃpˈɔʁtlɪç. ]]",
+    "why": "Per-clip override: said as \"[[ ʃpˈɔʁtlɪç. ]]\"."
+   },
+   "stark": {
+    "say": "[[ ʃtˈaʁk. ]]",
+    "why": "Per-clip override: said as \"[[ ʃtˈaʁk. ]]\"."
+   },
+   "Stern": {
+    "say": "[[ ʃtˈɛʁn. ]]",
+    "why": "Per-clip override: said as \"[[ ʃtˈɛʁn. ]]\"."
+   },
+   "stoßen": {
+    "say": "[[ ʃtˈoːs_ən. ]]",
+    "why": "Per-clip override: said as \"[[ ʃtˈoːs_ən. ]]\"."
+   },
+   "Straße": {
+    "say": "[[ ʃtrˈɑːs_ə. ]]",
+    "why": "Per-clip override: said as \"[[ ʃtrˈɑːs_ə. ]]\"."
+   },
+   "Straßenbahn": {
+    "say": "[[ ʃtrˈɑsənb_ˌɑːn. ]]",
+    "why": "Per-clip override: said as \"[[ ʃtrˈɑsənb_ˌɑːn. ]]\"."
+   },
+   "Struktur": {
+    "say": "[[ ʃtrʊktˈuːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ ʃtrʊktˈuːʁ. ]]\"."
+   },
+   "Supermarkt": {
+    "say": "[[ zˈuːpɜmˌaʁkt. ]]",
+    "why": "Per-clip override: said as \"[[ zˈuːpɜmˌaʁkt. ]]\"."
+   },
+   "Süßigkeit": {
+    "say": "[[ zˈyːsɪçk_ˌaɪt. ]]",
+    "why": "Per-clip override: said as \"[[ zˈyːsɪçk_ˌaɪt. ]]\"."
+   },
+   "Temperatur": {
+    "say": "[[ tˌɛmpeːratˈuːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ tˌɛmpeːratˈuːʁ. ]]\"."
+   },
+   "Tier": {
+    "say": "[[ tˈiːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ tˈiːʁ. ]]\"."
+   },
+   "Tor": {
+    "say": "[[ tˈoːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ tˈoːʁ. ]]\"."
+   },
+   "Torte": {
+    "say": "[[ tˈɔʁtə. ]]",
+    "why": "Per-clip override: said as \"[[ tˈɔʁtə. ]]\"."
+   },
+   "Tür": {
+    "say": "[[ tˈyːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ tˈyːʁ. ]]\"."
+   },
+   "Uhr": {
+    "say": "[[ ˈuːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ ˈuːʁ. ]]\"."
+   },
+   "Uhrzeit": {
+    "say": "[[ ˈuːʁtsaɪt. ]]",
+    "why": "Per-clip override: said as \"[[ ˈuːʁtsaɪt. ]]\"."
+   },
+   "umarmen": {
+    "say": "[[ ˈʊmˌaʁmən. ]]",
+    "why": "Per-clip override: said as \"[[ ˈʊmˌaʁmən. ]]\"."
+   },
+   "unfair": {
+    "say": "[[ ˈʊnfˌɛːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ ˈʊnfˌɛːʁ. ]]\"."
+   },
+   "Universität": {
+    "say": "[[ ˌuːniːvˌɛʁziːtˈɛːt. ]]",
+    "why": "Per-clip override: said as \"[[ ˌuːniːvˌɛʁziːtˈɛːt. ]]\"."
+   },
+   "Urlaub": {
+    "say": "[[ ˈuːʁlaʊp. ]]",
+    "why": "Per-clip override: said as \"[[ ˈuːʁlaʊp. ]]\"."
+   },
+   "verändern": {
+    "say": "[[ fɛʁˈɛndɜn. ]]",
+    "why": "Per-clip override: said as \"[[ fɛʁˈɛndɜn. ]]\"."
+   },
+   "Verantwortung": {
+    "say": "[[ fɛʁˈantvɔʁtˌʊŋ. ]]",
+    "why": "Per-clip override: said as \"[[ fɛʁˈantvɔʁtˌʊŋ. ]]\"."
+   },
+   "Verb": {
+    "say": "[[ fˈɛʁp. ]]",
+    "why": "Per-clip override: said as \"[[ fˈɛʁp. ]]\"."
+   },
+   "verbessern": {
+    "say": "[[ fɛʁbˈɛsɜn. ]]",
+    "why": "Per-clip override: said as \"[[ fɛʁbˈɛsɜn. ]]\"."
+   },
+   "verboten": {
+    "say": "[[ fɛʁbˈoːtən. ]]",
+    "why": "Per-clip override: said as \"[[ fɛʁbˈoːtən. ]]\"."
+   },
+   "verbrennen": {
+    "say": "[[ fɛʁbrˈɛnən. ]]",
+    "why": "Per-clip override: said as \"[[ fɛʁbrˈɛnən. ]]\"."
+   },
+   "verdienen": {
+    "say": "[[ fɛʁdˈiːnən. ]]",
+    "why": "Per-clip override: said as \"[[ fɛʁdˈiːnən. ]]\"."
+   },
+   "vereinbaren": {
+    "say": "[[ fɛʁˈaɪnbɑːrən. ]]",
+    "why": "Per-clip override: said as \"[[ fɛʁˈaɪnbɑːrən. ]]\"."
+   },
+   "vergaß": {
+    "say": "[[ fɛɾɡ_ˈɑːs. ]]",
+    "why": "Per-clip override: said as \"[[ fɛɾɡ_ˈɑːs. ]]\"."
+   },
+   "vergessen": {
+    "say": "[[ fɛʁɡˈɛsən. ]]",
+    "why": "Per-clip override: said as \"[[ fɛʁɡˈɛsən. ]]\"."
+   },
+   "vergleichen": {
+    "say": "[[ fɛʁɡlˈaɪçən. ]]",
+    "why": "Per-clip override: said as \"[[ fɛʁɡlˈaɪçən. ]]\"."
+   },
+   "vergrößern": {
+    "say": "[[ fɛɾɡrˈøːs_ɜn. ]]",
+    "why": "Per-clip override: said as \"[[ fɛɾɡrˈøːs_ɜn. ]]\"."
+   },
+   "Verhältnis": {
+    "say": "[[ fɛʁhˈɛltnɪs. ]]",
+    "why": "Per-clip override: said as \"[[ fɛʁhˈɛltnɪs. ]]\"."
+   },
+   "verhindern": {
+    "say": "[[ fɛʁhˈɪndɜn. ]]",
+    "why": "Per-clip override: said as \"[[ fɛʁhˈɪndɜn. ]]\"."
+   },
+   "verkaufen": {
+    "say": "[[ fɛʁkˈaʊfən. ]]",
+    "why": "Per-clip override: said as \"[[ fɛʁkˈaʊfən. ]]\"."
+   },
+   "Verkäufer": {
+    "say": "[[ fɛʁkˈɔøfɜ. ]]",
+    "why": "Per-clip override: said as \"[[ fɛʁkˈɔøfɜ. ]]\"."
+   },
+   "Verkehr": {
+    "say": "[[ fɛʁkˈeːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ fɛʁkˈeːʁ. ]]\"."
+   },
+   "verkleiden": {
+    "say": "[[ fɛʁklˈaɪdən. ]]",
+    "why": "Per-clip override: said as \"[[ fɛʁklˈaɪdən. ]]\"."
+   },
+   "verlassen": {
+    "say": "[[ fɛʁlˈasən. ]]",
+    "why": "Per-clip override: said as \"[[ fɛʁlˈasən. ]]\"."
+   },
+   "verlaufen": {
+    "say": "[[ fɛʁlˈaʊfən. ]]",
+    "why": "Per-clip override: said as \"[[ fɛʁlˈaʊfən. ]]\"."
+   },
+   "verletzen": {
+    "say": "[[ fɛʁlˈɛtsən. ]]",
+    "why": "Per-clip override: said as \"[[ fɛʁlˈɛtsən. ]]\"."
+   },
+   "Verletzung": {
+    "say": "[[ fɛʁlˈɛtsʊŋ. ]]",
+    "why": "Per-clip override: said as \"[[ fɛʁlˈɛtsʊŋ. ]]\"."
+   },
+   "verlief": {
+    "say": "[[ fɛʁlˈiːf. ]]",
+    "why": "Per-clip override: said as \"[[ fɛʁlˈiːf. ]]\"."
+   },
+   "verlieren": {
+    "say": "[[ fɛʁlˈiːrən. ]]",
+    "why": "Per-clip override: said as \"[[ fɛʁlˈiːrən. ]]\"."
+   },
+   "verlor": {
+    "say": "[[ fɛʁlˈoːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ fɛʁlˈoːʁ. ]]\"."
+   },
+   "vermuten": {
+    "say": "[[ fɛʁmˈuːtən. ]]",
+    "why": "Per-clip override: said as \"[[ fɛʁmˈuːtən. ]]\"."
+   },
+   "Vermutung": {
+    "say": "[[ fɛʁmˈuːtʊŋ. ]]",
+    "why": "Per-clip override: said as \"[[ fɛʁmˈuːtʊŋ. ]]\"."
+   },
+   "verraten": {
+    "say": "[[ fɛʁrˈɑːtən. ]]",
+    "why": "Per-clip override: said as \"[[ fɛʁrˈɑːtən. ]]\"."
+   },
+   "verriet": {
+    "say": "[[ fɛʁrˈiːt. ]]",
+    "why": "Per-clip override: said as \"[[ fɛʁrˈiːt. ]]\"."
+   },
+   "versorgen": {
+    "say": "[[ fɛʁzˈɔʁɡən. ]]",
+    "why": "Per-clip override: said as \"[[ fɛʁzˈɔʁɡən. ]]\"."
+   },
+   "versprach": {
+    "say": "[[ fɛʁʃprˈɑːx. ]]",
+    "why": "Per-clip override: said as \"[[ fɛʁʃprˈɑːx. ]]\"."
+   },
+   "verspreche": {
+    "say": "[[ fɛʁʃprˈɛçə. ]]",
+    "why": "Per-clip override: said as \"[[ fɛʁʃprˈɛçə. ]]\"."
+   },
+   "verstand": {
+    "say": "[[ fɛʁʃtˈant. ]]",
+    "why": "Per-clip override: said as \"[[ fɛʁʃtˈant. ]]\"."
+   },
+   "Verständnis": {
+    "say": "[[ fɛʁʃtˈɛndnɪs. ]]",
+    "why": "Per-clip override: said as \"[[ fɛʁʃtˈɛndnɪs. ]]\"."
+   },
+   "verstehen": {
+    "say": "[[ fɛʁʃtˈeːən. ]]",
+    "why": "Per-clip override: said as \"[[ fɛʁʃtˈeːən. ]]\"."
+   },
+   "Versuch": {
+    "say": "[[ fɛʁzˈuːx. ]]",
+    "why": "Per-clip override: said as \"[[ fɛʁzˈuːx. ]]\"."
+   },
+   "versuchen": {
+    "say": "[[ fɛʁzˈuːxən. ]]",
+    "why": "Per-clip override: said as \"[[ fɛʁzˈuːxən. ]]\"."
+   },
+   "verwenden": {
+    "say": "[[ fɛʁvˈɛndən. ]]",
+    "why": "Per-clip override: said as \"[[ fɛʁvˈɛndən. ]]\"."
+   },
+   "vier": {
+    "say": "[[ fˈiːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ fˈiːʁ. ]]\"."
+   },
+   "vor": {
+    "say": "[[ fˈɔʁ. ]]",
+    "why": "Per-clip override: said as \"[[ fˈɔʁ. ]]\"."
+   },
+   "vorbei": {
+    "say": "[[ foːʁbˈaɪ. ]]",
+    "why": "Per-clip override: said as \"[[ foːʁbˈaɪ. ]]\"."
+   },
+   "vorbereiten": {
+    "say": "[[ fˈoːʁbərˌaɪtən. ]]",
+    "why": "Per-clip override: said as \"[[ fˈoːʁbərˌaɪtən. ]]\"."
+   },
+   "vorhanden": {
+    "say": "[[ fˈoːʁhˌandən. ]]",
+    "why": "Per-clip override: said as \"[[ fˈoːʁhˌandən. ]]\"."
+   },
+   "vorher": {
+    "say": "[[ foːʁhˈeːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ foːʁhˈeːʁ. ]]\"."
+   },
+   "vorlesen": {
+    "say": "[[ fˈoːʁlˌeːzən. ]]",
+    "why": "Per-clip override: said as \"[[ fˈoːʁlˌeːzən. ]]\"."
+   },
+   "Vorname": {
+    "say": "[[ fˈɔʁnɑːmə. ]]",
+    "why": "Per-clip override: said as \"[[ fˈɔʁnɑːmə. ]]\"."
+   },
+   "vorne": {
+    "say": "[[ fˈɔʁnə. ]]",
+    "why": "Per-clip override: said as \"[[ fˈɔʁnə. ]]\"."
+   },
+   "vorschlagen": {
+    "say": "[[ fˈoːʁʃlˌɑːɡən. ]]",
+    "why": "Per-clip override: said as \"[[ fˈoːʁʃlˌɑːɡən. ]]\"."
+   },
+   "Vorsicht": {
+    "say": "[[ fˈoːʁzˌɪçt. ]]",
+    "why": "Per-clip override: said as \"[[ fˈoːʁzˌɪçt. ]]\"."
+   },
+   "vorsichtig": {
+    "say": "[[ fˈoːʁzˌɪçtɪç. ]]",
+    "why": "Per-clip override: said as \"[[ fˈoːʁzˌɪçtɪç. ]]\"."
+   },
+   "vorstellen": {
+    "say": "[[ fˈoːʁʃtˌɛlən. ]]",
+    "why": "Per-clip override: said as \"[[ fˈoːʁʃtˌɛlən. ]]\"."
+   },
+   "Vorteil": {
+    "say": "[[ fˈoːʁtˌaɪl. ]]",
+    "why": "Per-clip override: said as \"[[ fˈoːʁtˌaɪl. ]]\"."
+   },
+   "Vorurteil": {
+    "say": "[[ fˈoːʁˌʊɐtaɪl. ]]",
+    "why": "Per-clip override: said as \"[[ fˈoːʁˌʊɐtaɪl. ]]\"."
+   },
+   "wahr": {
+    "say": "[[ vˈɑːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ vˈɑːʁ. ]]\"."
+   },
+   "war": {
+    "say": "[[ vɑːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ vɑːʁ. ]]\"."
+   },
+   "warf": {
+    "say": "[[ vˈaʁf. ]]",
+    "carrier": "Ich sage;",
+    "why": "Per-clip override: said as \"[[ vˈaʁf. ]]\", after the carrier \"Ich sage;\"."
+   },
+   "warm": {
+    "say": "[[ vˈaʁm. ]]",
+    "why": "Per-clip override: said as \"[[ vˈaʁm. ]]\"."
+   },
+   "warten": {
+    "say": "[[ vˈaʁtən. ]]",
+    "why": "Per-clip override: said as \"[[ vˈaʁtən. ]]\"."
+   },
+   "wer": {
+    "say": "[[ vˈeːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ vˈeːʁ. ]]\"."
+   },
+   "werden": {
+    "say": "[[ vˌɛʁdən. ]]",
+    "why": "Per-clip override: said as \"[[ vˌɛʁdən. ]]\"."
+   },
+   "werfen": {
+    "say": "[[ vˈɛʁfən. ]]",
+    "why": "Per-clip override: said as \"[[ vˈɛʁfən. ]]\"."
+   },
+   "wir": {
+    "say": "[[ viːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ viːʁ. ]]\"."
+   },
+   "wird": {
+    "say": "[[ vˌɪʁt. ]]",
+    "why": "Per-clip override: said as \"[[ vˌɪʁt. ]]\"."
+   },
+   "wirft": {
+    "say": "[[ vˈɪʁft. ]]",
+    "why": "Per-clip override: said as \"[[ vˈɪʁft. ]]\"."
+   },
+   "wirklich": {
+    "say": "[[ vˈɪʁklɪç. ]]",
+    "why": "Per-clip override: said as \"[[ vˈɪʁklɪç. ]]\"."
+   },
+   "Wirkung": {
+    "say": "[[ vˈɪʁkʊŋ. ]]",
+    "why": "Per-clip override: said as \"[[ vˈɪʁkʊŋ. ]]\"."
+   },
+   "wirst": {
+    "say": "[[ vˌɪʁst. ]]",
+    "why": "Per-clip override: said as \"[[ vˌɪʁst. ]]\"."
+   },
+   "woher": {
+    "say": "[[ voːhˈeːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ voːhˈeːʁ. ]]\"."
+   },
+   "Wort": {
+    "say": "[[ vˈɔʁt. ]]",
+    "why": "Per-clip override: said as \"[[ vˈɔʁt. ]]\"."
+   },
+   "Worte": {
+    "say": "[[ vˈɔʁtə. ]]",
+    "why": "Per-clip override: said as \"[[ vˈɔʁtə. ]]\"."
+   },
+   "Wörter": {
+    "say": "[[ vˈœʁtɜ. ]]",
+    "why": "Per-clip override: said as \"[[ vˈœʁtɜ. ]]\"."
+   },
+   "zerreißen": {
+    "say": "[[ tsɛɾrˈaɪs_ən. ]]",
+    "why": "Per-clip override: said as \"[[ tsɛɾrˈaɪs_ən. ]]\"."
+   },
+   "zerrissen": {
+    "say": "[[ tsɛʁrˈɪsən. ]]",
+    "why": "Per-clip override: said as \"[[ tsɛʁrˈɪsən. ]]\"."
+   },
+   "zuerst": {
+    "say": "[[ tsuːˈeːʁst. ]]",
+    "why": "Per-clip override: said as \"[[ tsuːˈeːʁst. ]]\"."
+   },
+   "zur": {
+    "say": "[[ tsˈuːʁ. ]]",
+    "why": "Per-clip override: said as \"[[ tsˈuːʁ. ]]\"."
+   }
   }
  },
  "accepted": {

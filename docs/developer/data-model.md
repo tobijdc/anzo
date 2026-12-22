@@ -178,7 +178,8 @@ new recordings (the sample itself is the spool file `status/audio-sample.json`; 
 
 ```
 spelling_cards     id INTEGER PK (the revision row), card_id (spellingCardId(locale, word)), locale, word, example_sentence?,
-                   category, archived 0|1, created_at, archived_at?; live card ids are unique (partial index WHERE archived = 0),
+                   category, archived 0|1, created_at, archived_at?, clue? (the reviewed explanation a round may show, NULL
+                   when the card has none); live card ids are unique (partial index WHERE archived = 0),
                    so a corrected spelling gets a new card_id while the old row stays archived for the rows that name it
 spelling_progress  (user_id, card_id) PK, strength 0..5, due_day 'YYYY-MM-DD' (Amsterdam, dueDay()), created_at, updated_at;
                    index (user_id, due_day)
@@ -192,9 +193,56 @@ spelling_attempts  id, run_id, user_id, card_id, first_attempt 0|1, submitted_te
 ```
 
 025 (`025_spelling_run_cards.sql`): `spelling_runs.pinned_cards` stores each newly opened run's selected card text (word,
-locale, example sentence and category) as JSON. Prompts and grading use this snapshot so an in-place bank edit cannot
-change an open round; the live or archived card row must still exist. Existing runs with NULL `pinned_cards` retain the
-legacy live-then-archived row lookup.
+locale, example sentence and category, plus the card's `clue` since 031) as JSON. Prompts and grading use this snapshot so
+an in-place bank edit cannot change an open round; the live or archived card row must still exist. Existing runs with NULL
+`pinned_cards` retain the legacy live-then-archived row lookup. The pinned clue is what the round shows — never the live
+row's later text, and `null` for a pin that carries none (an old pin, or a run without pins).
+
+031 (`031_spelling_clue.sql`): `spelling_cards.clue` — the explanation the card may show on request: the displayed form
+the validator produced (`server/src/spelling/clues.js`) or NULL for a card without one. The CHECK repeats the display
+rules (text of 8 to 160 characters, no NUL), so neither an empty string nor a number can be stored; it never replaces the
+validator. The column is NULL on every existing row, so a bank without clues keeps working and a migration never invents a
+text. The clue is written by the import out of the reviewed sidecar and is **not** part of the bank revision
+(`server/src/spelling/revision.js`): it is text a round shows, never something the voice says, so a clue-only change
+keeps the revision, the audio store and every clip URL.
+
+032 (`032_show_clue.sql`): `users.show_clue` 0|1 (column default 0) — *Settings → Tipp immer anzeigen* / *Always show the hint*
+(`PATCH /api/auth/me {showClue}`). The round starts its hint toggle from this account setting and writes the same field
+when the child folds or unfolds the hint; the setting only changes the starting state on the next card, never the grade,
+the schedule or an open round's pinned cards.
+
+033 (`033_show_clue_default.sql`): changes the default of `users.show_clue` to 1 — the hint starts unfolded for every
+account. The migration sets existing rows to 1; new accounts get 1 from `lib/users.js` (`ROW_DEFAULTS`), since SQLite
+cannot alter a column DEFAULT in place. The setting stays per account switchable (`PATCH /api/auth/me {showClue:false}`),
+and the `CHECK (show_clue IN (0,1))` remains.
+
+034 (`034_spelling_practice.sql`): one nullable JSON allowlist on the account for the learner's own package choice:
+
+```
+users + spelling_practice_pack_ids   JSON array of opaque package keys | NULL (no own choice)
+```
+
+NULL (the value on every existing row, seed and new account; no backfill) lifts the own choice and leaves the words
+allowed by the admin filters. An empty list, an unknown key or a hand-edited non-string element allows nothing — never
+a fallback to the whole bank; the CHECK accepts only a JSON array or NULL, and the strings are filtered with the same
+`scopeEntries` pattern as the admin lists (`spellingPracticePackIdsOf` in `server/src/lib/users.js`). The column belongs
+to `USER_TABLES` through `users` (no new table), is not part of `COLUMNS`/`SCOPE_COLUMNS`/seed inserts, and neither a
+progress reset nor `spellingScope: null` touches it; only `PUT /api/spelling/packs/selection` (the learner) and the
+admin's explicit `resetSpellingChoice: true` write it.
+
+The package catalog lives in code (`server/src/spelling/packs.js`): six fixed opaque keys with fixed `titleKey`s
+(`spelling.pack.<key>`), default labels `Klasse 1`…`Klasse 6` and order 1..6. The optional local file
+`config/spelling-levels.local.json` (or `ANZO_SPELLING_LEVELS_FILE`) may override only `labels` and `order` of those six
+keys; unknown keys, wrong types, duplicate/overlapping labels or duplicate orders make the catalog defective (routes
+answer 503 `packs_unavailable`, never a silent fallback). The effective filter is live cards ∩ admin categories ∩ admin
+focus ∩ the union of labels of the chosen packages (a package's labels are exact CSV labels; labels outside every package
+stay in the unrestricted mode only). `SCOPE_SQL` in `server/src/spelling/runs.js` binds the expanded labels as a JSON
+text array (`json_each`, `type = 'text'`, `COLLATE BINARY`); when the expansion is empty it binds `'[]'`, never NULL.
+`summary.scope` keeps its admin-only meaning; the new `summary.practice` block and `GET /api/spelling/packs` report the
+effective numbers, `practised` being live matching cards with a `spelling_progress` row (at least one stored answer, a
+wrong first attempt included, retries not double-counted). The packs API's opaque `version` is an HMAC over account id,
+the three stored account lists, the bank revision and the catalog digest, keyed with the session secret; a progress
+change alone leaves it unchanged, a stale version is a 409 `selection_stale`.
 
 A spelling round selects due reviews first, ordered by oldest due day and then card id. It targets 10 cards (hard ceiling 12), with a best-effort six-card floor. With no reviews due, up to six fresh cards may be served; when reviews are due, fresh cards are capped at three and at one third of the selected round. The six-card floor is never reached by exceeding that third cap, so a round with reviews may be shorter than six, and it is never padded by adding reviews that are not due. A pool smaller than six is served whole, and no available cards returns `no_cards`. The selection and retry order are implemented in `server/src/spelling/queue.js`.
 

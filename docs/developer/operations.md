@@ -32,6 +32,21 @@ files in the spool. `scripts/install-ops.sh` creates all of this (idempotent; it
 A shell that was open before `install-ops.sh` added the developer account to `anzo-ops` does not have the group yet: use `sudo` (or
 `sg anzo-ops -c …`) to read the spool from it; systemd units get the group at once.
 
+## Container image
+
+`Containerfile` and `docker/entrypoint.js` build a rootless, distroless Node 24 image (`gcr.io/distroless/nodejs24-debian13:nonroot`,
+user `65532`) for a homelab; the operator-facing description is `docs/operator-guide.md` → *Container deployment*. The image
+carries `server/`, `client/dist/`, `content/`, production `node_modules` (server workspace plus `yaml`, which
+`scripts/content/sources.js` imports at runtime), `scripts/seed-users.js`, `scripts/content/` (imported by
+`server/src/ops/corrections.js`) and `client/src/i18n/` (read at startup by `server/src/content/instructions.js`). It sets
+`ANZO_DATA_DIR=/data`, `ANZO_AUDIO_DIR=/audio`, `ANZO_CONTENT_DIR=/app/content` and `HOME=/tmp`. `models/`, `audio/`,
+`data/`, `config/seed.local.json`, tests and the e2e tools are not in the image (`.containerignore` excludes `server/test`).
+The entrypoint is fail-closed for `ANZO_SEED_B64`: a present but empty/whitespace/invalid value prints an error, exits 1 and
+never starts the server; a missing key skips the seed block. A valid value is decoded strictly to `/tmp/seed.local.json`
+(0600), `ANZO_SEED_B64` is deleted from the child environment, `ANZO_SEED_FILE` is set, and `scripts/seed-users.js` runs
+before the server when a seed file exists. It forwards SIGTERM/SIGINT and passes through the child's exit code/signal.
+Background jobs, the spool, audio rendering and bank imports remain outside the container.
+
 ## The service unit
 
 `ProtectSystem=strict` and write access only to `/opt/anzo/data`, `/var/log/anzo` and `/var/spool/anzo`.

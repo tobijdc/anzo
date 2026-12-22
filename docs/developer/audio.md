@@ -14,7 +14,7 @@ scripts/render-audio/lexicon.js      content/src/<track>/pronunciations.yaml →
 scripts/render-audio/index.js ──stdin/stdout JSON lines──> synth.py (tools/piper-venv, PiperVoice.load once per voice, ≤ 4 threads)
    │  short clips: "<carrier> <word>." → cut in the pause; sentences as the voice says them   WAV (temp dir) → lame --preset voice -m m
    │  noise seeded per clip (seed = first 32 bits of the clip's name), one ONNX thread per process, no memory arena
-   │  → audio/<track>/<sha1(voice|speaker|lengthScale|text[|override][|said][|carrier])[0:16]>.mp3   (a pin names its file)
+   │  → audio/<track>/<sha1(voice|speaker|lengthScale[|noise:noiseScale,noiseW]|text[|override][|said][|carrier])[0:16]>.mp3   (a pin names its file)
    ▼
 audio/manifest.json  { clips: {track: {normal|slow: {text: file}}}, legacyClips?: {track: {normal|slow: {text: file}}},
                        files: {file: {durationMs, bytes, seed?, gapMs?, wordDb?, …}}, voices }
@@ -30,7 +30,7 @@ the operator's spelling CSV ($HOME/anzo-banks/de-at.csv + ANZO_SPELLING_AUDIO_SE
 server/src/audio/manifest.js spellingBoth(revision, …)   ·   /audio/spelling/<revision>/<track>/<hash>.mp3
 ```
 
-- File names are content hashes (`<track>/<sha1(voice|speaker|lengthScale|text[|override][|said][|carrier])[0:16]>.mp3`):
+- File names are content hashes (`<track>/<sha1(voice|speaker|lengthScale[|noise:noiseScale,noiseW]|text[|override][|said][|carrier])[0:16]>.mp3`):
   unchanged content re-renders nothing; a voice/speed change makes new names, and the old files become orphans that the
   next render deletes (`--keep-orphans` keeps them, for a rollback). The course name is a **public** content and dedupe
   key — every input but the text is public content — so it hides nothing; a spelling bank's hidden answers are named with
@@ -55,6 +55,10 @@ server/src/audio/manifest.js spellingBoth(revision, …)   ·   /audio/spelling/
   and then publishes the cards and `spellingBankRevision` pointer to `app_settings` in one database transaction.
   The store is installed before that commit, so a committed bank never names audio that is absent; the running server reads
   a revision's store lazily, so a successful import is serveable immediately and needs no restart or reload.
+  A card's explanation (`--clues <sidecar> --review <release>`, see
+  [content/spelling/README.md](../../content/spelling/README.md)) is **text, not audio**: it travels with the cards and
+  never enters the revision, the store, a clip name or a manifest, so an import that only changes texts renders nothing
+  and writes no second store.
   A bank's clips are **named with a secret**: each file is `<track>/<hmac(secret, course file name)[0:16]>.mp3`, where the
   course file name is the content hash above and the HMAC key is `ANZO_SPELLING_AUDIO_SECRET` from `.env` (64 lowercase hex
   characters, `node -p "require('node:crypto').randomBytes(32).toString('hex')"`). A course name would let a learner hash
@@ -123,14 +127,18 @@ server/src/audio/manifest.js spellingBoth(revision, …)   ·   /audio/spelling/
 - **Workflow: content change ⇒ `npm run audio:render` ⇒ `sudo systemctl restart anzo`.**
   A spelling import (`npm run spelling:import`) needs neither step: its clips and pointer are published together.
   `npm run content:validate -- --audio` reports clips missing from the manifest.
-- Voice choice: `content/voices.json` (`voice`, `speaker` for multi-speaker voices, `lengthScale` 1.1,
-  `slowLengthScale` 1.6, `sample`). **One voice per language, no choice in the UI.** After editing:
+- Voice choice: `content/voices.json` (`voice`, `speaker` for multi-speaker voices, `lengthScale`,
+  `slowLengthScale`, `sample`, and optionally `noiseScale` / `noiseW`: the voice's noise settings, used by every clip of that
+  track, with a clip's entry in `content/audio-overrides.json` overriding them; a voice without them keeps Piper's defaults
+  and the clip names it always had). **One voice per language, no choice in the UI.** After editing:
   `scripts/fetch-models.sh` (downloads the named voices and deletes voices no longer named), `npm run audio:render`,
   restart. Defaults: en `en_GB-cori-medium` (public domain), fr `fr_FR-siwis-medium`
   (CC-BY 4.0), nl `nl_BE-rdh-medium` (Belgian Dutch, CC0 1.0; chosen over `nl_BE-nathalie-medium` because none of 50 sample
   clips ended with less than 38 ms of trailing silence, against 11 clips under 20 ms for nathalie, which clipped final
   consonants), de `de_DE-thorsten-medium` (German from Germany, CC0 1.0, the spelling banks' voice: `de` has no dialogue
-  voice yet, so `content/voices.json` gives it no `dialogue` block). Only voices whose MODEL_CARD licence is assessed
+  voice yet, so `content/voices.json` gives it no `dialogue` block; it speaks at `lengthScale` 1.35 with `noiseScale` 0.15 /
+  `noiseW` 0.2 — a hearing comparison found that clearly more intelligible than 1.1 at the voice's default noise, and still uses
+  1.6 slow). Only voices whose MODEL_CARD licence is assessed
   `permissive` may be defaults (`models-manifest.js` warns otherwise).
 - Client: `client/src/audio/player.js` wraps one hidden `<audio id="anzo-audio">`. `unlock()` (silent
   `/silence.mp3`) runs inside the tap that opens a lesson (Home node, "Nog een keer") and on the first
@@ -186,11 +194,11 @@ server/src/audio/manifest.js spellingBoth(revision, …)   ·   /audio/spelling/
 Every **single word and short phrase (1–3 words: `clipKind` in `server/src/audio/clips.js`; an apostrophe or hyphen keeps a
 word whole)** of the main voice, normal and slow, is said inside a **carrier sentence** and cut out: a bare short input makes
 Piper babble on after the word ("eight awrwrw", "old old") or swallow its first sound, and it says English single words
-badly. Listeners preferred the carrier clips to bare ones (720 compared: 490 better, 194 same, 36 worse) at the voice's own
+badly. Listeners preferred the carrier clips to bare ones (720 compared: 490 better, 194 same, 36 worse) at Piper's default
 noise (`noise_scale` 0.667, `noise_w` 0.8 — a lower 0.333 / 0.333 sounded clearly worse and is never used).
 
 - **Carrier** (`content/voices.json` → `<track>.carrier`: `text`, `kinds`, `alternatives`): en `The word,`, fr `Le mot :`,
-  nl `Het woord is:`, de `Das Wort,` — chosen by the silence they leave before the word (60 random words × 2 speeds: < 40 ms
+  nl `Het woord is:`, de `Das Wort;` — chosen by the silence they leave before the word (60 random words × 2 speeds: < 40 ms
   of silence in 4, 0 and 1 of 60; the Dutch voice barely pauses at a comma — `Het woord,` 37 of 60 — and the English one
   not at a colon; the German one was not measured on 60 words, only on the 8 spelling-bank words of its first render:
   50–85 ms).
@@ -332,7 +340,8 @@ babble after the word ("good rewerwer…"). `npm run audio:check` checks every c
 
 **Overrides** — `content/audio-overrides.json` (committed): `clips[track][text]` = `{ say, carrier, lengthFactor, take,
 why }` for both speeds, or `{ normal: {…}, slow: {…} }` (a per-speed entry may name any of `normal`, `slow`, `dialogue-normal`,
-`dialogue-slow`: `perSpeedEntry`). The synthesis fields (not `why`) are part of the clip's hash (`clipFile`), so only that
+`dialogue-slow`: `perSpeedEntry`). A flat entry is deliberately flat: it applies to both speeds (normal and slow), and the
+German overrides are all flat; choose `{ normal: …, slow: … }` only when the two speeds really need different settings. The synthesis fields (not `why`) are part of the clip's hash (`clipFile`), so only that
 clip renders again and every other file name stays as it was; `take` only renames (a new render of the same settings: Piper
 samples noise); `carrier` replaces the track's carrier for that clip; `say` spells an acronym (espeak-ng spells a Dutch
 acronym without a vowel — *pmd, gft, sms* — but reads one with a vowel as a word: *OCMW* → /ɔkmw/, so `say: "O-C-M-W"`).

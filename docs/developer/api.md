@@ -22,8 +22,8 @@ POST /api/auth/login {username,password,uiLang?}   public  { user } | 401 | 429 
                                                            saved to THIS user only on success
 POST /api/auth/logout                                      204
 GET  /api/auth/me                                          { user (incl. mustChangePassword, uiLang, nativeLang, audience, activeTrack (the effective active course),
-                                                           avatar, avatarBg, canSelfReset, canSelfEnroll, showOnLogin, dailyGoal (null = not chosen), soundEffects, autoplay), stats }
-PATCH /api/auth/me {uiLang?,avatar?,avatarBg?,dailyGoal? (20|50|100),soundEffects? (bool),autoplay? (bool),showOnBoard? (bool),theme? (system|light|dark)}   { user } | 400 invalid_preferences
+                                                           avatar, avatarBg, canSelfReset, canSelfEnroll, showOnLogin, dailyGoal (null = not chosen), soundEffects, autoplay, showClue), stats }
+PATCH /api/auth/me {uiLang?,avatar?,avatarBg?,dailyGoal? (20|50|100),soundEffects? (bool),autoplay? (bool),showClue? (bool),showOnBoard? (bool),theme? (system|light|dark)}   { user } | 400 invalid_preferences
 POST /api/auth/password {current,next}                     204 | 400 wrong_current_password | password_too_short
 GET  /api/content/tracks[?mine=1]                          { tracks: [{id, target, name, native, mascot, startPack? (learner), packs}], active, contentVersion }
                                                            learner: the visible courses (enrolment order); admin: every track (preview rows,
@@ -49,28 +49,56 @@ POST /api/practice/start {mode: 'due'|'mistakes'}          201 { session: { id, 
 POST /api/practice/:id/attempt {exerciseId,answer}         like a lesson attempt; the exercise must be in that session; first_try computed server-side
 POST /api/practice/:id/complete {startedAt?}               { xpEarned, score, firstTryCorrect, total, stats, dailyGoal, badges } | 400 practice_incomplete | 409 practice_finished
 GET  /api/spelling/summary                                 learner: can this child practise spelling now? { bank: {published, words}, scope?: {words, categoryCount,
-                                                           focusCount}, due (words due today), fresh (never seen), openRun: {id, startedAt} | null, canStart,
-                                                           reason: null | no_bank | no_scope_words | nothing_due | no_cards }. Spelling is no course: it only reads
-                                                           the spelling bank and this learner's words. scope is absent for an account without a restriction, and
-                                                           its counts (never labels, words or card ids) are the stored list lengths and the live cards they match;
-                                                           due and fresh already exclude everything the account may not practise. no_scope_words means a stored
-                                                           selection matches no live word; the reason order is no_bank, no_scope_words, nothing_due, no_cards. An
-                                                           open run remains resumable across bank and scope changes, using the card text pinned when it started
+                                                           focusCount}, practice?: {words, practised, canChoose, packCount, unavailable?}, due (words due today),
+                                                           fresh (never seen), openRun: {id, startedAt} | null, canStart,
+                                                           reason: null | no_bank | no_scope_words | nothing_due | no_cards | packs_unavailable }. Spelling is no
+                                                           course: it only reads the spelling bank and this learner's words. scope is the admin dimensions only
+                                                           (absent without an admin restriction; stored list lengths and live cards before the own choice), and
+                                                           practice appears only when an own package choice is stored: words = effective live words after all three
+                                                           filters, practised = effective live cards with a spelling_progress row, packCount = stored key count (never
+                                                           keys/labels/words/card ids), canChoose = true. The effective selection is live cards ∩ admin categories ∩
+                                                           admin focus ∩ own packages, used identically for due/fresh, counts, reasons and starts. no_scope_words
+                                                           means the effective selection matches no live word; the reason order is no_bank, no_scope_words, nothing_due,
+                                                           no_cards. A defective local package catalog with an own choice keeps this answer readable as
+                                                           practice: {words: null, practised: null, canChoose: true, packCount, unavailable: true} with canStart: false,
+                                                           reason: packs_unavailable (an open run still wins canStart); without an own choice the admin pool stays usable.
+                                                           An open run remains resumable across bank, scope and catalog changes, using the card text pinned at start
+GET  /api/spelling/packs                                   learner (any signed-in account, own account only from the session): { mode: 'all' | 'selected', canChoose: true,
+                                                           version (opaque account-bound token), allowedWords, packs: [{key, titleKey, words, practised, selected}] }.
+                                                           packs lists every package released by the admin categories (also with words: 0, so their number never
+                                                           reveals focus hits), ordered by catalog order; words = live cards in that package within admin release ∩
+                                                           focus (before the own choice), practised = those with a progress row (at least one stored answer, a wrong
+                                                           first attempt counts too, no double count on retry), selected = key in the stored own list (false in mode
+                                                           all). allowedWords = live cards in admin release ∩ focus including labels outside every package. Numbers,
+                                                           titleKey constants, mode and the opaque version only: no labels, words, card ids, pins or raw bank revision.
+                                                           mode all means the stored column is SQL NULL; null in the column lifts the choice, [] is an explicit choice of
+                                                           nothing. 503 {error: packs_unavailable} when the local catalog is defective
+PUT  /api/spelling/packs/selection {mode, keys?, version}   learner: replace the own package choice. mode 'all' without keys (stores SQL NULL) or mode
+                                                           'selected' with a non-empty duplicate-free list of string keys; no foreign body fields. Returns the fresh
+                                                           view in the same shape as GET /api/spelling/packs. 400 {error: invalid_selection} for every shape error,
+                                                           empty list, duplicate, unknown, unreleased or focusless key (no per-key 404/403 and no key echoed); 409
+                                                           {error: selection_stale} for a missing, wrong-typed or stale version (the version is checked before
+                                                           membership, inside one immediate transaction that re-reads account, release, catalog and own choice; progress
+                                                           changes never change the version); 503 {error: packs_unavailable} for a defective catalog. Only
+                                                           users.spelling_practice_pack_ids is written. Existing 401/403 (unauthenticated, must_change_password,
+                                                           bad_origin) apply
 POST /api/spelling/runs                                    learner, empty body (a spellingScope in the body is ignored): start a round, or resume this learner's
                                                            unfinished run, even across bank changes →
                                                            201 { created: true, state } | 200 { created: false, state } (a second tab converges on the same
-                                                           run) | 409 no_bank / no_scope_words / nothing_due / no_cards (only when no run is open). The stored
+                                                           run) | 409 no_bank / no_scope_words / nothing_due / no_cards (only when no run is open) | 503 packs_unavailable
+                                                           (only a new round with an own choice while the catalog is defective; resume still works). The stored
                                                            selection is read inside the same immediate transaction that starts the run, so a concurrent import or
                                                            account edit cannot slip between the check and the start
 GET  /api/spelling/runs/:id                                learner: a round's state, and reading starts, changes and extends nothing: { run: {id, startedAt,
                                                            finishedAt, outcome, finished}, answered, total (prompts in the round: answered plus the queue, which
-                                                           gains the delayed retry of a miss), finished, current: {promptId, lang, word, sentence} | null,
+                                                           gains the delayed retry of a miss), finished, current: {promptId, lang, word, sentence, clue} | null,
                                                            promptError: 'audio_missing' | 'card_missing' | null, result } | 404 run_not_found (another learner's run is that
                                                            same 404). lang is the card language's two-letter audio track (for the input's keyboard); word and sentence are
                                                            {audio, audioSlow} clip URLs from the published manifest; a missing clip is promptError instead of typed text or
-                                                           another word's audio
+                                                           another word's audio. clue is the card's explanation as this round pinned it — a string, or null when the card has
+                                                           none, and never absent; see *Explanations* below
 POST /api/spelling/runs/:id/attempt {promptId, answer}     learner: { attempt: {attemptId, promptId, firstAttempt, correct, answer, expected (only when
-                                                           wrong), firstDifference, differences, strength, dueDay, replayed}, state } — state is the round as it
+                                                           wrong), firstDifference, differences, segments, strength, dueDay, replayed}, state } — state is the round as it
                                                            stands now, so its current prompt is the next one to answer. 409 prompt_stale (that prompt is no
                                                            longer current: read the state and answer what it names; nothing was stored) | run_finished |
                                                            card_not_found (the pinned card is gone: read the state, which reports it as promptError
@@ -94,23 +122,29 @@ GET  /api/admin/users                                      admin (403 forbidden;
 POST /api/admin/users {username,displayName,role,nativeLang?,audience?,uiLang,avatar,avatarBg,password,mustChangePassword?,showOnLogin?,
                        canSelfReset?,canSelfEnroll?,course?: {track, startPack?},
                        spellingScope?: {categories?: string[] | null, focusCardIds?: string[] | null} | null}
-                                                           (course: the first course, same transaction) 201 { user, spellingFocusCards } | 400
+                                                           (course: the first course, same transaction) 201 { user, spellingFocusCards, spellingPractice } | 400
                                                            { error: invalid_user, fields: {field: code}, min? }. A missing spellingScope creates an
                                                            unrestricted account; the account, its first course and the selection are created together or
                                                            refused together
-GET  /api/admin/users/:id                                  { user, spellingFocusCards } | 404 user_not_found. The detail, create and patch envelopes add
-                                                           user.spellingScope: {categories: string[] | null, focusCardIds: string[] | null}; null is no restriction,
-                                                           [] an explicit selection of nothing. spellingFocusCards describes the stored focus ids:
+GET  /api/admin/users/:id                                  { user, spellingFocusCards, spellingPractice } | 404 user_not_found. The detail, create and patch
+                                                           envelopes add user.spellingScope: {categories: string[] | null, focusCardIds: string[] | null}; null is no
+                                                           restriction, [] an explicit selection of nothing, and spellingPractice: {mode: 'all' | 'selected', packCount,
+                                                           words} for the learner's own package choice (numbers and mode only; words is null for an own choice while the
+                                                           catalog is defective; spellingScope: null does not clear the own choice). spellingFocusCards describes the
+                                                           stored focus ids:
                                                            [{cardId, locale, word, category, live}] from the live row, else the most recent archived revision, else
-                                                           the bare id with null fields and live: false; [] when there is no focus list. The admin listing has
-                                                           no scope and no focus readback; a restricted learner summary carries counts only, and a graded
-                                                           attempt keeps its post-grade correction contract (the submitted answer, and the expected spelling
-                                                           for that occurrence). No learner response carries a scope, a raw label, a card id or a pin
-PATCH /api/admin/users/:id {…all but username, password?, boardHidden? (bool), spellingScope?}  { user, spellingFocusCards } | 400 invalid_user
-                                                           (fields: spellingScope, spellingScope.categories or spellingScope.focusCardIds; code invalid |
+                                                           the bare id with null fields and live: false; [] when there is no focus list. The admin listing, /auth/me
+                                                           and publicUser have neither scope, focus nor practice readback; a restricted learner summary carries counts
+                                                           only, and a graded attempt keeps its post-grade correction contract (the submitted answer, and the expected
+                                                           spelling for that occurrence). No learner response carries a scope, a raw label, a card id or a pin
+PATCH /api/admin/users/:id {…all but username, password?, boardHidden? (bool), spellingScope?, resetSpellingChoice?}  { user, spellingFocusCards, spellingPractice } | 400 invalid_user
+                                                           (fields: spellingScope, spellingScope.categories or spellingScope.focusCardIds, resetSpellingChoice; code invalid |
                                                            unavailable) | 409 last_admin | cannot_demote_self. An omitted spellingScope keeps both dimensions; null
                                                            clears both; an object replaces each list it names and keeps the other (focusCardIds: null clears only
-                                                           focus). Each list holds at most 128 entries, ids are 16 lowercase hex (a stable card id, not a row id),
+                                                           focus). resetSpellingChoice accepts only the boolean true (also alone; create rejects it) and clears only the
+                                                           learner's own package choice (users.spelling_practice_pack_ids = NULL), atomically with a spellingScope change
+                                                           and under the same immediate write lock; spellingScope: null never touches the own choice. Each list holds at
+                                                           most 128 entries, ids are 16 lowercase hex (a stable card id, not a row id),
                                                            and a newly added category or id must be live in the bank, so a stored selection survives a rename or an
                                                            archived word. A focused word may lie outside the selected categories: the two intersect when a round is
                                                            selected. Every invalid dimension is reported and nothing is written; the check and the write share one
@@ -213,13 +247,57 @@ in a round rather than the word — the delayed retry of a missed word comes bac
 same clip), so a client always sends back the `promptId` it was given and never a card id, a word or a position. A
 `promptId` is opaque: it is stable for the run and cannot be derived from the word.
 An open run's card text is pinned at start, so later bank edits do not change its prompts or grading; the API still exposes
-only that run's clips. An answer the child typed is graded the moment it arrives, so its own response may name that word;
+only that run's clips.
+
+**Explanations (`current.clue`).** The one text an unanswered prompt carries besides its clip URLs is the card's own
+explanation: `current.clue` is a string, or `null` when that card has none, and the field is always present (a client that
+does not know it ignores it; an older server omits it, which a client reads as `null`). It is the text a *validator* has
+released, so it names the meaning without ever containing the word or its stem, and it is a deliberate exception to the
+"answers never leave the server" rule above: an unclear recording must not force a failing attempt that resets a schedule.
+The clue is **pinned into the run** like the card text: the round keeps the text it was started with, even when the bank is
+imported again with a new text for that word (a new round pins the new one), and a run from before the column — or with a
+legacy pin that has no clue — answers `null`. It is text and nothing else: it changes no grade, no points, no schedule, no
+`differences`, no `segments` and no `promptId`, there is no `usedHint` flag, and it appears only on the *current* prompt of
+an open round — never ahead of the queue, never in `summary`, in a verdict, in `result` or after the round ended.
+An answer the child typed is graded the moment it arrives, so its own response may name that word;
 each prompt occurrence is answered once, and a retry is a new prompt even when the child repeats the same wrong text. A
 replayed attempt returns its stored verdict without advancing the current retry. Spelling grading trims surrounding whitespace,
 drops one trailing run of sentence-final marks (`.`, `?`, `!`, `…`) and trims again, then compares exactly: case, leading or
 internal punctuation, internal whitespace and Unicode composition all count. An answer whose trimmed
 text is longer than 5000 characters or contains an unpaired UTF-16 surrogate is `invalid_answer`; the API rejects
 malformed text it cannot faithfully replay. The bank parser refuses a word longer than that before rendering.
+
+A wrong attempt also carries `segments`: the same answer and the expected spelling aligned as a shortest edit script
+with one neighbouring transposition allowed (Optimal String Alignment), so `Huas` is one swapped pair instead of two
+replacements. Each segment is exactly `{kind, a: [start, end], b: [start, end]}`: `a` is a span of the answer, `b` a span
+of the expected spelling, both zero-based, half-open and counted in code points of the two emitted strings (an emoji is
+one position, a base letter plus a combining mark is two). `kind` is `extra` (something in the answer with an empty `b`
+span), `missing` (something of the expected form with an empty `a` span), `swap` (exactly one transposed pair) or
+`replace` (both spans non-empty, also when they differ in length; two adjacent changes are one block). The segments
+ascend, never overlap and never merge across a matched character; the text between them is equal on both sides. A
+correct attempt answers `segments: []`; an attempt whose expected spelling cannot be resolved, or whose pair exceeds the
+alignment budget (`(m+1)×(n+1) > 16384` cells), answers `segments: null` and is still graded exactly as before.
+`differences` and `firstDifference` keep their old position-by-position meaning and are neither derived from the
+segments nor replaced by them (for `Strasse` against `Straße` they are `[4, 5, 6]`, the segments one `replace`
+`a: [4, 6]`, `b: [4, 5]`). The alignment is an explanation after the verdict: it is never part of a prompt, of the
+`correct` flag, of the schedule or of the replay key.
+
+```json
+{
+  "attemptId": 12,
+  "promptId": "example-occurrence",
+  "firstAttempt": true,
+  "correct": false,
+  "answer": "Strasse",
+  "expected": "Straße",
+  "firstDifference": 4,
+  "differences": [4, 5, 6],
+  "segments": [{"kind":"replace","a":[4,6],"b":[4,5]}],
+  "strength": 1,
+  "dueDay": "2026-12-13",
+  "replayed": false
+}
+```
 
 `stats` = `{ xp, streak, streakBest, lastActiveDate, activeToday }`. `streak` is the
 *effective* streak: 0 if the last lesson was before yesterday (Amsterdam date).

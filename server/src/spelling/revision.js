@@ -2,6 +2,10 @@
 // Written to app_settings by the importer and read by runs and the audio store. The same rows and the same voice/override
 // settings always produce the same revision, independent of order and of CSV row order; a voice, lexicon or example change
 // that moves a clip's file name produces a new revision, so a pinned old round keeps its old immutable store.
+//
+// The clue (spelling_cards.clue) is deliberately not in this digest: it is text a round shows, never something the voice
+// says. Names, review digests and clue texts are not in it either. bankRevision() below names the five fields it hashes,
+// so a clue-only change keeps the revision, the store, the MP3s and the URLs exactly as they were.
 import { createHash } from 'node:crypto';
 
 export const BANK_REVISION_KEY = 'spellingBankRevision';
@@ -13,6 +17,7 @@ const canonical = (rows) => rows.map((row) => JSON.stringify(row)).sort().join('
  * The revision of a set of cards ({ card_id, locale, word, example_sentence, category }) and, when given, the effective
  * clip mapping ({ track, speed, text, file }) their audio resolves to. JSON quoting keeps the encoding unambiguous (a
  * NUL separator could make two accepted banks share one digest); the clip mapping is what a store must actually contain.
+ * A card's `clue`, and any other field a caller passes, is ignored: only the five names below are hashed.
  */
 export function bankRevision(cards, clips = null) {
   const cardRows = cards.map((c) => [c.card_id, c.locale, c.word, c.example_sentence ?? '', c.category]);

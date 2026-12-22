@@ -140,6 +140,9 @@ export async function runRender({ clips, voices, audioDir, synthesizer, encode, 
         ...(c.carrier ? { carrier: c.carrier } : {}),
         // content/audio-overrides.json: what to say instead (an acronym spelled out: "O-C-M-W"), noise, trimming after the word.
         ...(c.override?.say ? { text: c.override.say } : {}),
+        // the voice's noise settings (content/voices.json); a clip override's own values win below
+        ...(c.noiseScale !== undefined ? { noiseScale: c.noiseScale } : {}),
+        ...(c.noiseW !== undefined ? { noiseW: c.noiseW } : {}),
         ...(c.override?.noiseScale !== undefined ? { noiseScale: c.override.noiseScale } : {}),
         ...(c.override?.noiseW !== undefined ? { noiseW: c.override.noiseW } : {}),
         ...(c.override?.trim ? { trim: c.override.trim } : {}),

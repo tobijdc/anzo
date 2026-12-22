@@ -111,6 +111,15 @@ describe('clipFile (content-addressed names)', () => {
     expect(clipFile('en', { ...cfg, lengthScale: 1.6 }, 'cat')).not.toBe(a);
     expect(clipFile('en', cfg, 'Cat')).not.toBe(a);
   });
+  it('a voice without noise settings keeps its old names; noiseScale/noiseW are part of the name, in a fixed order', () => {
+    // the name of sha1("en_GB-test-medium||1.1|cat") — the key before content/voices.json knew the noise fields
+    expect(clipFile('en', cfg, 'cat')).toBe('en/eae8f1ce81f30d7e.mp3');
+    const noisy = { ...cfg, noiseScale: 0.2, noiseW: 0.3 };
+    expect(clipFile('en', noisy, 'cat')).not.toBe(clipFile('en', cfg, 'cat'));
+    expect(clipFile('en', { ...cfg, noiseScale: 0.2 }, 'cat')).not.toBe(clipFile('en', cfg, 'cat'));
+    expect(clipFile('en', { ...cfg, noiseW: 0.3 }, 'cat')).not.toBe(clipFile('en', cfg, 'cat'));
+    expect(clipFile('en', { ...cfg, noiseW: 0.3, noiseScale: 0.2 }, 'cat')).toBe(clipFile('en', noisy, 'cat'));
+  });
   it('normalizeText unifies apostrophes and spaces but keeps case and punctuation', () => {
     expect(normalizeText('  J’ai   deux  ')).toBe("J'ai deux");
     expect(normalizeText('The cat.')).toBe('The cat.');
@@ -120,12 +129,15 @@ describe('clipFile (content-addressed names)', () => {
 // A synthesizer that writes a fake WAV per job; the encoder just copies it.
 function fakeTools() {
   const calls = [];
+  const jobs = [];
   return {
     calls,
+    jobs,
     synthesizer: {
-      async synthesize(jobs) {
-        calls.push(jobs.length);
-        return jobs.map((j) => {
+      async synthesize(batch) {
+        calls.push(batch.length);
+        jobs.push(...batch);
+        return batch.map((j) => {
           if (j.text === 'FAIL') return { out: j.out, ok: false, error: 'boom' };
           fs.writeFileSync(j.out, `wav:${j.text}`);
           return { out: j.out, ok: true, durationMs: 100 * j.text.length };
@@ -211,6 +223,23 @@ describe('runRender (with a fake synthesizer)', () => {
     expect(r.failed).toEqual([expect.objectContaining({ text: 'FAIL', error: 'boom' })]);
     const manifest = JSON.parse(fs.readFileSync(path.join(audioDir, 'manifest.json'), 'utf8'));
     expect(manifest.clips.en.normal.FAIL).toBeUndefined();
+  });
+
+  it("a voice's noise settings reach the synthesis job; a clip override's own values win", async () => {
+    const audioDir = path.join(tmpRoot, 'render-noise');
+    const tools = fakeTools();
+    const voices = { en: { ...VOICES.en, noiseScale: 0.2, noiseW: 0.3 } };
+    const overrides = { clips: { en: { cat: { noiseScale: 0.5, noiseW: 0.6 } } } };
+    const clips = clipsForPacks([pack()], voices, overrides);
+    const clip = (text, speed = 'normal') => clips.find((c) => c.text === text && c.speed === speed);
+    expect(clip('cat')).toMatchObject({ noiseScale: 0.5, noiseW: 0.6, override: { noiseScale: 0.5, noiseW: 0.6 } });
+    expect(clip('The cat is black.', 'slow')).toMatchObject({ noiseScale: 0.2, noiseW: 0.3 });
+    expect(clip('cat').file).not.toBe(clipsForPacks([pack()], { en: VOICES.en }).find((c) => c.text === 'cat' && c.speed === 'normal').file);
+
+    await runRender({ clips, voices, audioDir, ...tools });
+    const job = (text, speed = 'normal') => tools.jobs.find((j) => j.file === clip(text, speed).file);
+    expect(job('The cat is black.', 'slow')).toMatchObject({ noiseScale: 0.2, noiseW: 0.3 });
+    expect(job('cat')).toMatchObject({ noiseScale: 0.5, noiseW: 0.6 });
   });
 
   it('buildManifest maps track/speed/text to files', () => {

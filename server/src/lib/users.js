@@ -3,9 +3,9 @@ import bcrypt from 'bcrypt';
 import { amsterdamDate, DAILY_GOALS, effectiveStreak } from './gamification.js';
 import { AVATAR_BGS, AVATAR_IDS } from './avatars.js';
 import { AUDIENCES, NATIVE_LANGS, UI_LANGS } from './langs.js';
-import { EXAMPLE_ACCOUNTS } from './seed.js';
+import { EXAMPLE_ACCOUNTS, SPELLING_SCOPE_MAX, SPELLING_SCOPE_BYTES } from './seed.js';
 
-export { UI_LANGS };
+export { UI_LANGS, SPELLING_SCOPE_MAX, SPELLING_SCOPE_BYTES };
 
 /** Settings → Theme (migration 021): the device's choice, or a fixed light or dark look. */
 export const THEMES = ['system', 'light', 'dark'];
@@ -32,15 +32,27 @@ const SCOPE_COLUMNS = ['spelling_categories', 'spelling_focus_card_ids'];
 const ROW_DEFAULTS = {
   ui_lang: 'nl', native_lang: 'nl', audience: 'child', avatar_bg: 'sky', must_change_password: 0, show_on_login: 0, can_self_reset: 0, can_self_enroll: 1,
   board_hidden: 0,
+  // Migration 033: "Tipp immer anzeigen" is the default for new accounts (SQLite cannot change the column DEFAULT).
+  show_clue: 1,
 };
+
+/** Whether the live schema has a users column (pre-030/pre-032 migration fixtures have fewer). */
+function hasUserColumn(db, name) {
+  return Boolean(db.prepare("SELECT 1 FROM pragma_table_info('users') WHERE name = ?").get(name));
+}
 
 function insertUser(db, row) {
   const full = { ...ROW_DEFAULTS, ...row };
   return db.transaction(() => {
-    const info = db.prepare(`INSERT INTO users (${COLUMNS.join(', ')}) VALUES (${COLUMNS.map((c) => `@${c}`).join(', ')})`)
-      .run(Object.fromEntries(COLUMNS.map((c) => [c, full[c] ?? null])));
-    db.prepare('INSERT OR IGNORE INTO user_stats (user_id) VALUES (?)').run(info.lastInsertRowid);
-    return Number(info.lastInsertRowid);
+    // Optional columns (migrations 030/032) are only inserted when the database has them, so old fixtures keep working.
+    const columns = [...COLUMNS];
+    if (full.spelling_categories !== undefined && hasUserColumn(db, 'spelling_categories')) columns.push('spelling_categories');
+    if (hasUserColumn(db, 'show_clue')) columns.push('show_clue');
+    const info = db.prepare(`INSERT INTO users (${columns.join(', ')}) VALUES (${columns.map((c) => `@${c}`).join(', ')})`)
+      .run(Object.fromEntries(columns.map((c) => [c, full[c] ?? null])));
+    const id = Number(info.lastInsertRowid);
+    db.prepare('INSERT OR IGNORE INTO user_stats (user_id) VALUES (?)').run(id);
+    return id;
   })();
 }
 
@@ -98,6 +110,15 @@ function scopeEntries(raw, accept) {
   return Array.isArray(parsed) ? parsed.filter(accept) : [];
 }
 
+/**
+ * The account's own spelling package selection (migration 034) as stored: null lifts it, else the list of string keys.
+ * A hand-edited CHECK-legal array can still hold non-strings; those entries are dropped and the list stays a list
+ * (never a silent widening to unrestricted), exactly like the admin scope lists above.
+ */
+export function spellingPracticePackIdsOf(u) {
+  return scopeEntries(u?.spelling_practice_pack_ids, (entry) => typeof entry === 'string');
+}
+
 export function publicUser(u) {
   return {
     id: u.id,
@@ -118,6 +139,7 @@ export function publicUser(u) {
     dailyGoal: u.daily_goal ?? null,
     soundEffects: u.sound_effects === undefined ? true : Boolean(u.sound_effects),
     autoplay: u.autoplay === undefined ? true : Boolean(u.autoplay),
+    showClue: u.show_clue === undefined ? true : Boolean(u.show_clue),
     theme: THEMES.includes(u.theme) ? u.theme : 'system',
     // the family board (migration 013): the account's own switch, and the admin's hide
     showOnBoard: u.show_on_board === undefined ? true : Boolean(u.show_on_board),
@@ -177,9 +199,6 @@ export function listUsersWithStats(db) {
 // ---------------------------------------------------------------------------------------------
 // Validation shared by create / edit (admin) and preferences (self). Mirrored in client/src/lib/userRules.js.
 
-/** One spelling selection may name at most this many entries, and its category list may encode to this many UTF-8 bytes. */
-export const SPELLING_SCOPE_MAX = 128;
-export const SPELLING_SCOPE_BYTES = 16 * 1024;
 /** A focus entry is a stable card id (`spellingCardId({ locale, word })`), never a revision row id. */
 export const SPELLING_CARD_ID_RE = /^[0-9a-f]{16}$/;
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
@@ -348,6 +367,13 @@ export function validateUserInput(db, input, existing = null) {
     else Object.assign(values, scope.values);
   }
 
+  // The admin's explicit reset of the learner's own package choice (migration 034): only true, and only on an edit.
+  // It clears that column alone; spellingScope: null never touches it, and a create cannot reset what does not exist.
+  if (has('resetSpellingChoice')) {
+    if (!existing || src.resetSpellingChoice !== true) errors.resetSpellingChoice = 'invalid';
+    else values.spelling_practice_pack_ids = null;
+  }
+
   let min;
   if (!existing || has('password')) {
     min = minPasswordLength(role);
@@ -389,7 +415,7 @@ export function updateUser(db, existing, values) {
   return findUserById(db, existing.id);
 }
 
-/** Self-service settings: interface language, avatar, daily goal, sound effects, autoplay, the family board, the theme. Returns { values } or { errors }. */
+/** Self-service settings: interface language, avatar, daily goal, sound effects, autoplay, the spelling hint, the family board, the theme. Returns { values } or { errors }. */
 export function validatePreferences(input) {
   const src = input && typeof input === 'object' ? input : {};
   const errors = {};
@@ -417,6 +443,10 @@ export function validatePreferences(input) {
   if (src.autoplay !== undefined) {
     if (typeof src.autoplay !== 'boolean') errors.autoplay = 'invalid';
     values.autoplay = src.autoplay ? 1 : 0;
+  }
+  if (src.showClue !== undefined) {
+    if (typeof src.showClue !== 'boolean') errors.showClue = 'invalid';
+    values.show_clue = src.showClue ? 1 : 0;
   }
   if (src.showOnBoard !== undefined) {
     if (typeof src.showOnBoard !== 'boolean') errors.showOnBoard = 'invalid';

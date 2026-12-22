@@ -23,7 +23,8 @@ export function loadConfig(env = process.env) {
   const nodeEnv = env.NODE_ENV || 'development';
   const isProduction = nodeEnv === 'production';
   let sessionSecret = env.SESSION_SECRET;
-  if (!sessionSecret || sessionSecret.length < 32 || sessionSecret.startsWith('change-me')) {
+  const placeholderSecret = /^(?:change-me|change_me)/i;
+  if (!sessionSecret || sessionSecret.length < 32 || placeholderSecret.test(sessionSecret)) {
     if (isProduction) {
       throw new Error('SESSION_SECRET must be set to at least 32 random characters in production (see .env.example)');
     }

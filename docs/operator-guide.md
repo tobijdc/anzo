@@ -99,6 +99,12 @@ password is set by the admin in *Admin → Users* before the learner gets the de
 learning Dutch — are added in *Admin → Users*. The seed files only add accounts that do not exist yet; they never change one
 (`npm run seed` adds missing ones later; `-- --account '<json>'` adds one more).
 
+A seed account may also carry two optional spelling defaults: `spellingCategories` (a list of exact CSV category labels such
+as `["Klasse 1", "Klasse 2"]`; `null` or omitted means all grades; at most 128 distinct, non-empty labels and at most 16 KiB
+of JSON) and `showClue` (boolean, default `true`, the spelling hint starts expanded). Both are validated when the seed file is
+parsed; the labels are stored exactly as written and are not checked against the live bank (there may be none yet — an
+unknown label stays selected, as in *Admin → Users*, until the bank publishes it). Existing accounts are never changed.
+
 #### Logging in
 
 - The login screen shows a picture for every account marked *Shown on the login screen*, sorted by name; a child taps their
@@ -150,37 +156,88 @@ user* opens a form; tapping an account opens the same form to edit it.
 - **Progress** (an existing learner): with several courses, choose the course first; the lessons, the progress report and
   *Reset progress* are per course.
 - **Spelling practice** (a new learner, an existing learner or an admin): which words of the spelling word bank this
-  account may practise. *All levels* (the default) is no restriction. *Selected levels only* offers one checkbox per label
-  the live bank carries, with how many live words each holds; ticked labels are the only ones a new round may draw from.
-  Tick nothing and
-  the account can start no new round at all — it never falls back to the whole bank. A label that the bank no longer has
-  stays listed as *No words remain at level: …* and stays ticked until the admin removes it, so an import or a renamed label
+  account may practise. The unit is called *Klasse* (German), *Grade* (English) or *Klas* (Dutch) in the interface.
+  *All grades* (the default) is no restriction. *Selected grades only* offers one checkbox per label the live bank carries,
+  with how many live words each holds; ticked labels are the only ones a new round may draw from. Tick nothing and the
+  account can start no new round at all — it never falls back to the whole bank. A label that the bank no longer has stays
+  listed as *No words remain for grade: …* and stays ticked until the admin removes it, so an import or a renamed label
   never silently widens or empties a learner's practice. The labels are read again each time the form opens, so the warning
   reflects the bank as it is now; the importer never edits an account's choice and never guesses a replacement.
-  - The fieldset is on the *Add user* form as well: a new account can start with its levels already ticked, so no follow-up
-    edit is needed and the learner's very first Home load respects them. Leave it on *All levels* and the account is
-    created unrestricted; the account, its first course (if one is chosen) and the levels are saved together or not at all.
+  - The fieldset is on the *Add user* form as well: a new account can start with its grades already ticked, so no follow-up
+    edit is needed and the learner's very first Home load respects them. Leave it on *All grades* and the account is
+    created unrestricted; the account, its first course (if one is chosen) and the grades are saved together or not at all.
   - If the word-bank labels cannot be read, the form says so and offers *Retry*; the rest of the account can still be
-    entered and saved, but no spelling levels are stored in that case.
+    entered and saved, but no spelling grades are stored in that case.
   - After a rename, repair the affected accounts: open each one, tick the label the bank has now, untick the old one and
     save. Saving while the old label is still ticked is accepted as well (only a newly ticked label has to exist in the
     bank), but if no other words match the selection that account has nothing to practise until the old label is replaced.
-  - **Focus words** (below the levels, in the same section): *No focus list* (the default) practises every live word of
-    the selected levels; *Selected words only* keeps a short list of individual words for one week's practice or one
+  - **Preview of the grade choice:** a line under the choice sums live words from the catalog for the selected live labels
+    (*3 grades · 629 words released*); a vanished label is left out of that sum and keeps its own warning. With *All grades*
+    the line shows the whole live catalog (*All grades · 1318 words*).
+  - **Focus words** (below the grades, in the same section): *No focus list* (the default) practises every live word of
+    the selected grades; *Selected words only* keeps a short list of individual words for one week's practice or one
     topic. Type part of a word into the search box and press *Search* — the search is case-sensitive and searches inside
     the word, so `au` finds *Haus*. Tick the words you want; they stay in the list under the search box, across further
     searches, until you untick them. A chosen word is marked *No longer in the word list* when the bank no longer has it
     (it stays selected and removable, and comes back by itself if the same word is published again) and *Outside the
-    selected levels* when it is live but not in the levels ticked above. The two always intersect: a round offers only
-    focus words that are also in the selected levels, and never a wider set from either side. Clearing the focus list
-    (*No focus list*, then save) leaves the levels exactly as they are; ticking nothing at all saves an empty focus list,
+    selected grades* when it is live but not in the grades ticked above. The two always intersect: a round offers only
+    focus words that are also in the selected grades, and never a wider set from either side. Clearing the focus list
+    (*No focus list*, then save) leaves the grades exactly as they are; ticking nothing at all saves an empty focus list,
     which can start no new round. If a search cannot be read, the form says so and the saved list stays as it was. If a
     chosen word disappears while you are editing, saving says so and the word list is read again; your selection is kept.
+  - **Preview of the focus list:** when focus is active, a line splits the chosen words into matching the selected grades,
+    outside the release, and no longer in the list. It counts only the chosen list from saved detail, never the at most
+    50 search results; if detail for a chosen word is not loaded yet it says *Count not available yet*. When both lists are
+    non-empty but no focus word matches the selected grades, the form warns that the account cannot start a new round; the
+    stored selection is never changed, widened or repaired automatically.
+  - **Eigene Paketwahl der Lernenden:** every signed-in account (also an admin in learning mode) may narrow its practice
+    further from the start screen to whole packages (*Klasse 1*…*Klasse 6* in the interface); the server enforces the
+    intersection of live cards, the admin grades, the admin focus list and this own choice. It can only narrow, never
+    widen, and it is stored on the account across devices until changed. *Alle meine Klassen* stores SQL NULL (the whole
+    allowed pool), a fixed choice stores its keys; a vanished label or new admin restriction never resets it
+    automatically, so a learner can see 0 words until they change the choice or the admin adjusts the release. The
+    account form shows only numbers next to *Spelling practice* (`mode`, number of chosen packages and the effective
+    word count). An admin can clear only that own choice with **Reset package choice** (`resetSpellingChoice: true` in
+    `PATCH /api/admin/users/:id`; also works for an admin's own account and independent of the package catalog);
+    *All grades* / `spellingScope: null` clears only grades/focus and keeps the learner's own choice. An open round is
+    always resumed with its pinned words, regardless of any choice change.
+  - **Das Klassen-Fenster auf */spelling*:** the start screen (never Home, and never before every start) has a
+    *Choose grades* button that opens the sheet *Which grades do you want to practise?* from the bottom. It is a draft
+    with *Cancel* and *Apply* — nothing is written until *Apply*. *All my grades* follows later admin releases (SQL
+    NULL) and shows *All words I may practise · N words*; *Only these grades* lists every released package with its
+    fixed class title, its word count and — only when someone has answered at least one of its words — *x of y
+    practised* (practised means answered once, not mastered). A package with no words stays visible as *no words right
+    now* and cannot be ticked, so the number of packages never reveals focus hits. Switching to *Only these grades*
+    carries the stored selected packages; with none stored it preselects every package that has words (never empty and
+    never a 0-word package), and the help text explains that *All my grades* follows later releases while ticking every
+    class separately stays a fixed choice. The last ticked class stays set (*Choose another grade first.*) and the
+    server refuses an empty choice too; *+ Add grade* expands the remaining selectable packages and a live line sums
+    the draft (*3 classes · 629 words*). When some released words belong to no package, the fixed choice names that
+    they are not included (the unrestricted choice counts them). *Cancel*, × and Escape close the sheet and quietly
+    discard the draft without a write; *Apply* saves the whole choice on the account (all devices) and reloads the
+    start screen without emptying it.
+  - **Fehler und offene Runde im Fenster:** a *409 selection_stale* (release, focus, catalog or choice changed
+    elsewhere) says *Your choice has changed. Please check it again.*, reads the fresh view, discards the draft and
+    stays open — nothing is saved automatically. A 400 or network failure keeps the draft and says that the choice
+    could not be confirmed, so *Apply* can be tried again; a 503 says that the grade choice is not available right now
+    and offers *Try again*. When a round is already open the sheet says *Choose for the next round* (saving is still
+    allowed) while the start screen keeps *Continue the round*; the open round always keeps its pinned words. With a
+    defective package catalog and an own choice, summary and start show the unavailable line with *Try again* instead
+    of invented numbers, new rounds are refused until the catalog is fixed, and an open round still resumes.
+  - **Readback und Reset im Konto:** the account form shows only numbers for the stored own choice — *<name> is
+    practising with N grades · W words* (or *Count not available yet* when the catalog is defective) — and offers
+    **Reset package choice** while the stored mode is a fixed choice. It sends `{ resetSpellingChoice: true }` to
+    `PATCH /api/admin/users/:id`, clears only the learner's own choice (the admin grades and focus list stay exactly as
+    they are) and works for an admin's own account and without a working catalog. No reset is offered for *All my
+    grades*; *All grades* / `spellingScope: null` clears only grades/focus and keeps the learner's own choice.
   - Changes apply from the next new round: a round that is already open keeps its words and finishes unchanged, and an
     account's schedule is never reset, so a word that comes back into the selection is due again (or still waits) as
     before, never as a new word.
-  - The learner sees only counts (how many levels and how many focus words are selected, and how many words wait), never
-    the labels or the words — a label can itself be a word being practised.
+  - The learner sees only counts (how many grades and how many focus words are selected, and how many words wait), never
+    the labels or the words — a label can itself be a word being practised. The Home tile and start screen say *No word list
+    yet*, *No words for you right now* (an empty selection), *Everything here is practised for today* (nothing due), or
+    their own *No words are available right now* state for the defensive `no_cards` refusal, with *Try again* on the start
+    screen; an open round always leads with *Continue the round*.
 - **Deleting a user** asks the admin to type the username. It removes the account and everything that belongs to it (XP,
   streak, progress, answers, reports, messages, logins) and cannot be undone. The last admin account cannot be deleted or
   made a child, and nobody can delete their own account.
@@ -517,12 +574,12 @@ no longer read it.
 | `SESSION_SECRET` | — | 96 hex characters; signs the login cookie. Changing it logs everyone out |
 | `ANZO_DATA_DIR` | `/opt/anzo/data` | Database |
 | `ANZO_AUDIO_DIR` | `/opt/anzo/audio` | Pre-recorded lesson audio (read-only for the service) |
-| `ANZO_SPELLING_AUDIO_SECRET` | — | 64 hex characters; names a spelling bank's clips. Keep it with the backups (a changed value publishes a new bank revision). A bank import refuses without it |
+| `ANZO_SPELLING_AUDIO_SECRET` | — | 64 lowercase hex characters; names a spelling bank's clips during `spelling:import`/publication only (not used by the server runtime). Keep it with the backups (a changed value publishes a new bank revision). A bank import refuses without it |
 | `ANZO_CONTENT_DIR` | `/opt/anzo/content` | Content packs and schema |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
 | `TZ` | `Europe/Amsterdam` | Streak days always follow Amsterdam time |
 | `ANZO_TRUST_PROXY` | `loopback` | The reverse proxy's address (e.g. `192.0.2.1`). Only it may tell the app the visitor's address and that the visit was HTTPS; set it, or the login cookie loses its `Secure` flag behind the proxy |
-| `ANZO_PUBLIC_URL`, `ANZO_LAN_URL` | — | the HTTPS address and the server's own address, for the diagnostics, the System page and `npm run test:live` |
+| `ANZO_PUBLIC_URL`, `ANZO_LAN_URL` | — | only informative/documentation and diagnostics: `ANZO_PUBLIC_URL` is the HTTPS address for `npm run test:live` and publish checks, `ANZO_LAN_URL` the server's own address for the operator docs/diagnostics; neither changes routing, cookies or the server's behaviour |
 | `ANZO_DEV_USER` | `anzo-dev` | The developer account: owns `/opt/anzo`, runs the content job and the disk check; `scripts/install-ops.sh` renders the units and the sudoers file for it |
 | `ANZO_GIT_AUTO_PUSH` | `0` | `1`: push to the git remote after each correction made in the browser (see [Version history](#version-history-git)) |
 
@@ -568,6 +625,12 @@ npm run spelling:import -- "$HOME/anzo-banks/de-at.csv" --dry-run   # what would
 npm run spelling:import -- "$HOME/anzo-banks/de-at.csv"
 ```
 
+Once the bank has explanations, both commands need `--clues "$HOME/anzo-banks/clues-de.jsonl" --review
+"$HOME/anzo-banks/clues-de.review.json"` as well (see *A spelling word bank* above); a CSV-only run is refused at that
+point with `clues_required`. The clue column itself comes with migration 031, which the service applies when it starts —
+the first dry run after the upgrade therefore already sees it. If a scratch checkout's database predates 031, its dry run
+stops and asks for the migration instead of applying it.
+
 Course audio comes last: `npm run audio:render` records only new or changed lessons and leaves the rest alone. A render
 between the upgrade and the bank re-import is only safe because it preserves the legacy recordings an open old round or
 an un-re-imported bank still needs; run it after the import unless you mean to keep those
@@ -589,6 +652,71 @@ live at once: it needs no second restart.
 After a Node.js upgrade, rebuild the native modules before the restart: `npm rebuild better-sqlite3 bcrypt`. If
 `./scripts/install-ops.sh` added the developer account to a group (`anzo-ops`), a shell opened before that does not have the
 group yet: log in again before running the import or anything else that reads the spool.
+
+### Container deployment
+
+The repository ships a `Containerfile` for a rootless Podman (BuildKit-compatible) image and `docker/entrypoint.js`. The
+runtime stage is a distroless Node 24 image (`gcr.io/distroless/nodejs24-debian13:nonroot`) running as `65532:65532` with a
+read-only root filesystem. The image contains `server/`, the built `client/dist/` and the i18n catalogs it reads,
+`content/` (including `packs/manifest.json` and `content/src/`), the production `node_modules` (with the native
+`better-sqlite3` and `bcrypt`) and `scripts/seed-users.js` plus the `scripts/content/` modules the server imports. It does
+**not** contain `models/`, `audio/`, `data/` or `config/seed.local.json`.
+
+```bash
+podman build -t localhost/anzo:latest -f Containerfile .
+podman run --rm --name anzo \
+  --read-only --tmpfs /tmp --tmpfs /run \
+  --userns=keep-id:uid=65532,gid=65532 -p 3000:3000 \
+  -v /srv/anzo/data:/data:Z -v /srv/anzo/audio:/audio:ro,Z \
+  -e SESSION_SECRET=… -e ANZO_SPELLING_AUDIO_SECRET=… \
+  -e ANZO_SEED_B64="$(base64 -w0 /srv/anzo/seed.local.json)" \
+  localhost/anzo:latest
+```
+
+With a Quadlet template, the same settings are `User=65532`, `UserNS=keep-id:uid=65532,gid=65532`, `ReadOnly=true`,
+`Tmpfs=/tmp /run`, `Volume=/srv/anzo/data:/data:Z`, `Volume=/srv/anzo/audio:/audio:ro,Z` and one-line `Environment=` values.
+The data directory/volume must be writable for container uid `65532` (with `keep-id` that is the host service account); on
+SELinux hosts the `:Z` labels are needed. The audio volume is read-only.
+
+**Environment variables** (the image defaults are in parentheses): `SESSION_SECRET` (required in production, at least 32
+characters, placeholder values starting with `change-me`/`CHANGE_ME` are refused), `ANZO_SPELLING_AUDIO_SECRET` (64 lowercase
+hex characters; only needed for spelling-bank imports/publication, not by the server runtime), `ANZO_DATA_DIR` (`/data`),
+`ANZO_AUDIO_DIR` (`/audio`), `ANZO_CONTENT_DIR` (`/app/content`), `HOST` (`0.0.0.0`), `PORT` (`3000`), `LOG_LEVEL` (`info`),
+`ANZO_TRUST_PROXY`, `HOME` (`/tmp`). The image sets no `TZ` default; streak/day calculations always use Europe/Amsterdam
+explicitly via `Intl`, so `TZ` only affects local log timestamps if you set it (for example `Europe/Vienna`). `ANZO_LAN_URL`
+is only informational/diagnostics (see the variable table).
+
+Seed variables:
+
+- `ANZO_SEED_B64`: the seed JSON as one-line base64 (for templates that allow only one-line `Environment=` values). The
+  entrypoint is fail-closed: if the variable is present but empty, whitespace or invalid base64, it prints a clear error,
+  exits 1 and does not start the server (a missing variable skips this block). A valid value is decoded strictly to
+  `/tmp/seed.local.json` (mode 0600), `ANZO_SEED_FILE` is set, the raw `ANZO_SEED_B64` is removed from the process
+  environment, and an invalid seed JSON makes the seed step fail (exit 1, server not started). The seed content is never
+  logged.
+- `ANZO_SEED_FILE`: another path to a seed JSON (for example a mounted file); if neither it nor
+  `/app/config/seed.local.json` exists, nothing is pre-seeded and an empty database falls back to the built-in
+  `config/seed.example.json` at server start.
+
+If `ANZO_SEED_FILE` (or `/app/config/seed.local.json`) exists, the entrypoint runs `node scripts/seed-users.js` before the
+server, printing its output. Seeding is idempotent and **never changes existing accounts**; a newly added account in the
+seed therefore arrives by updating `ANZO_SEED_B64`/the seed file and restarting the container. On a valid seed the server
+starts as a child process; SIGTERM/SIGINT are forwarded to it and its exit code is passed through. No shell is involved.
+
+**Health checks:** use `GET /api/live` (returns `{"ok":true}`) for liveness and the container/reverse-proxy health check,
+never `/api/health`. `/api/health` is the full check and answers **503** when course audio is missing — the image carries no
+course audio and a mounted `/audio` may hold only the spelling stores — so it is for monitoring, not for restarting the
+container.
+
+**Compared with a bare-metal install:** the container runs only the server. Systemd timers and the background content job,
+the audio check, integrity/backup jobs, the sudoers rules and `/var/spool/anzo` are not part of it (the server logs a warning
+that the spool is not writable, so content corrections/reports and the System status are off); audio rendering
+(`npm run audio:render`, `models/`) and spelling-bank imports stay outside the container on a host with the speech tools and
+a writable `audio/` directory. Content updates travel in a new image (rebuild and restart). `/data` and `/audio` are volumes;
+to migrate a bare-metal install, stop the service, copy `data/` and `audio/` into the volume directories and start the
+container with the same `.env` values in its environment (the server applies pending migrations on start). Updating means
+building a new `localhost/anzo:latest`, recreating the container with the same volumes and environment, and checking
+`/api/live` — take a database backup first.
 
 ### Putting a reverse proxy in front
 
@@ -821,7 +949,9 @@ files. The details: `docs/developer/audio.md`.
   a long silence at the start, a clipped first sound and clipping. The first run of everything takes about 7 hours (about a
   second per sentence); after that it only checks new recordings. *Admin → System* shows the result (*Audio
   check: N flagged*). `npm run audio:fix` then records the flagged ones again with adjusted settings (kept in
-  `content/audio-overrides.json`) and lists what is left for a person to hear.
+  `content/audio-overrides.json`) and lists what is left for a person to hear. A flat entry in that file applies to both
+  speeds (normal and slow) — the German overrides are deliberately flat; a `{ normal: …, slow: … }` entry is used only when
+  the two speeds are meant to differ.
 - **After changing lesson content:** `npm run audio:render`, then `sudo systemctl reload anzo` (corrections made in the
   browser do this by themselves). Only missing recordings are made; recordings nothing uses any more are removed. The command
   prints how many were recorded, reused and removed, and the total size. To know which old recordings an open spelling round
@@ -847,12 +977,70 @@ files. The details: `docs/developer/audio.md`.
   [Audio and spelling banks](developer/audio.md); then play one round at both speeds. A round whose recording is missing
   can be ended by the learner (*Diese Runde beenden*); restore or re-render the pinned bank revision's audio, and note
   that a course-progress reset does not touch spelling. A rename of a `category` in the CSV only changes which account may
-  practise those words: accounts that selected the old label keep it, marked *No words remain at level: …* in
+  practise those words: accounts that selected the old label keep it, marked *No words remain for grade: …* in
   *Admin → Users*, until you tick the new label there (see *Spelling practice* above). A focus list behaves the same way:
   a word the new bank no longer carries stays in the account's list, marked *No longer in the word list*, and if no other
   words match the selection the learner has nothing to practise until the word is published again or you remove it.
+- **Explanations for the spelling cards (the clue files):** the texts live next to the CSV in two files of their own —
+  the sidecar `<bank>.jsonl` (`{"word": ..., "clue": ...}` per line, every card exactly once) and the review export that
+  released them. Both are given together, each once; see
+  [content/spelling/README.md](../content/spelling/README.md#explanations-for-a-round-the-clue-file) for the format, the
+  local review page and the export. The order is always: check, review, verify, dry run, import.
+
+  ```bash
+  B="$HOME/anzo-banks/de-at.csv"; C="$HOME/anzo-banks/clues-de.jsonl"; R="$HOME/anzo-banks/clues-de.review.json"
+  node scripts/spelling/review-clues.js "$B" "$C" --verify "$R"     # the export releases exactly these files
+  npm run spelling:import -- "$B" --clues "$C" --review "$R" --dry-run  # counts, digest, revision, clips to render
+  npm run spelling:import -- "$B" --clues "$C" --review "$R"
+  ```
+
+  The command reads all three files once and validates them before it opens a database, changes privileges or renders
+  anything: a missing, unknown, duplicate or leaking text, a flagged row, a stale digest or an incomplete approval ends
+  with exit 1 and changes nothing. The texts are written with the cards; the audio is **not** re-rendered for them, because
+  a clue is text and not part of the bank revision. The dry run says so: `clips to render: 0` and
+  `audio revision: unchanged` mean nothing will be synthesized, and the `clues:` line reports how many texts the file
+  carries and how many of them are new or changed (`N/M card(s), X new or changed`). If the revision is unchanged but
+  store clips are missing or defective, the dry run lists them as clips to render and says they would be
+  rendered/repaired instead of claiming nothing needs synthesis. A changed word, sentence, category,
+  voice or override is still a new revision and needs its clips as before. Once any live card carries a text, an import
+  **without** `--clues`/`--review` is refused
+  with `clues_required` — a CSV-only run never drops, keeps or mixes the live texts — so always pass the pair for that
+  bank. A word the file no longer names keeps its last text on the archived row; if it comes back it takes the newly
+  released text. A dry run never migrates a database: in a scratch checkout whose tables predate the `clue` column it
+  stops and asks for the import (or the service's start) to apply the migration first. If an installed import reports that
+  it was interrupted, do not retry blindly: run the same `--dry-run` and compare the `clues:` count and the bank revision
+  with what you expected — a clue import can commit texts without changing the revision.
+- **Hearing the word again in a spelling round:** while the answer box has the focus, **F2** plays the word again and
+  **Shift+F2** plays the same word slowly — exactly the two recordings behind the speaker (🔊) and turtle (🐢) buttons,
+  which stay the way in on a phone or tablet (some keyboards need *Fn* for F2, and the buttons always work). Typing, the
+  selected part of the answer and the answer itself stay untouched.
+- **The focus in a spelling round follows the work, not every server answer:** a mouse click on the two word clips, the
+  two sentence clips, *Prüfen* (*Check*) or *Weiter* (*Continue*) leaves the caret and the selected part of the answer in
+  the box — the buttons still play and still check exactly once. While a check is on its way the answer is only frozen
+  (read-only, never disabled, so the focus does not fall off the field), and after the correction the submitted answer
+  stays on screen in the same read-only way. Was the focus in the box, it stays there and **Enter** goes on to the next
+  word instead of checking the same answer twice; the line under *Weiter* says so. A new card does not take the focus
+  back: if the box still has it, it keeps it (only the field is emptied), and if the check was reached with Tab, the
+  *Weiter* button takes the focus — and a check whose request failed takes its own button back. A sheet or dialog over
+  the round keeps the focus to itself. On the start screen, **Beim Start direkt ins Antwortfeld tippen** (*Type in the
+  answer box as soon as the round starts*) opens the round with the caret in the box; it is offered on a keyboard screen
+  only and only after that explicit start, so a direct link, a reload or a tap on a phone never pulls the keyboard up by
+  itself.
+- **The explanation of the current card (*Tipp anzeigen*):** when the bank carries released explanations for its words
+  (`--clues`/`--review`, see *A spelling word bank*), a spelling round shows a small secondary button under the prompt and
+  the example sentence. It is unfolded by default (*Tipp immer anzeigen* is on for every account, migration 033) and can
+  be folded per account at any time; what it shows is what the word *means*,
+  never how it is spelled, so the word still has to be written — and it costs no point, no attempt and no schedule. The
+  text belongs to the round: it was pinned when the round started, so an import during an open round leaves it as it was,
+  and the next round shows the newly released text. A card without a text shows no button, and the correction of the
+  current card keeps the text open if it was open. The button remembers its state per account: opening or folding it in
+  a round saves the same setting as *Settings → Tipp immer anzeigen* (*Always show the hint*), so an opened hint stays
+  open across cards, rounds and devices until the child folds it again; new accounts start unfolded, and the account can
+  switch it off at any time.
 - **Voices:** one voice per language, the same for every word and sentence of that language (French for English speakers
-  uses the French recordings), named in `content/voices.json` with its speaking speed and a sample sentence: English
+  uses the French recordings), named in `content/voices.json` with its speaking speed (`lengthScale`, `slowLengthScale`),
+  optionally its noise settings (`noiseScale`, `noiseW`; an override in `content/audio-overrides.json` may change them for one
+  clip) and a sample sentence: English
   `en_GB-cori-medium`, French `fr_FR-siwis-medium`, Dutch `nl_BE-rdh-medium` (a Belgian voice), German
   `de_DE-thorsten-medium` (the voice of the spelling word banks; German has no dialogue voice yet). Dialogues use a second
   voice of the other gender for the second speaker: English `en_GB-vctk-medium` (speaker p258), French `fr_FR-upmc-medium`

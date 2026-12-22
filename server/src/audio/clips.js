@@ -145,15 +145,18 @@ export function synthOverride(entry) {
 }
 
 /**
- * Content-addressed file name, relative to the audio dir: "<track>/<sha1[0:16]>.mp3". A per-clip synthesis override is part
- * of the key (so changing it renders anew); a clip without one keeps the name it always had. This is a dedupe and cache key
- * for content the learner may hear or read anyway, not an opaque URL: the text and every other input can be guessed, so a
- * spelling bank's hidden answers are named with a secret instead (server/src/audio/store.js).
+ * Content-addressed file name, relative to the audio dir: "<track>/<sha1[0:16]>.mp3". A voice's own noise settings
+ * (`noiseScale`/`noiseW` in content/voices.json) and a per-clip synthesis override are part of the key (so changing them
+ * renders anew); a voice without noise settings and a clip without an override keep the name they always had. This is a
+ * dedupe and cache key for content the learner may hear or read anyway, not an opaque URL: the text and every other input can
+ * be guessed, so a spelling bank's hidden answers are named with a secret instead (server/src/audio/store.js).
  */
-export function clipFile(track, { voice, speaker, lengthScale }, text, override = null, { said = null, carrier = null } = {}) {
+export function clipFile(track, { voice, speaker, lengthScale, noiseScale, noiseW }, text, override = null, { said = null, carrier = null } = {}) {
   const o = synthOverride(override);
   const t = normalizeText(text);
-  const key = `${voice}|${speaker ?? ''}|${lengthScale}|${t}${o ? `|override:${JSON.stringify(o)}` : ''}`
+  // a voice that names no noise keeps the key it always had; otherwise both values are part of it, in a fixed order
+  const noise = noiseScale === undefined && noiseW === undefined ? '' : `|noise:${noiseScale ?? ''},${noiseW ?? ''}`;
+  const key = `${voice}|${speaker ?? ''}|${lengthScale}${noise}|${t}${o ? `|override:${JSON.stringify(o)}` : ''}`
     + `${said && said !== t ? `|said:${said}` : ''}${carrier ? `|carrier:${carrier}` : ''}`;
   return `${track}/${crypto.createHash('sha1').update(key).digest('hex').slice(0, 16)}.mp3`;
 }
@@ -312,8 +315,12 @@ function clipCollector(voices, overrides, lexicon) {
     // breaks synth.py shortens (part of `said`, so of the name; an override's own `hiatus` goes with its `say`)
     const hiatus = pinned ? [] : override?.hiatus ?? hiatusIn(t, lexicon?.[track]);
     const carrier = pinned ? null : carrierFor(voices, track, speed, t, override);
+    // the voice's noise settings, an override's own values first; a pin keeps what it was rendered from (never rendered again)
+    const noiseScale = pinned ? undefined : override?.noiseScale ?? cfg.noiseScale;
+    const noiseW = pinned ? undefined : override?.noiseW ?? cfg.noiseW;
     // a pin names its file: the clip as listeners heard it, whatever settings made it (never rendered again)
-    const file = pinned ? pinned.file : clipFile(track, { voice: cfg.voice, speaker: cfg.speaker, lengthScale }, t, override, { said, carrier });
+    const file = pinned ? pinned.file
+      : clipFile(track, { voice: cfg.voice, speaker: cfg.speaker, lengthScale, noiseScale: cfg.noiseScale, noiseW: cfg.noiseW }, t, override, { said, carrier });
     const lookup = { track, speed, text: t };
     if (!clips.has(file)) {
       clips.set(file, {
@@ -321,6 +328,8 @@ function clipCollector(voices, overrides, lexicon) {
         ...(said !== t ? { said } : {}),
         ...(hiatus.length ? { hiatus } : {}),
         ...(carrier ? { carrier } : {}),
+        ...(noiseScale !== undefined ? { noiseScale } : {}),
+        ...(noiseW !== undefined ? { noiseW } : {}),
         ...(pinned ? { pinned: true } : {}),
         ...(override ? { override: synthOverride(override) } : {}),
       });

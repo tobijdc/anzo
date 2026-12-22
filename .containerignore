@@ -1,0 +1,30 @@
+# Keep the build context small: only sources, content and the few build inputs travel to Podman.
+.git
+.gitignore
+.github
+node_modules
+**/node_modules
+data
+data-dev
+audio
+models
+e2e
+tools
+coverage
+.cache
+**/dist
+client/dist-e2e
+client/dev-dist
+# Tests are not part of the image (docs/developer/operations.md).
+server/test
+**/server/test
+.env
+.env.*
+!.env.example
+config/seed.local.json
+config/*.local.json
+*.log
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+__pycache__

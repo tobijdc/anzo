@@ -5,8 +5,10 @@ import bcrypt from 'bcrypt';
 import { lessonMap, resetProgress } from '../lib/progress.js';
 import {
   BCRYPT_COST, countAdmins, createUser, deleteSessions, deleteUser, findUserById, getStats, listUsersWithStats, minPasswordLength, publicUser,
-  setPasswordHash, spellingScopeOf, updateUser, validateUserInput,
+  setPasswordHash, spellingPracticePackIdsOf, spellingScopeOf, updateUser, validateUserInput,
 } from '../lib/users.js';
+import { effectiveWordCount } from '../spelling/runs.js';
+import { PackCatalogError, readSpellingCatalog, spellingLevelsFile } from '../spelling/packs.js';
 import { nativeText } from '../content/localized.js';
 import { requireAuth } from '../middleware/requireAuth.js';
 import { requireAdmin } from '../middleware/requireAdmin.js';
@@ -62,10 +64,34 @@ export function adminRoutes(ctx) {
     });
   };
   const withScope = (u) => ({ ...withStats(u), spellingScope: spellingScopeOf(u) });
-  // The detail/create/patch envelope: the account (with its selection) and the words that selection names beside it.
+  /**
+   * The learner's own package choice as the admin sees it: only mode, stored key count and the effective word count, never
+   * labels, words or ids. A defective catalog leaves an own selection's word count unknown (null) but never breaks the
+   * detail read or an explicit reset; an account without an own choice keeps its admin-pool count.
+   */
+  const practiceOf = (u) => {
+    const keys = spellingPracticePackIdsOf(u);
+    const mode = keys === null ? 'all' : 'selected';
+    const packCount = keys === null ? 0 : keys.length;
+    try {
+      const cat = readSpellingCatalog(config?.spellingLevelsFile ?? spellingLevelsFile());
+      return { mode, packCount, words: effectiveWordCount(db, u.id, { catalog: cat }) };
+    } catch (err) {
+      if (!(err instanceof PackCatalogError)) throw err;
+      if (mode === 'selected') return { mode, packCount, words: null };
+      const counts = effectiveWordCount(db, u.id, { catalogError: err });
+      return { mode, packCount, words: counts };
+    }
+  };
+  // The detail/create/patch envelope: the account (with its selection), the words that selection names beside it and the
+  // numeric readback of the learner's own package choice.
   const scopedEnvelope = (u) => {
     const user = withScope(u);
-    return { user, spellingFocusCards: focusCardsOf(user.spellingScope.focusCardIds) };
+    return {
+      user,
+      spellingFocusCards: focusCardsOf(user.spellingScope.focusCardIds),
+      spellingPractice: practiceOf(u),
+    };
   };
   // The course an admin view is about: ?track= when the user is enrolled in it (hidden too), else the active course.
   const trackParam = (req, user) => {
@@ -137,7 +163,8 @@ export function adminRoutes(ctx) {
       const loggedOut = values.password !== undefined ? deleteSessions(db, user.id, req.sessionID) : 0;
       return { user: updated, original: user, values, loggedOut };
     };
-    const result = req.body?.spellingScope !== undefined ? db.transaction(edit).immediate() : edit();
+    const lock = req.body?.spellingScope !== undefined || req.body?.resetSpellingChoice !== undefined;
+    const result = lock ? db.transaction(edit).immediate() : edit();
     if (result.missing) return res.status(404).json({ error: 'user_not_found' });
     if (result.invalid) return res.status(400).json({ error: 'invalid_user', ...result.invalid });
     if (result.conflict) return res.status(409).json({ error: result.conflict });

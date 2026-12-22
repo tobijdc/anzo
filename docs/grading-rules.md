@@ -34,6 +34,22 @@ spelling", with the right spelling). A note never costs XP or strength: the answ
 Answers larger than any exercise needs (a string over 400 characters, a list over 24 entries) are refused before grading
 (`answerFits`, 400 `invalid_answer`).
 
+**What the correction strip shows** (spelling mode, after a wrong word): the typed and the expected form, with only the
+spot that really differs marked, on both axes — `aus` → `Haus` marks the `H` of the expected word and nothing at all in
+`aus`; `Strasse` → `Straße` marks the `ss` typed and the `ß` expected and leaves both final `e` alone. The strip reads the
+server's own alignment (`attempt.segments`, `spellingSegments`): a shortest edit script on code points with one
+neighbouring swap allowed, so `Huas` → `Haus` is one swapped pair rather than two replacements. On the line the child
+typed, an extra, wrong or swapped character sits on a solid bar; on the expected line a missing character sits in a
+dashed box and a replacement or swap in a solid corrected box — three shapes, so the mark reads without colour. An
+empty span borrows no neighbouring character and prints no placeholder; a space inside a marked piece is drawn as `·`,
+while the text itself stays plain, selectable text (and readable to a screen reader). One gap of one character
+(`aus` → `Haus`) is also said in words — *One letter is missing: H.* (a mark that is no letter is called a character) —
+and a single swapped pair gives *Two neighbours are swapped.* `segments: null` (no resolvable expected form, or a pair
+beyond the alignment budget) shows the two forms side by side, unmarked, with a line saying that no exact spot can be
+shown; an older server that sends no `segments` field at all still gets the old position-by-position marks from
+`differences`. The marking is an explanation after the verdict: it changes neither `correct` nor the schedule nor the
+replay.
+
 ## 2. Typed answers: fill-ins, typed cloze gaps, transformations (`normalize`, `gradeTyped`)
 
 | Rule | Example (expected → typed) | Result |

@@ -326,6 +326,7 @@ export default function AdminUser() {
   const [errors, setErrors] = useState({});
   const [message, setMessage] = useState(location.state?.created ? { ok: true, text: t('admin.userCreated', { name: location.state.created }) } : null);
   const [busy, setBusy] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const [failed, setFailed] = useState(false);
   const [progressKey, setProgressKey] = useState(0);
   const [showProgress, setShowProgress] = useState(false);
@@ -333,6 +334,7 @@ export default function AdminUser() {
   const [scopeDraft, setScopeDraft] = useState(undefined); // categories the admin changed here; undefined until then
   const [focusDraft, setFocusDraft] = useState(undefined); // focus card ids the admin changed here; undefined until then
   const [focusCards, setFocusCards] = useState([]); // the words the stored focus ids name (live or latest archived revision)
+  const [practice, setPractice] = useState(null); // the stored own package choice: { mode, packCount, words } only
   const [focusRefreshKey, setFocusRefreshKey] = useState(0); // asks the picker to re-issue its last search
 
   // The catalog is needed for creating and editing alike; a failure keeps the rest of the form editable and never writes a
@@ -350,7 +352,11 @@ export default function AdminUser() {
     setFocusRefreshKey((key) => key + 1);
     if (isNew) return;
     getUser(id)
-      .then((found) => { setUser(found.user); setFocusCards(found.spellingFocusCards ?? []); })
+      .then((found) => {
+        setUser(found.user);
+        setFocusCards(found.spellingFocusCards ?? []);
+        setPractice(found.spellingPractice ?? null);
+      })
       .catch(() => {});
   }, [id, isNew, loadCatalog]);
 
@@ -358,6 +364,7 @@ export default function AdminUser() {
     setFailed(false);
     setScopeDraft(undefined);
     setFocusDraft(undefined);
+    setPractice(null);
     // Opening, reopening or retrying the form re-reads the live catalog: a category may have been renamed or published since
     // the last look, and the fieldset must mark that on the next look instead of trusting a stale list. No watcher, no polling.
     loadCatalog();
@@ -370,6 +377,7 @@ export default function AdminUser() {
         setUser(found.user);
         setForm(fromUser(found.user));
         setFocusCards(found.spellingFocusCards ?? []);
+        setPractice(found.spellingPractice ?? null);
       }
     } catch {
       setFailed(true);
@@ -417,12 +425,13 @@ export default function AdminUser() {
         navigate(`/admin/users/${created.id}`, { replace: true, state: { created: created.displayName } });
         return;
       }
-      const { user: saved, spellingFocusCards: savedFocus } = await updateUser(user.id, { ...body, ...spelled });
+      const { user: saved, spellingFocusCards: savedFocus, spellingPractice: savedPractice } = await updateUser(user.id, { ...body, ...spelled });
       setUser(saved);
       setForm(fromUser(saved));
       setScopeDraft(undefined);
       setFocusDraft(undefined);
       setFocusCards(savedFocus ?? []);
+      setPractice(savedPractice ?? null);
       if (saved.id === me.id) setMe({ ...me, ...saved });
       setMessage({ ok: true, text: t('admin.userSaved') });
     } catch (err) {
@@ -435,6 +444,26 @@ export default function AdminUser() {
       } else setMessage({ ok: false, text: ['last_admin', 'cannot_demote_self'].includes(code) ? t(`admin.errors.${code}`) : t('app.error') });
     } finally {
       setBusy(false);
+    }
+  };
+
+  // The admin's explicit reset of the learner's own package choice: only that column is cleared, the admin release and
+  // focus list stay exactly as they are, and the form's unsaved fields are left alone. The envelope's spellingPractice
+  // replaces the readback; without an own choice (mode 'all') the control is not offered at all.
+  const resetPractice = async () => {
+    if (resetting) return;
+    setResetting(true);
+    setMessage(null);
+    try {
+      const result = await updateUser(user.id, { resetSpellingChoice: true });
+      setUser(result.user);
+      setFocusCards(result.spellingFocusCards ?? []);
+      setPractice(result.spellingPractice ?? null);
+      setMessage({ ok: true, text: t('admin.spellingScope.resetChoiceDone') });
+    } catch {
+      setMessage({ ok: false, text: t('app.error') });
+    } finally {
+      setResetting(false);
     }
   };
 
@@ -589,6 +618,24 @@ export default function AdminUser() {
             setScopeDraft(categories);
             setErrors((current) => ({ ...current, 'spellingScope.categories': undefined }));
           }} />
+
+        {!isNew && practice?.mode === 'selected' && (
+          <div className="stack" data-testid="spelling-practice">
+            <p className="field-help" data-testid="spelling-practice-line">
+              {t(practice.packCount === 1 ? 'admin.spellingScope.practiceSelectedOne' : 'admin.spellingScope.practiceSelected', {
+                name: user.displayName, n: practice.packCount,
+              })}
+              {' · '}
+              {practice.words === null
+                ? t('admin.spellingScope.focusCountUnavailable')
+                : t(practice.words === 1 ? 'spelling.packs.wordsOne' : 'spelling.packs.words', { n: practice.words })}
+            </p>
+            <Button type="button" variant="secondary" size="small" className="self-start" disabled={busy || resetting}
+              onClick={resetPractice} data-testid="reset-spelling-choice">
+              {t('admin.spellingScope.resetChoice')}
+            </Button>
+          </div>
+        )}
 
         {scopeBlocked && (
           <div className="stack" data-testid="spelling-draft-blocked">

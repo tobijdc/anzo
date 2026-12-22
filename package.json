@@ -32,6 +32,7 @@
     "content:wordlist": "node scripts/content/wordlist.js",
     "content:status": "node scripts/content/status.js",
     "spelling:import": "node scripts/spelling/import.js",
+    "spelling:clues:check": "node scripts/spelling/clues-check.js",
     "content:lock": "node scripts/content/lock.js",
     "test:content-job": "node scripts/jobs/integration.js",
     "backup:full": "sudo node /opt/anzo/scripts/ops/backup-full.js",

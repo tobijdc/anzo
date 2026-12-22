@@ -354,6 +354,7 @@ describe('migration 023: spelling tables', () => {
       expect(set.run('[{}]', kid1).changes).toBe(1);
       expect(set.run('["p7m"]', kid1).changes).toBe(1);
       expect(() => set.run('{}', kid1)).toThrow(/CHECK/);
+      expect(() => set.run('null', kid1)).toThrow(/CHECK/);
       expect(() => set.run('p7m', kid1)).toThrow(/CHECK/);
       expect(set.run(null, kid1).changes).toBe(1);
       db.prepare("INSERT INTO users (username, password_hash, role, display_name) VALUES ('later034', 'h', 'child', 'Later')").run();

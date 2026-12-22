@@ -109,16 +109,6 @@ export default function Settings() {
               </span>
             </label>
           </section>
-          <section className="card stack" data-testid="settings-show-clue">
-            <label className="check check--switch">
-              <input type="checkbox" checked={user.showClue === true} data-testid="show-clue-setting"
-                onChange={(e) => savePrefs({ showClue: e.target.checked })} />
-              <span className="stack-tight">
-                <strong>{t('settings.showClue')}</strong>
-                <span className="muted small">{t('settings.showClueHelp')}</span>
-              </span>
-            </label>
-          </section>
           <section className="card stack">
             <label className="check check--switch">
               <input type="checkbox" checked={user.soundEffects !== false} data-testid="sfx-toggle"
@@ -131,6 +121,16 @@ export default function Settings() {
           </section>
         </>
       )}
+      <section className="card stack" data-testid="settings-show-clue">
+        <label className="check check--switch">
+          <input type="checkbox" checked={user.showClue === true} data-testid="show-clue-setting"
+            onChange={(e) => savePrefs({ showClue: e.target.checked })} />
+          <span className="stack-tight">
+            <strong>{t('settings.showClue')}</strong>
+            <span className="muted small">{t('settings.showClueHelp')}</span>
+          </span>
+        </label>
+      </section>
       <section className="card stack" data-testid="settings-board">
         <label className="check check--switch">
           <input type="checkbox" checked={user.showOnBoard !== false} data-testid="board-setting"

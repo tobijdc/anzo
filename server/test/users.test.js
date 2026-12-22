@@ -563,7 +563,10 @@ describe('spelling scope per account (migration 030)', () => {
     expect((await detail()).spellingPractice).toEqual({ mode: 'selected', packCount: 1, words: 1 });
     expect((await detail()).user).not.toHaveProperty('spellingPractice');
     expect((await admin.get('/api/admin/users')).body.users.find((u) => u.id === id)).not.toHaveProperty('spellingPractice');
-    expect((await login(app, 'kid1')).get('/api/auth/me')).not.toHaveProperty('spellingPractice');
+    const learner = await login(app, 'kid1');
+    const ownAccount = await learner.get('/api/auth/me');
+    expect(ownAccount.status).toBe(200);
+    expect(ownAccount.body.user).not.toHaveProperty('spellingPractice');
 
     // spellingScope: null clears only the two admin dimensions, not the learner's own package choice.
     expect((await admin.patch(`/api/admin/users/${id}`).send({ spellingScope: null })).status).toBe(200);

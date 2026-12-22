@@ -5,5 +5,5 @@
 -- the CHECK only keeps a row from holding something that is not a JSON array.
 ALTER TABLE users ADD COLUMN spelling_practice_pack_ids TEXT DEFAULT NULL
   CHECK (CASE WHEN spelling_practice_pack_ids IS NULL THEN 1
-              WHEN json_valid(spelling_practice_pack_ids) THEN json_type(spelling_practice_pack_ids) = 'array'
+              WHEN json_valid(spelling_practice_pack_ids) THEN json_type(spelling_practice_pack_ids) IS 'array'
               ELSE 0 END);

@@ -1024,6 +1024,22 @@ test.describe.serial('spelling', () => {
     await expect(text).toHaveText(CLUES.Haus);
   });
 
+  test('a course-less admin can manage the spelling hint preference in Settings', async ({ page }) => {
+    await loginAdmin(page);
+    const me = await (await page.request.get('/api/auth/me')).json();
+    expect(me.user.role).toBe('admin');
+    expect(me.user.activeTrack ?? null).toBeNull();
+    const initial = me.user.showClue === true;
+
+    await page.goto('/settings');
+    const setting = page.getByTestId('show-clue-setting');
+    await expect(setting).toBeVisible();
+    await setting.setChecked(!initial);
+    await expect.poll(async () => (await (await page.request.get('/api/auth/me')).json()).user.showClue).toBe(!initial);
+    await setting.setChecked(initial);
+    await expect.poll(async () => (await (await page.request.get('/api/auth/me')).json()).user.showClue).toBe(initial);
+  });
+
   test('after the check Enter goes on to the next word instead of checking a second time', async ({ page }) => {
     await loginChild(page, 'kid1');
     const clips = await clipPair(page);

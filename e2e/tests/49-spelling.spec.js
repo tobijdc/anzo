@@ -217,6 +217,21 @@ test.describe.serial('spelling', () => {
     await expect(page.getByTestId('spelling-tile-state')).toHaveText(t('spelling.tileNoBank'));
   });
 
+  test('an unavailable own package choice does not expose a fallback word count on the tile', async ({ page }) => {
+    await loginChild(page, 'kid1');
+    await fakeSpelling(page, { summary: {
+      bank: { published: true, words: 2 },
+      practice: { words: null, practised: null, canChoose: true, packCount: 1, unavailable: true },
+      due: 0, fresh: 0, openRun: null, canStart: false, reason: 'packs_unavailable',
+    } });
+    await page.goto('/');
+
+    const tile = page.getByTestId('spelling-tile');
+    await expect(tile).toBeVisible();
+    await expect(page.getByTestId('spelling-tile-state')).toHaveText(t('spelling.reason.packs_unavailable'));
+    await expect(tile).not.toHaveAttribute('data-words', /.+/u);
+  });
+
   test('a round starts at the tile, corrects a wrong answer letter by letter and ends with its result', async ({ page }) => {
     await loginChild(page, 'kid1');
     const clips = await clipPair(page);

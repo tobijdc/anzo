@@ -11,7 +11,8 @@ import { IconHeadphones } from '../icons/index.jsx';
  * catalog with an own choice) is never read as "no restriction".
  */
 export function spellingEffectiveWords(summary) {
-  return summary.practice?.words ?? summary.scope?.words ?? summary.bank?.words;
+  if (summary.practice) return summary.practice.words;
+  return summary.scope?.words ?? summary.bank?.words;
 }
 
 /**

@@ -1008,3 +1008,6 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 .spelling-clue-toggle { min-height: var(--tap); padding: 8px 14px; font-size: var(--fs-sm); }
 .spelling-clue-text { margin: 0; overflow-wrap: anywhere; }
 .spelling-clue[data-open='true'] .spelling-clue-text { margin-top: 8px; }
+/* Stack each comparison label above its word so both spellings start at the same left edge on every screen width. */
+.spelling-compare-row { display: flex; flex-direction: column; gap: 2px; }
+.spelling-compare-label { font-size: var(--fs-sm); color: var(--text-muted); font-weight: 700; }

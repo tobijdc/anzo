@@ -516,7 +516,6 @@
     "start": "Start",
     "resume": "Runde fortsetzen",
     "hearPrompt": "Tippe das Wort, das du hörst.",
-    "startTypingFocus": "Beim Start direkt ins Antwortfeld tippen",
     "sentence": "So klingt es in einem Satz",
     "sentencePlay": "Beispielsatz anhören",
     "showClue": "Tipp anzeigen",
@@ -534,7 +533,6 @@
     "feedbackEnter": "Mit Enter weiter.",
     "audioFailed": "Der Ton wurde nicht abgespielt. Tippe noch einmal auf den Lautsprecher.",
     "stale": "Dieses Wort wurde schon beantwortet. Hier ist das nächste.",
-    "notBack": "Dieses Wort kommt in dieser Runde nicht zurück.",
     "loadFailed": "Die Rechtschreibung kann jetzt nicht starten.",
     "retry": "Erneut versuchen",
     "reason": {
@@ -552,7 +550,6 @@
     "doneTitle": "Runde geschafft!",
     "doneScore": "Richtig geschrieben: {correct} von {answered}.",
     "doneScoreOne": "Du hast das Wort richtig geschrieben.",
-    "doneFamily": "Zum Familienbrett",
     "doneAgain": "Noch eine Runde",
     "endRound": "Diese Runde beenden",
     "endFailed": "Die Runde konnte gerade nicht beendet werden. Versuch es noch einmal.",

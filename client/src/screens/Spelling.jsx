@@ -221,9 +221,9 @@ function Problem({ text, errorText, onRetry, onEnd, endBusy = false, testId, not
 }
 
 /**
- * The end of a round: its result, and the family board the captain asked for (nothing is awarded, this is practice).
+ * The end of a round: its result and a way into another round (or Home).
  * A round ended early settles nothing, so it carries a neutral note, the score it did earn as practice, and Home as its
- * only way on: no board, no another-round, nothing to celebrate.
+ * only way on: no another-round, nothing to celebrate.
  */
 function Finish({ result, orient = null }) {
   const ended = result.outcome === 'ended_early';
@@ -244,8 +244,7 @@ function Finish({ result, orient = null }) {
         )}
       </div>
       <div className="stack">
-        {!ended && <Link to="/family?view=spelling" className="btn btn--big btn--block" data-testid="spelling-family-link">{t('spelling.doneFamily')}</Link>}
-        {!ended && <Link to="/spelling" className="btn btn--secondary btn--big btn--block" data-testid="spelling-again">{t('spelling.doneAgain')}</Link>}
+        {!ended && <Link to="/spelling" className="btn btn--big btn--block" data-testid="spelling-again">{t('spelling.doneAgain')}</Link>}
         <Link to="/" className="btn btn--secondary btn--big btn--block" data-testid="spelling-done-home">{t('lesson.backHome')}</Link>
       </div>
     </main>
@@ -259,10 +258,9 @@ function Start() {
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const [packsOpen, setPacksOpen] = useState(false);
-  const [typeFocus, setTypeFocus] = useState(false); // „Beim Start direkt ins Antwortfeld tippen“ — unchecked by choice
   const gesture = useRef('keyboard'); // the last real gesture here: a touch start asks for no focus afterwards
   const alive = useRef(true);
-  // The offer is for a real keyboard: a phone gets no checkbox whose only effect would be a keyboard over the word.
+  // Desktop starts focus the answer box; a touch screen stays unfocused so the soft keyboard never covers the word.
   const keyboardScreen = window.matchMedia?.('(hover: hover) and (pointer: fine)').matches ?? false;
 
   useEffect(() => {
@@ -296,9 +294,9 @@ function Start() {
     unlock(); // inside the tap: iOS may not play the first clip otherwise
     setBusy(true);
     setError(null);
-    // The wish to type at once counts for a desktop start only: a tap, or a touch with an extra keyboard, never opens
-    // the keyboard by itself. It travels as navigation state and nowhere else (a reload or a link carries none).
-    const typingFocus = typeFocus && gesture.current !== 'touch' && gesture.current !== 'pen';
+    // Auto-focus the answer box on a desktop start only: a touch/pen tap never opens the soft keyboard by itself.
+    // It travels as navigation state and nowhere else (a reload or a direct link carries none).
+    const typingFocus = keyboardScreen && gesture.current !== 'touch' && gesture.current !== 'pen';
     try {
       const { state } = await startSpellingRun();
       if (!alive.current) return; // left the screen while the round was starting: no focus is placed afterwards
@@ -339,20 +337,10 @@ function Start() {
         )}
         {error && <p className="form-error" role="alert" data-testid="spelling-start-error">{failureText(error)}</p>}
         {summary?.canStart && !error ? (
-          <>
-            {keyboardScreen && (
-              <label className="check" data-testid="spelling-start-typing-focus-label">
-                <input type="checkbox" checked={typeFocus} data-testid="spelling-start-typing-focus"
-                  onChange={(e) => setTypeFocus(e.target.checked)}
-                  onPointerDown={(e) => { gesture.current = e.pointerType; }} />
-                {t('spelling.startTypingFocus')}
-              </label>
-            )}
-            <Button size="big" block disabled={busy} onClick={start} data-testid="spelling-start-button"
-              onPointerDown={(e) => { gesture.current = e.pointerType; }}>
-              {summary.openRun ? t('spelling.resume') : t('spelling.start')}
-            </Button>
-          </>
+          <Button size="big" block disabled={busy} onClick={start} data-testid="spelling-start-button"
+            onPointerDown={(e) => { gesture.current = e.pointerType; }}>
+            {summary.openRun ? t('spelling.resume') : t('spelling.start')}
+          </Button>
         ) : (
           <Button variant="secondary" block onClick={load} data-testid="spelling-start-retry">{t('spelling.retry')}</Button>
         )}
@@ -418,7 +406,7 @@ function Round({ runId }) {
   const roundRef = useRef(null); // the round's page; the shared Button forwards no ref, so its controls are found in here
   const { ask, drop, consume, page } = useFocusIntent();
 
-  // The start screen's wish („Beim Start direkt ins Antwortfeld tippen“) arrives as navigation state and only as that:
+  // A desktop start from /spelling asks to focus the answer box via navigation state and only that:
   // a reload, a bookmark or a shared link carries none, so nothing is focused there. It is read once and wiped from the
   // history entry at once, so a later reload cannot bring it back.
   useEffect(() => {
@@ -703,14 +691,14 @@ function Round({ runId }) {
               {verdict.correct ? <IconCheck /> : <IconCross />}
               {verdict.correct ? t('lesson.correct') : t('lesson.wrong')}
             </p>
-            <p className="result-detail" data-testid="spelling-answer">
-              {t('spelling.youWrote')}{' '}
+            <p className="result-detail spelling-compare-row" data-testid="spelling-answer">
+              <span className="spelling-compare-label">{t('spelling.youWrote')}</span>{' '}
               <MarkedWord marks={marks} side="a" lang={current.lang} text={verdict.answer}
                 other={verdict.expected ?? verdict.answer} differences={verdict.differences} />
             </p>
             {!verdict.correct && (
-              <p className="result-detail" data-testid="spelling-expected">
-                {t('spelling.correctSpelling')}{' '}
+              <p className="result-detail spelling-compare-row" data-testid="spelling-expected">
+                <span className="spelling-compare-label">{t('spelling.correctSpelling')}</span>{' '}
                 <MarkedWord marks={marks} side="b" lang={current.lang} text={verdict.expected}
                   other={verdict.answer} differences={verdict.differences} />
               </p>
@@ -729,9 +717,9 @@ function Round({ runId }) {
             {!verdict.correct && marks.mode === 'plain' && (
               <p className="result-note" data-testid="spelling-no-exact">{t('spelling.noExactSpot')}</p>
             )}
-            {!verdict.correct && (
+            {!verdict.correct && missComesBack(verdict, state, next) && (
               <p className="result-note" data-testid="spelling-returns">
-                {missComesBack(verdict, state, next) ? t('lesson.comesBack') : t('spelling.notBack')}
+                {t('lesson.comesBack')}
               </p>
             )}
             {marks.mode !== 'plain' && <p className="visually-hidden">{t('spelling.marked')}</p>}

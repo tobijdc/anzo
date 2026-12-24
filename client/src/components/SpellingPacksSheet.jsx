@@ -8,11 +8,15 @@ import { useSheetFocus } from '../lib/useSheetFocus.js';
 const wordsText = (n) => t(n === 1 ? 'spelling.packs.wordsOne' : 'spelling.packs.words', { n });
 const classesText = (n) => t(n === 1 ? 'spelling.packs.previewClassesOne' : 'spelling.packs.previewClasses', { n });
 
-/** The draft the server view starts from: its mode and, for a fixed choice, the packages it marks selected. */
+const selectable = (pack) => pack.words > 0;
+/** The stored choice that can still be saved: a selected package that has run out of words is refused by the server. */
+const storedKeysOf = (packs) => packs.filter((pack) => pack.selected && selectable(pack)).map((pack) => pack.key);
+
+/** The draft the server view starts from: its mode and, for a fixed choice, the selected packages that have words. */
 function draftOf(view) {
   return {
     mode: view.mode === 'selected' ? 'selected' : 'all',
-    keys: view.packs.filter((pack) => pack.selected).map((pack) => pack.key),
+    keys: storedKeysOf(view.packs),
   };
 }
 
@@ -42,7 +46,9 @@ function PackRow({ pack, checked, disabled, onChange }) {
  * Unlike CourseSheet there are no immediate writes: every change stays in the draft until Apply. A 409 selection_stale
  * reads the fresh view and discards the draft (no automatic save); a 400/network failure keeps the draft; a 503 offers a
  * retry. Closing without Apply quietly discards the draft. The sheet never lists raw labels or words, and a 0-word
- * package stays visible but cannot be ticked. The last active tick stays set (the server refuses an empty choice too).
+ * package stays visible but cannot be ticked, even when it is part of the stored choice: the draft leaves it out, and when
+ * nothing else is left the other packages are listed right away. The last active tick stays set (the server refuses an
+ * empty choice too).
  */
 export default function SpellingPacksSheet({ onClose, onSaved, forNextRound = false }) {
   const closeRef = useRef(null);
@@ -59,7 +65,7 @@ export default function SpellingPacksSheet({ onClose, onSaved, forNextRound = fa
   const close = () => { if (!busy) onClose(); };
   useSheetFocus(dialogRef, { initialRef: closeRef, onClose: close });
 
-  const load = useCallback(async ({ discardDraft = false } = {}) => {
+  const load = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
     try {
@@ -68,7 +74,7 @@ export default function SpellingPacksSheet({ onClose, onSaved, forNextRound = fa
       const draft = draftOf(data);
       setMode(draft.mode);
       setKeys(draft.keys);
-      if (discardDraft) setAdding(false);
+      setAdding(draft.mode === 'selected' && draft.keys.length === 0);
     } catch (err) {
       if (err?.status === 503 || err?.body?.error === 'packs_unavailable') setLoadError('unavailable');
       else setLoadError('failed');
@@ -83,7 +89,6 @@ export default function SpellingPacksSheet({ onClose, onSaved, forNextRound = fa
   const packs = view?.packs ?? [];
   const order = new Map(packs.map((pack, index) => [pack.key, index]));
   const sortKeys = (list) => [...list].sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
-  const selectable = (pack) => pack.words > 0;
   const chosen = new Set(keys);
   const unassigned = Boolean(view) && view.allowedWords > packs.reduce((sum, pack) => sum + pack.words, 0);
   const remaining = packs.filter((pack) => !chosen.has(pack.key) && selectable(pack));
@@ -105,7 +110,7 @@ export default function SpellingPacksSheet({ onClose, onSaved, forNextRound = fa
       // Keep the draft when one exists; otherwise take the stored selected keys. From mode 'all' the server marks no
       // package selected, so there is nothing stored to carry over: preselect every package that currently has words
       // (never empty, never a 0-word package) — nothing is invented as a saved choice, Apply still has to confirm it.
-      const stored = packs.filter((pack) => pack.selected).map((pack) => pack.key);
+      const stored = storedKeysOf(packs);
       const fallback = packs.filter(selectable).map((pack) => pack.key);
       setKeys((current) => {
         if (current.length > 0) return sortKeys(current);
@@ -135,7 +140,7 @@ export default function SpellingPacksSheet({ onClose, onSaved, forNextRound = fa
         // Someone changed the release, focus, catalog or choice elsewhere: show the fresh view, drop the draft, stay
         // open and never apply the draft again by itself.
         setSaveError('stale');
-        await load({ discardDraft: true });
+        await load();
       } else if (status === 503 || code === 'packs_unavailable') {
         setSaveError('unavailable');
       } else if (status === 400 || code === 'invalid_selection') {
@@ -194,7 +199,7 @@ export default function SpellingPacksSheet({ onClose, onSaved, forNextRound = fa
                 <span>{t('spelling.packs.modeSelected')}</span>
               </label>
             </fieldset>
-            <p className="field-help">{t('spelling.packs.modeHelp')}</p>
+            <p className="field-help" data-testid="spelling-packs-help">{t('spelling.packs.modeHelp')}</p>
 
             {mode === 'all' ? (
               <div className="stack" data-testid="spelling-packs-all">
@@ -219,7 +224,7 @@ export default function SpellingPacksSheet({ onClose, onSaved, forNextRound = fa
                     <PackRow key={pack.key} pack={pack} checked={false} disabled={busy} onChange={toggleKey} />
                   ))}
                 </div>
-                {lastActiveKey && (
+                {keys.length <= 1 && (
                   <p className="field-help" role="status" data-testid="spelling-packs-last-hint">{t('spelling.packs.lastChoice')}</p>
                 )}
                 {remaining.length > 0 && (

@@ -207,7 +207,9 @@ user* opens a form; tapping an account opens the same form to edit it.
     NULL) and shows *All words I may practise · N words*; *Only these grades* lists every released package with its
     fixed class title, its word count and — only when someone has answered at least one of its words — *x of y
     practised* (practised means answered once, not mastered). A package with no words stays visible as *no words right
-    now* and cannot be ticked, so the number of packages never reveals focus hits. Switching to *Only these grades*
+    now* and cannot be ticked, so the number of packages never reveals focus hits. A chosen package that later runs out
+    of words opens unticked, and *Apply* saves the choice without it; if it was the only one, the learner picks another
+    grade or *All my grades* first. Switching to *Only these grades*
     carries the stored selected packages; with none stored it preselects every package that has words (never empty and
     never a 0-word package), and the help text explains that *All my grades* follows later releases while ticking every
     class separately stays a fixed choice. The last ticked class stays set (*Choose another grade first.*) and the

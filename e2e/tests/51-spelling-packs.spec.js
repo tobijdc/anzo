@@ -121,8 +121,8 @@ test.describe.serial('spelling grade choice', () => {
     await expect(page.getByTestId('spelling-pack-p7m')).toContainText(t('spelling.pack.p7m', 'nl'));
 
     // Keep classes 1..3 only: the live preview sums 109 + 221 + 299.
-    await page.getByTestId('spelling-pack-check-r9x').uncheck();
-    await page.getByTestId('spelling-pack-check-m3t').uncheck();
+    await page.getByTestId('spelling-pack-check-r9x').click();
+    await page.getByTestId('spelling-pack-check-m3t').click();
     await expect(page.getByTestId('spelling-packs-preview')).toHaveText(previewOf(3, 629));
 
     await page.getByTestId('spelling-packs-apply').click();
@@ -148,7 +148,7 @@ test.describe.serial('spelling grade choice', () => {
     await expect(p7m).toBeChecked();
     await expect(p7m).not.toBeDisabled();
 
-    await p2v.uncheck();
+    await p2v.click();
     await expect(p7m).toBeChecked();
     await expect(p7m).toBeDisabled();
     await expect(page.getByTestId('spelling-packs-last-hint')).toHaveText(t('spelling.packs.lastChoice', 'nl'));
@@ -164,6 +164,34 @@ test.describe.serial('spelling grade choice', () => {
     expect(state.puts).toEqual([]);
   });
 
+  test('a stored package that ran out of words is left out of the draft and never blocks saving', async ({ page }) => {
+    await loginChild(page, 'kid1');
+    const state = newState({ view: packView('selected', ['p7m', 'v8n'], 'v1') });
+    await serveSpelling(page, state);
+    await page.goto('/spelling');
+    await page.getByTestId('spelling-packs-open').click();
+    const emptyPack = page.getByTestId('spelling-pack-check-v8n');
+    await expect(page.getByTestId('spelling-pack-check-p7m')).toBeChecked();
+    await expect(emptyPack).not.toBeChecked();
+    await expect(emptyPack).toBeDisabled();
+    await expect(page.getByTestId('spelling-packs-preview')).toHaveText(previewOf(1, 109));
+    await page.getByTestId('spelling-packs-apply').click();
+    await expect(page.getByTestId('spelling-packs-sheet')).toHaveCount(0);
+    expect(state.puts).toEqual([{ mode: 'selected', keys: ['p7m'], version: 'v1' }]);
+
+    // The only stored package ran out of words: the others are offered at once and Apply waits for one of them.
+    state.view = packView('selected', ['v8n'], 'v2');
+    await page.getByTestId('spelling-packs-open').click();
+    await expect(emptyPack).not.toBeChecked();
+    await expect(emptyPack).toBeDisabled();
+    await expect(page.getByTestId('spelling-packs-last-hint')).toHaveText(t('spelling.packs.lastChoice', 'nl'));
+    await expect(page.getByTestId('spelling-packs-apply')).toBeDisabled();
+    await page.getByTestId('spelling-pack-check-k4q').check();
+    await page.getByTestId('spelling-packs-apply').click();
+    await expect(page.getByTestId('spelling-packs-sheet')).toHaveCount(0);
+    expect(state.puts[1]).toEqual({ mode: 'selected', keys: ['k4q'], version: 'v2' });
+  });
+
   test('a 409 selection_stale shows the message, reloads the fresh view, drops the draft and never saves again', async ({ page }) => {
     await loginChild(page, 'kid1');
     const state = newState();
@@ -171,8 +199,8 @@ test.describe.serial('spelling grade choice', () => {
     await page.goto('/spelling');
     await page.getByTestId('spelling-packs-open').click();
     await page.getByTestId('spelling-packs-mode-selected').click();
-    await page.getByTestId('spelling-pack-check-r9x').uncheck();
-    await page.getByTestId('spelling-pack-check-m3t').uncheck();
+    await page.getByTestId('spelling-pack-check-r9x').click();
+    await page.getByTestId('spelling-pack-check-m3t').click();
     await expect(page.getByTestId('spelling-packs-preview')).toHaveText(previewOf(3, 629));
 
     // Elsewhere the choice/release changed: the server refuses with 409 and a fresh read would name classes 1 and 2.
@@ -215,7 +243,7 @@ test.describe.serial('spelling grade choice', () => {
     await page.goto('/spelling');
     await page.getByTestId('spelling-packs-open').click();
     await page.getByTestId('spelling-packs-mode-selected').click();
-    await page.getByTestId('spelling-pack-check-r9x').uncheck();
+    await page.getByTestId('spelling-pack-check-r9x').click();
     await page.getByTestId('spelling-packs-cancel').click();
     await expect(page.getByTestId('spelling-packs-sheet')).toHaveCount(0);
     expect(state.puts).toEqual([]);

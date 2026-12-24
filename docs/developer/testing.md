@@ -165,7 +165,7 @@ part covers, and what trips them.
   mocks the learner's package API and covers the grade sheet on `/spelling`: opening from the start screen, the mode
   radios and the six-package view with one 0-word package, prefilled selection, the live preview (3 classes · 629 words),
   the exact `PUT {mode:'selected', keys, version}` body and the reloaded summary; the last active tick staying set with
-  its hint and *+ Add grade*; a 409 `selection_stale` showing its message, loading the fresh view, dropping the draft and
+  its hint and *+ Add grade*; a stored package that ran out of words left out of the draft and the saved keys; a 409 `selection_stale` showing its message, loading the fresh view, dropping the draft and
   sending no second PUT; a 503 `packs_unavailable` on opening with *Retry*; Cancel sending no PUT; focus moving into the
   sheet, wrapping with Shift+Tab and returning to the trigger on Escape; an open round keeping *Continue* while the sheet
   chooses for the next round; and the admin readback line with a reset that sends `{ resetSpellingChoice: true }` and

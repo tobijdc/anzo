@@ -1024,10 +1024,8 @@ files. The details: `docs/developer/audio.md`.
   word instead of checking the same answer twice; the line under *Weiter* says so. A new card does not take the focus
   back: if the box still has it, it keeps it (only the field is emptied), and if the check was reached with Tab, the
   *Weiter* button takes the focus — and a check whose request failed takes its own button back. A sheet or dialog over
-  the round keeps the focus to itself. On the start screen, **Beim Start direkt ins Antwortfeld tippen** (*Type in the
-  answer box as soon as the round starts*) opens the round with the caret in the box; it is offered on a keyboard screen
-  only and only after that explicit start, so a direct link, a reload or a tap on a phone never pulls the keyboard up by
-  itself.
+  the round keeps the focus to itself. Starting a round from the start screen on a desktop opens the round with the caret
+  in the box; a direct link, a reload or a tap on a touch screen never pulls the keyboard up by itself.
 - **The explanation of the current card (*Tipp anzeigen*):** when the bank carries released explanations for its words
   (`--clues`/`--review`, see *A spelling word bank*), a spelling round shows a small secondary button under the prompt and
   the example sentence. It is unfolded by default (*Tipp immer anzeigen* is on for every account, migration 033) and can

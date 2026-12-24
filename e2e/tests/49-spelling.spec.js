@@ -280,6 +280,7 @@ test.describe.serial('spelling', () => {
     await expect(page.getByTestId('spelling-expected')).toContainText('Schule');
     await expect(page.getByTestId('spelling-expected').getByTestId('spelling-mark')).toHaveCount(1);
     await expect(page.getByTestId('spelling-expected').getByTestId('spelling-mark')).toHaveAttribute('data-kind', 'missing');
+    await expect(page.getByTestId('spelling-returns')).toHaveCount(0);
     await page.getByTestId('spelling-continue').click();
 
     await page.getByTestId('listen-input').fill('Berg');
@@ -287,7 +288,8 @@ test.describe.serial('spelling', () => {
     await page.getByTestId('spelling-continue').click();
     await expect(page.getByTestId('spelling-done')).toBeVisible();
     await expect(page.getByTestId('spelling-done-score')).toHaveText(t('spelling.doneScore', 'nl', { correct: 2, answered: 3 }));
-    await expect(page.getByTestId('spelling-family-link')).toHaveAttribute('href', '/family?view=spelling');
+    await expect(page.getByTestId('spelling-again')).toHaveAttribute('href', '/spelling');
+    await expect(page.getByTestId('spelling-family-link')).toHaveCount(0);
   });
 
   test('the correction strip marks the spot on both axes, and names a single missing letter', async ({ page }) => {
@@ -385,6 +387,7 @@ test.describe.serial('spelling', () => {
     await page.getByTestId('listen-input').fill('Hausx');
     await page.getByTestId('spelling-check').click();
     await expect(page.getByTestId('spelling-feedback')).toHaveAttribute('data-result', 'wrong');
+    await expect(page.getByTestId('spelling-returns')).toHaveText(t('lesson.comesBack', 'nl'));
     await page.getByTestId('spelling-continue').click();
     // the round grows by the delayed retry: one answered, six left
     await expect(page.getByTestId('spelling')).toHaveAttribute('data-total', '7');
@@ -434,7 +437,8 @@ test.describe.serial('spelling', () => {
     await page.goto(`/spelling/${RUN_ID}`);
     await expect(page.getByTestId('spelling-done')).toBeVisible();
     await expect(page.getByTestId('spelling-done-score')).toHaveText(t('spelling.doneScore', 'nl', { correct: 1, answered: 2 }));
-    await expect(page.getByTestId('spelling-family-link')).toBeVisible();
+    await expect(page.getByTestId('spelling-again')).toBeVisible();
+    await expect(page.getByTestId('spelling-family-link')).toHaveCount(0);
   });
 
   test('nothing due, a lost connection and a stale prompt each say what happened and keep a way forward', async ({ page }) => {
@@ -1241,8 +1245,7 @@ test.describe.serial('spelling', () => {
     await expect.poll(async () => (await (await page.request.get('/api/auth/me')).json()).user.showClue).toBe(true);
   });
 
-  test('starting with the typing wish focuses the answer box; starting without it (or by link) does not', async ({ page }, testInfo) => {
-    test.skip(testInfo.project.name !== 'desktop', 'the offer is a keyboard one and is not shown on a touch screen');
+  test('starting from the start screen focuses the answer box on desktop, never on touch, direct link or reload', async ({ page }, testInfo) => {
     await loginChild(page, 'kid1');
     const clips = await clipPair(page);
     await fakeSpelling(page, { words: ['Haus', 'Schule'], clips });
@@ -1255,24 +1258,19 @@ test.describe.serial('spelling', () => {
     await nextPaint(page);
     expect(await focusedInField()).toBe(false);
 
-    // the offer sits on the start screen, unchecked until it is chosen
+    // starting from /spelling: no checkbox, desktop focuses the answer box, touch does not
     await page.goto('/spelling');
-    const wish = page.getByTestId('spelling-start-typing-focus');
-    await expect(wish).toBeVisible();
-    await expect(wish).not.toBeChecked();
+    await expect(page.getByTestId('spelling-start-typing-focus')).toHaveCount(0);
     await page.getByTestId('spelling-start-button').click();
     await expect(page.getByTestId('listen-input')).toBeVisible();
-    await nextPaint(page);
-    expect(await focusedInField()).toBe(false);
+    if (testInfo.project.name === 'desktop') {
+      await expect.poll(focusedInField).toBe(true);
+    } else {
+      await nextPaint(page);
+      expect(await focusedInField()).toBe(false);
+    }
 
-    // chosen: the round opens with the caret in the box
-    await page.goto('/spelling');
-    await page.getByTestId('spelling-start-typing-focus').check();
-    await page.getByTestId('spelling-start-button').click();
-    await expect(page.getByTestId('listen-input')).toBeVisible();
-    await expect.poll(focusedInField).toBe(true);
-
-    // and the wish is not carried into a reload: the round is the same one, the box is not grabbed again
+    // and a reload never grabs the box again
     await page.reload();
     await expect(page.getByTestId('listen-input')).toBeVisible();
     await nextPaint(page);

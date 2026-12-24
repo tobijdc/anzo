@@ -30,7 +30,7 @@ export function answerFits(answer) {
   return false;
 }
 
-const APOSTROPHES = /[‘’ʼ`´]/g; // ‘ ’ ʼ ` ´ -> '
+export const APOSTROPHES = /[‘’ʼ`´]/g; // ‘ ’ ʼ ` ´ -> '
 
 /**
  * trim, collapse whitespace, lower-case, unify apostrophes, strip terminal . ? !

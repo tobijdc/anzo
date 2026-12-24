@@ -97,6 +97,17 @@ describe('strict spelling grading', () => {
     });
   });
 
+  it.each(['’', '‘', 'ʼ', '`', '´'])('treats the apostrophe %j as a straight one on either side', (mark) => {
+    const same = { correct: true, answer: "geht's", expected: "geht's", firstDifference: null, differences: [] };
+    expect(gradeSpelling(`geht${mark}s`, "geht's")).toEqual(same);
+    expect(gradeSpelling("geht's", `geht${mark}s`)).toEqual(same);
+  });
+
+  it('marks only the real mistake beside a curly apostrophe, and still counts a missing apostrophe', () => {
+    expect(gradeSpelling('geht’z', "geht's")).toMatchObject({ correct: false, differences: [5] });
+    expect(gradeSpelling('gehts', "geht's")).toMatchObject({ correct: false, firstDifference: 4 });
+  });
+
   it('returns both trimmed forms even for a wrong answer', () => {
     expect(gradeSpelling('  hefd ', ' Äpfel ')).toMatchObject({ correct: false, answer: 'hefd', expected: 'Äpfel' });
   });

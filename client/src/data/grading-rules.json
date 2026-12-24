@@ -448,6 +448,24 @@
      }
     },
     {
+     "id": "mode-apostrophe",
+     "langs": [
+      "all"
+     ],
+     "text": {
+      "en": "Every kind of apostrophe counts as '.",
+      "nl": "Elke soort apostrof telt als '.",
+      "de": "Jede Art von Apostroph zählt als '."
+     },
+     "example": {
+      "track": "de",
+      "kind": "spelling",
+      "expected": "geht's",
+      "typed": "geht’s",
+      "result": "right"
+     }
+    },
+    {
      "id": "mode-inside",
      "langs": [
       "all"

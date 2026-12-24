@@ -1,6 +1,7 @@
 // gradeSpelling(answer, expected) -> { correct, answer, expected, firstDifference, differences }.
 // Both forms are normalised the same way: surrounding whitespace is trimmed, one trailing run of sentence-final marks
-// (. ? ! …) is removed, and surrounding whitespace is trimmed again (nullish inputs become empty). Nothing else is
+// (. ? ! …) is removed, surrounding whitespace is trimmed again (nullish inputs become empty), and every kind of
+// apostrophe becomes ' (the set course grading uses), so a phone's curly one is never a difference. Nothing else is
 // normalised, so a combining accent mark is not the composed letter. Only equal, nonempty normalised forms pass. Case,
 // leading or internal punctuation, internal whitespace and Unicode composition count, with no near misses or implicit
 // alternatives. Differences are ascending zero-based code-point positions in the normalised forms, including any extra
@@ -16,10 +17,12 @@
 // 'swap' only for exactly one transposition, and 'replace' otherwise (also for two spans of different length). null is
 // the resource fallback: the diagnosis is skipped rather than allocating an oversized matrix.
 
+import { APOSTROPHES } from '../content/grading.js';
+
 const FINAL_MARKS = /[.?!…]+$/u;
 
 function normaliseSpelling(text) {
-  return String(text ?? '').trim().replace(FINAL_MARKS, '').trim();
+  return String(text ?? '').trim().replace(FINAL_MARKS, '').trim().replace(APOSTROPHES, "'");
 }
 
 const codePoints = (text) => [...String(text ?? '')];

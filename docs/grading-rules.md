@@ -131,7 +131,7 @@ Answers that differ only by spacing (`Oui,ça va bien`, `tu as un frere,oui`, `0
 is `Ik ben net thuis gekomen` (with a spelling tip: a Dutch compound typed as two course words) — `server/test/grading-spacing.test.js`.
 
 Capital letters and the final full stop are **never** the reason a typed fill-in or a dictation is wrong. In spelling mode,
-capitals, accents and marks or spaces inside the word do count, but a final mark still does not (section 8, *Spelling: hear and
+capitals, accents and marks or spaces inside the word do count, but the kind of apostrophe and a final mark do not (section 8, *Spelling: hear and
 type*). The spelling levels and focus words an account is given in Admin → Users decide which cards a new round is offered
 at all, not which answers are accepted: once a word is served, the same strict spelling grading applies.
 
@@ -223,6 +223,7 @@ with `typed` = the number of wrong taps, `spelling` a word typed in spelling mod
 | mode-final | all | de | A full stop, question mark or exclamation mark at the end never matters. | Een punt, vraagteken of uitroepteken op het einde telt nooit mee. | Ein Punkt, Fragezeichen oder Ausrufezeichen am Ende zählt nie. | spelling | Haus | Haus. | right |
 | mode-case | all | de | Capital letters count. | Hoofdletters tellen mee. | Großbuchstaben zählen. | spelling | Haus | haus | wrong |
 | mode-accent | all | de | Accents count. | Accenten tellen mee. | Akzente zählen. | spelling | Häuser | Hauser | wrong |
+| mode-apostrophe | all | de | Every kind of apostrophe counts as '. | Elke soort apostrof telt als '. | Jede Art von Apostroph zählt als '. | spelling | geht's | geht’s | right |
 | mode-inside | all | de | Marks and spaces inside the word count. | Tekens en spaties binnenin het woord tellen mee. | Zeichen und Leerzeichen im Wort zählen. | spelling | E-Mail | E Mail | wrong |
 | mode-slip | all | de | One wrong letter is wrong: spelling has no slips. | Eén verkeerde letter is fout: bij spellen geen tikfouten. | Ein falscher Buchstabe ist falsch: Beim Rechtschreiben gibt es keine Tippfehler. | spelling | Haus | Huas | wrong |
 | mode-digits | all | de | A number is typed as a word, not as a digit. | Een getal typ je als woord, niet als cijfer. | Eine Zahl tippst du als Wort, nicht als Ziffer. | spelling | drei | 3 | wrong |
